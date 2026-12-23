@@ -18,6 +18,17 @@ export const plant = internalMutation({
   }
 })
 
+/** Puts out the same app again as a new version. */
+export const bump = internalMutation({
+  args: { slug: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app !== null) await ctx.db.patch(app._id, { version: app.version + 1 })
+    return null
+  }
+})
+
 export const expireNow = internalMutation({
   args: { slug: v.string() },
   returns: v.null(),

@@ -47,7 +47,14 @@ export const IconButton = <M>(h: Html.H<M>, options: {
   readonly variant?: keyof typeof BUTTON.variant | undefined
   readonly disabled?: boolean | undefined
 }) =>
-  Button(h, { variant: options.variant ?? "ghost", size: "icon", onPress: options.onPress, disabled: options.disabled })
+  // A red square on every row of a list shouts, so an icon that deletes is only a red icon.
+  Button(h, {
+    variant: options.variant === "destructive" ? "ghost" : options.variant ?? "ghost",
+    size: "icon",
+    onPress: options.onPress,
+    disabled: options.disabled,
+    className: options.variant === "destructive" ? "text-destructive-text hover:text-destructive-text" : undefined
+  })
     .attrs({ "aria-label": options.label, title: options.label })
     .children(Icon(h, { name: options.icon }))
 
