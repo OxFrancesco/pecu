@@ -20,6 +20,17 @@ const spend = async (ctx: MutationCtx, who: string) => {
   if (!all.ok) throw sorry("Poof has made all it can today. Come back tomorrow.")
 }
 
+/** How long a build may take before the app stops waiting for it. Convex ends an action after ten minutes. */
+const BUILD_LIMIT = 11 * 60 * 1000
+
+const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"changes"> | null) => {
+  const app = await ctx.db.get(appId)
+  const build = (app?.build ?? 0) + 1
+  await ctx.db.patch(appId, { build, step: "writing" })
+  await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
+  await ctx.scheduler.runAfter(BUILD_LIMIT, internal.apps.giveUp, { appId, changeId, build })
+}
+
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; spaceId?: string }) => {
   const request = cleanRequest(options.request)
   await spend(ctx, options.ownerHash)
@@ -37,7 +48,7 @@ const create = async (ctx: MutationCtx, options: { request: string; ownerHash: s
     expiresAt,
     ...(options.spaceId === undefined ? {} : { spaceId: options.spaceId })
   })
-  await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId: null })
+  await startBuild(ctx, appId, null)
   await ctx.scheduler.runAt(expiresAt, internal.apps.expire, { appId })
   return { appId, slug }
 }
@@ -48,13 +59,12 @@ const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string) => {
   await spend(ctx, app.ownerHash)
   // An app that never worked starts again from the new words.
   if (app.current === null) {
-    await ctx.db.patch(app._id, { request: `${app.request}\n\n${request}`, status: "building", step: "writing" })
-    await ctx.scheduler.runAfter(0, internal.build.run, { appId: app._id, changeId: null })
+    await ctx.db.patch(app._id, { request: `${app.request}\n\n${request}`.slice(0, 8000), status: "building" })
+    await startBuild(ctx, app._id, null)
     return
   }
   const changeId = await ctx.db.insert("changes", { appId: app._id, text: request, status: "working" })
-  await ctx.db.patch(app._id, { step: "writing" })
-  await ctx.scheduler.runAfter(0, internal.build.run, { appId: app._id, changeId })
+  await startBuild(ctx, app._id, changeId)
 }
 
 export const make = mutation({
@@ -174,12 +184,18 @@ export const forBuild = internalQuery({
   }
 })
 
+/** False once the app is gone, has expired, or has moved on from this build. */
+const isCurrent = (app: Doc<"apps"> | null, build: number): app is Doc<"apps"> =>
+  app !== null && app.build === build && app.step !== null && app.expiresAt > Date.now()
+
+/** Says whether anyone still waits for this build. */
 export const setStep = internalMutation({
-  args: { appId: v.id("apps"), step: buildStep, title: v.union(v.string(), v.null()) },
-  returns: v.null(),
-  handler: async (ctx, { appId, step, title }) => {
-    if (await ctx.db.get(appId) !== null) await ctx.db.patch(appId, { step, ...(title === null ? {} : { title }) })
-    return null
+  args: { appId: v.id("apps"), build: v.number(), step: buildStep, title: v.union(v.string(), v.null()) },
+  returns: v.boolean(),
+  handler: async (ctx, { appId, build, step, title }) => {
+    if (!isCurrent(await ctx.db.get(appId), build)) return false
+    await ctx.db.patch(appId, { step, ...(title === null ? {} : { title }) })
+    return true
   }
 })
 
@@ -187,6 +203,7 @@ export const publish = internalMutation({
   args: {
     appId: v.id("apps"),
     changeId: v.union(v.id("changes"), v.null()),
+    build: v.number(),
     title: v.union(v.string(), v.null()),
     source: v.string(),
     js: v.string(),
@@ -194,9 +211,9 @@ export const publish = internalMutation({
     screenshot: v.union(v.id("_storage"), v.null())
   },
   returns: v.null(),
-  handler: async (ctx, { appId, changeId, title, ...built }) => {
+  handler: async (ctx, { appId, changeId, build, title, ...built }) => {
     const app = await ctx.db.get(appId)
-    if (app === null) {
+    if (!isCurrent(app, build)) {
       if (built.screenshot !== null) await ctx.storage.delete(built.screenshot)
       return null
     }
@@ -210,11 +227,11 @@ export const publish = internalMutation({
 })
 
 export const giveUp = internalMutation({
-  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()) },
+  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
   returns: v.null(),
-  handler: async (ctx, { appId, changeId }) => {
+  handler: async (ctx, { appId, changeId, build }) => {
     const app = await ctx.db.get(appId)
-    if (app === null) return null
+    if (!isCurrent(app, build)) return null
     await ctx.db.patch(appId, { step: null, status: app.current === null ? "failed" : "ready" })
     if (changeId !== null) await ctx.db.patch(changeId, { status: "failed" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.apologize, { spaceId: app.spaceId })

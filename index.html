@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- A generated app can't fetch anything, and this stops it from leaving with data in an address. Its own page is srcdoc, which this allows. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />

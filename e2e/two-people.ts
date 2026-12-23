@@ -1,6 +1,7 @@
 // Drives the real site as two people on two phones: SITE=https://... bun e2e/two-people.ts "<request>" "<change>"
 // Leaves screenshots and a video of each phone in test-output/e2e.
 import { mkdir, rename, rm } from "node:fs/promises"
+import { COPY } from "../shared/copy.ts"
 import { type BrowserContext, chromium, type Page } from "playwright-core"
 
 const site = process.env.SITE
@@ -38,10 +39,10 @@ const maker = await phone("Maker")
 const guest = await phone("Guest")
 try {
   await maker.page.goto(site)
-  await maker.page.getByLabel("What do you need?").waitFor()
+  await maker.page.getByLabel(COPY.site.ask).waitFor()
   await shot(maker.page, "1-home")
-  await maker.page.getByLabel("What do you need?").fill(request)
-  await maker.page.getByRole("button", { name: "Make it" }).tap()
+  await maker.page.getByLabel(COPY.site.ask).fill(request)
+  await maker.page.getByRole("button", { name: COPY.site.make }).tap()
   await maker.page.waitForURL(/\/a\//)
   const link = maker.page.url()
   log("asked for the app")
@@ -50,12 +51,12 @@ try {
   await guest.page.goto(link)
   await guest.page.getByRole("status").first().waitFor()
 
-  await maker.page.getByLabel("Your name").waitFor({ timeout: 240_000 })
+  await maker.page.getByLabel(COPY.site.yourName).waitFor({ timeout: 240_000 })
   log(`ready: ${await maker.page.getByRole("heading", { level: 1 }).innerText()}`)
-  await maker.page.getByLabel("Your name").fill("Marta")
-  await maker.page.getByRole("button", { name: "Join" }).tap()
-  await guest.page.getByLabel("Your name").fill("Luca")
-  await guest.page.getByRole("button", { name: "Join" }).tap()
+  await maker.page.getByLabel(COPY.site.yourName).fill("Marta")
+  await maker.page.getByRole("button", { name: COPY.site.join }).tap()
+  await guest.page.getByLabel(COPY.site.yourName).fill("Luca")
+  await guest.page.getByRole("button", { name: COPY.site.join }).tap()
   const marta = maker.page.frameLocator("iframe:not([data-waiting])")
   const luca = guest.page.frameLocator("iframe:not([data-waiting])")
   await Promise.all([marta.locator("main").waitFor(), luca.locator("main").waitFor()])
@@ -77,14 +78,14 @@ try {
   await shot(maker.page, "4-maker-added")
   await shot(guest.page, "4-guest-sees")
 
-  await maker.page.getByRole("button", { name: "Change" }).tap()
-  await maker.page.getByLabel("What should change?").fill(change)
+  await maker.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await maker.page.getByLabel(COPY.site.whatChange).fill(change)
   await maker.page.waitForTimeout(350)
   await shot(maker.page, "5-change")
-  await maker.page.getByRole("button", { name: "Change it" }).tap()
+  await maker.page.getByRole("button", { name: COPY.site.changeIt }).tap()
   log("asked for a change")
-  await maker.page.getByRole("status", { name: "Changing" }).waitFor({ timeout: 10_000 })
-  await maker.page.getByRole("status", { name: "Changing" }).waitFor({ state: "detached", timeout: 240_000 })
+  await maker.page.getByRole("status", { name: COPY.site.changing }).waitFor({ timeout: 10_000 })
+  await maker.page.getByRole("status", { name: COPY.site.changing }).waitFor({ state: "detached", timeout: 240_000 })
   await guest.page.waitForTimeout(1500)
   log("changed")
   check("Luca is still in the app", await luca.locator("main").isVisible())
@@ -92,17 +93,17 @@ try {
   await shot(maker.page, "6-maker-changed")
   await shot(guest.page, "6-guest-changed")
 
-  await maker.page.getByRole("button", { name: "Share" }).tap()
+  await maker.page.getByRole("button", { name: COPY.site.share }).tap()
   await maker.page.waitForTimeout(350)
   await shot(maker.page, "7-share")
-  check("A guest can't change the app", await guest.page.getByRole("button", { name: "Change" }).count() === 0)
+  check("A guest can't change the app", await guest.page.getByRole("button", { name: COPY.site.edit, exact: true }).count() === 0)
 
   if (process.env.KEEP !== "1") {
     await maker.page.getByRole("button", { name: "Close" }).tap()
-    await maker.page.getByRole("button", { name: "Change" }).tap()
-    await maker.page.getByRole("button", { name: "Delete" }).tap()
-    await maker.page.getByRole("button", { name: "Delete for everyone" }).tap()
-    await guest.page.getByText("This one went poof.").waitFor({ timeout: 8000 }).then(() => check("Deleting closes it for Luca too", true), () => check("Deleting closes it for Luca too", false))
+    await maker.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+    await maker.page.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
+    await maker.page.getByRole("button", { name: COPY.site.deleteSure }).tap()
+    await guest.page.getByText(COPY.site.gone).waitFor({ timeout: 8000 }).then(() => check("Deleting closes it for Luca too", true), () => check("Deleting closes it for Luca too", false))
     await shot(guest.page, "8-gone")
   } else log(`kept: ${link}`)
 } catch (error) {

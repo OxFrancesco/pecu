@@ -10,6 +10,7 @@ import { ask, type ChatMessage } from "./model"
 import { report } from "./report"
 
 class BuilderFailed extends Data.TaggedError("BuilderFailed")<{ readonly reason: string }> {}
+class NoLongerWanted extends Data.TaggedError("NoLongerWanted")<{}> {}
 class NeverWorked extends Data.TaggedError("NeverWorked")<{ readonly problems: ReadonlyArray<string> }> {}
 
 type Built =
@@ -46,14 +47,16 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
 const ATTEMPTS = 4
 
 export const run = internalAction({
-  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()) },
+  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
   returns: v.null(),
-  handler: async (ctx, { appId, changeId }) => {
+  handler: async (ctx, { appId, changeId, build }) => {
     const job = await ctx.runQuery(internal.apps.forBuild, { appId, changeId }) as Job | null
     if (job === null) return null
 
     const step = (name: "writing" | "testing" | "fixing", title: string | null) =>
-      Effect.promise(() => ctx.runMutation(internal.apps.setStep, { appId, step: name, title }))
+      Effect.promise(() => ctx.runMutation(internal.apps.setStep, { appId, build, step: name, title })).pipe(
+        Effect.flatMap((wanted) => wanted ? Effect.void : Effect.fail(new NoLongerWanted()))
+      )
 
     const program = Effect.gen(function*() {
       const messages: Array<ChatMessage> = [
@@ -91,11 +94,12 @@ export const run = internalAction({
       const stored = screenshot === null
         ? null
         : await ctx.storage.store(new Blob([Uint8Array.from(atob(screenshot), (char) => char.charCodeAt(0))], { type: "image/jpeg" }))
-      await ctx.runMutation(internal.apps.publish, { appId, changeId, ...built, screenshot: stored })
+      await ctx.runMutation(internal.apps.publish, { appId, changeId, build, ...built, screenshot: stored })
     } catch (error) {
+      if (error instanceof NoLongerWanted) return null
       const detail = error instanceof NeverWorked ? new Error(`The app never worked: ${error.problems.join(" | ").slice(0, 1500)}`) : error
       await report(detail, { where: "build", kind: changeId === null ? "new" : "change" })
-      await ctx.runMutation(internal.apps.giveUp, { appId, changeId })
+      await ctx.runMutation(internal.apps.giveUp, { appId, changeId, build })
     }
     return null
   }

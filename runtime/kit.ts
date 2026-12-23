@@ -238,29 +238,34 @@ export const Check = <M>(h: Html.H<M>, options: { readonly label: string; readon
       )).children(options.checked && Icon(h, { name: "check", className: "size-3.5" }))
     )
 
+/** A number with less and more buttons, after its label. `compact` hides the label, for a `Row` whose title already says it. */
 export const Stepper = <M>(h: Html.H<M>, options: {
   readonly label: string
   readonly value: number
   readonly min?: number | undefined
   readonly max?: number | undefined
+  readonly compact?: boolean | undefined
   readonly onChange: (value: number) => M
 }) =>
-  h.div.attrs({ role: "group", "aria-label": options.label }).class("flex items-center gap-1").children(
-    IconButton(h, {
-      icon: "minus",
-      label: `Less: ${options.label}`,
-      variant: "secondary",
-      disabled: options.min !== undefined && options.value <= options.min,
-      onPress: options.onChange(options.value - 1)
-    }),
-    h.span.class("min-w-8 text-center font-mono font-medium tabular-nums").children(String(options.value)),
-    IconButton(h, {
-      icon: "plus",
-      label: `More: ${options.label}`,
-      variant: "secondary",
-      disabled: options.max !== undefined && options.value >= options.max,
-      onPress: options.onChange(options.value + 1)
-    })
+  h.div.attrs({ role: "group", "aria-label": options.label }).class("flex min-h-10 items-center justify-between gap-3").children(
+    options.compact !== true && h.span.attr("aria-hidden", "true").class("min-w-0 flex-1 text-sm font-medium").children(options.label),
+    h.div.class("flex shrink-0 items-center gap-1").children(
+      IconButton(h, {
+        icon: "minus",
+        label: `Less: ${options.label}`,
+        variant: "secondary",
+        disabled: options.min !== undefined && options.value <= options.min,
+        onPress: options.onChange(options.value - 1)
+      }),
+      h.span.class("min-w-8 text-center font-mono font-medium tabular-nums").children(String(options.value)),
+      IconButton(h, {
+        icon: "plus",
+        label: `More: ${options.label}`,
+        variant: "secondary",
+        disabled: options.max !== undefined && options.value >= options.max,
+        onPress: options.onChange(options.value + 1)
+      })
+    )
   )
 
 /** One field and its button on a line, for adding to a list. Enter submits it. */

@@ -51,7 +51,7 @@ export default Html.component({
 \`subscriptions: ({ model, queries }) => [running && every(1, (now) => Msg.Ticked({ now }))]\` sends a message each second. Keep \`now\` in the Model. For a shared countdown, store the end time in a table and show \`end - model.now\`. \`Date.now()\` and \`Math.random()\` may be used in \`update\`.
 
 # The parts (all take \`h\` first)
-Use these before drawing anything yourself.
+Use these before drawing anything yourself. A \`label\` is shown to people, so never write it a second time beside the part. The exceptions only name the part for screen readers: List, Tabs, AddBar, Check and IconButton.
 - \`Page(h, { children: [...], footer?: [buttons] })\`: the whole screen. Always the outermost.
 - \`Section(h, { title?, action?: [...], children: [...] })\`
 - \`Card(h, { children: [...] })\`: a bordered box. Never inside another Card or a List.
@@ -64,7 +64,7 @@ Use these before drawing anything yourself.
 - \`SelectField(h, { label, value, options: [{ value, label }], onPick: ({ value }) => message })\`
 - \`Choice(h, { label, value, options: [{ value, label }], onPick: (value) => message })\`: two to four short options side by side, under a visible label.
 - \`Tabs(h, { label, value, options, onPick })\`: the same without a visible label, for switching between parts of the page.
-- \`Toggle(h, { label, checked, onToggle: ({ checked }) => message })\`, \`Check(h, { label, checked, onToggle: message })\`, \`Stepper(h, { label, value, min?, max?, onChange: (value) => message })\`
+- \`Toggle(h, { label, checked, onToggle: ({ checked }) => message })\`, \`Check(h, { label, checked, onToggle: message })\`, \`Stepper(h, { label, value, min?, max?, compact?, onChange: (value) => message })\`. \`compact\` hides a Stepper's label, for a Row whose title already says it
 - \`Sheet(h, { open, title, onClose: message, children: [...] })\`: a panel over the page. Keep \`open\` in the Model.
 - \`Avatar(h, { name })\`, \`Badge(h, { text, tone?: "neutral" | "success" | "warning" | "destructive" })\`, \`Num(h, { value })\`, \`Stat(h, { label, value })\`, \`Bar(h, { label, value, max })\`, \`Empty(h, { icon, text })\`, \`Icon(h, { name, className? })\` (20 px unless \`className\` has a size)
 - \`money(amount, currency?)\` formats an amount. The default is "EUR".

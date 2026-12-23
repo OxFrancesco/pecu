@@ -13,6 +13,8 @@ export default defineSchema({
     status: v.union(v.literal("building"), v.literal("ready"), v.literal("failed")),
     /** Set while a version is being made, the first one or a change. */
     step: v.union(buildStep, v.null()),
+    /** Counts builds, so a finished or timed-out one can't touch the next. */
+    build: v.optional(v.number()),
     current: v.union(v.id("versions"), v.null()),
     version: v.number(),
     expiresAt: v.number(),

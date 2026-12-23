@@ -17,6 +17,7 @@ import type * as model from "../model.js";
 import type * as photon from "../photon.js";
 import type * as report from "../report.js";
 import type * as room from "../room.js";
+import type * as testing from "../testing.js";
 import type * as texting from "../texting.js";
 
 import type {
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   photon: typeof photon;
   report: typeof report;
   room: typeof room;
+  testing: typeof testing;
   texting: typeof texting;
 }>;
 

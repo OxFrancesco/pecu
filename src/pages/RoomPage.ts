@@ -174,7 +174,7 @@ const joining = RoomDef.fragment((h, name: string, busy: boolean) =>
 
 const failed = RoomDef.fragment((h, room: Room, change: string, busy: boolean) =>
   h.main.class("mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-5 px-6 pb-20").children(
-    h.p.class("text-lg font-medium text-balance").children(COPY.site.failed),
+    h.p.class("text-lg font-medium text-balance").children(room.owner ? COPY.site.failed : COPY.site.failedGuest),
     room.owner && Form(h, {
       onSubmit: RoomMessage.SubmittedChange(),
       children: [
