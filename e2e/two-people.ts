@@ -2,17 +2,17 @@
 // Leaves screenshots and a video of each phone in test-output/e2e.
 import { mkdir, rename, rm } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
-import { appOf, check, finish, joinWithPasskey, log, phone, problems, site } from "./lib.ts"
+import { appOf, check, finish, joinWithPasskey, log, phone, picture, problems, site, vitals } from "./lib.ts"
 
 const request = process.argv[2] ?? "Split our dinner bill. Everyone ticks what they had and sees what they owe."
 const change = process.argv[3] ?? "Add a tip: a choice of 0, 10 or 15 percent, the same for everyone, shared by what each person had."
-const out = "test-output/e2e"
+const out = process.env.OUT ?? "test-output/e2e"
 await rm(out, { recursive: true, force: true })
 await mkdir(out, { recursive: true })
 
 const maker = await phone("Maker", { video: out })
 const guest = await phone("Guest", { video: out })
-const shot = (who: typeof maker, name: string) => who.page.screenshot({ path: `${out}/${name}.png` })
+const shot = (who: typeof maker, name: string) => picture(who.page, `${out}/${name}.png`)
 try {
   await maker.page.goto(site)
   await maker.page.getByLabel(COPY.site.ask).waitFor()
@@ -102,7 +102,9 @@ try {
     await shot(guest, "8-gone")
   } else log(`kept: ${link}`)
 } catch (error) {
-  problems.push(String(error).slice(0, 600))
+  problems.push(String(error).slice(0, 3000))
+  log(`maker's ${await vitals(maker.page)}`)
+  log(`guest's ${await vitals(guest.page)}`)
   await shot(maker, "failed-maker").catch(() => undefined)
   await shot(guest, "failed-guest").catch(() => undefined)
 }

@@ -55,14 +55,30 @@
 .pass-small > .dots { width: 100%; height: 100%; }
 @media (hover: hover) and (pointer: fine) { .group:hover > .pass-small { transform: translateY(-3px); } }
 
-/* The mark takes a step every quarter second: its legs change sides and the card dips. Two poses, like a paper toy. */
+/* The mascot stands on the card's top edge, behind the card, so it can come up from there and duck back. It moves a dot at a
+   time and changes legs twice in a step: a paper toy, not a cartoon. */
+.walker {
+  position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); height: 64px; pointer-events: none;
+  transition: transform var(--duration-sheet) var(--ease-drawer);
+}
+.walker:not([data-out]) { transform: translateY(72px); visibility: hidden; transition: transform var(--duration-ui) var(--ease-in-out), visibility 0s var(--duration-ui); }
+.walker[data-out] { transform: none; }
+@starting-style { .walker[data-out] { transform: translateY(72px); } }
+html[data-flight] .walker { transform: translateY(72px); }
+/* As wide as the way it walks, so moving by its own width takes it from one end of the card to the other. */
+.walker-path { width: calc(100% - 64px); height: 64px; animation: pace 11s steps(106) infinite; }
+.walker-body { display: block; width: 64px; height: 64px; fill: currentColor; overflow: visible; transform-origin: 36px 32px; animation: face 11s steps(1) infinite; }
+.walker-body > g { transform-origin: 36px 38px; }
+.walker-legs { animation: stride 560ms steps(1) infinite; }
+.walker-card { animation: dip 560ms steps(1) infinite; }
+@keyframes pace { 50% { transform: translateX(100%); } }
 @keyframes stride { 50% { transform: scaleX(-1); } }
-@keyframes dip { 25% { transform: translateY(-2px) rotate(-3deg); } 75% { transform: translateY(-2px) rotate(3deg); } }
-.mark { overflow: visible; }
-.mark > path { transform-origin: 32px 40px; }
-.mark[data-walking] > .mark-legs { animation: stride 520ms steps(1) infinite; }
-.mark[data-walking] > .mark-card { animation: dip 520ms var(--ease-in-out) infinite; }
-@media (prefers-reduced-motion: reduce) { .mark[data-walking] > path { animation: none; } }
+@keyframes dip { 25%, 75% { transform: translateY(-2px); } 50% { transform: none; } }
+@keyframes face { 50% { transform: scaleX(-1); } }
+@media (prefers-reduced-motion: reduce) {
+  .walker-path, .walker-body, .walker-body > g { animation: none; }
+  .walker, .walker:not([data-out]) { transition: none; }
+}
 
 /* The dots between the prompt and the card, and the ones an app opens through. */
 .flight, .wipe { position: fixed; z-index: 50; pointer-events: none; }

@@ -48,7 +48,11 @@ try {
   for (const [at, frame] of picked.entries()) await Bun.write(`${out}/flight-${String(at).padStart(2, "0")}.jpg`, Buffer.from(frame.data, "base64"))
   await page.waitForURL(/\/a\//)
   log(`at ${page.url()}`)
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(700)
+  for (let at = 0; at < 6; at++) {
+    await shot(`walk-${at}`)
+    await page.waitForTimeout(260)
+  }
   await shot("03-writing")
   await page.getByText(COPY.site.steps.testing).waitFor({ timeout: 120_000 }).then(async () => {
     log("testing")
@@ -57,7 +61,8 @@ try {
   }, () => log("never saw testing"))
   await page.getByLabel(COPY.site.yourName).waitFor({ timeout: 120_000 })
   log("ready")
-  await page.waitForTimeout(450)
+  await shot("05-ready-duck")
+  await page.waitForTimeout(350)
   await shot("05-ready-shine")
   await page.waitForTimeout(1200)
   await shot("06-ready")

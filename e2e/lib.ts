@@ -44,12 +44,35 @@ export const fingerprint = async (context: BrowserContext, page: Page) => {
   })
 }
 
+const eyes = new WeakMap<Page, ReturnType<BrowserContext["newCDPSession"]>>()
+/**
+ * A picture of the page. Not Playwright's own: on an emulated phone that one sometimes leaves the app's frame thinking the
+ * screen is half as dense, and every tap after it lands at half its coordinates.
+ */
+export const picture = async (page: Page, path: string) => {
+  if (!eyes.has(page)) eyes.set(page, page.context().newCDPSession(page))
+  const { data } = await (await eyes.get(page)!).send("Page.captureScreenshot", { format: "png" })
+  await Bun.write(path, Buffer.from(data, "base64"))
+}
+
 /** Types a name on an app's card and goes in with a passkey. */
 export const joinWithPasskey = async (page: Page, name: string) => {
   await page.getByLabel(COPY.site.yourName).fill(name)
   await page.getByRole("button", { name: COPY.signIn.join }).tap()
 }
 export const appOf = (page: Page) => page.frameLocator("iframe:not([data-waiting])")
+
+/** What still answers when something is stuck: the page, the app in it, and whether either still draws. */
+export const vitals = async (page: Page): Promise<string> => {
+  const within = (work: Promise<unknown>) => Promise.race([work.then(String, () => "gone"), Bun.sleep(1500).then(() => "NO ANSWER")])
+  const draws = "new Promise((resolve) => requestAnimationFrame(() => resolve('yes')))"
+  const app = page.frames().find((frame) => frame !== page.mainFrame())
+  const said = {
+    "page runs": page.evaluate("'yes'"), "page draws": page.evaluate(draws),
+    ...(app === undefined ? {} : { "app runs": app.evaluate("'yes'"), "app draws": app.evaluate(draws), "app sees": app.evaluate("document.visibilityState") })
+  }
+  return (await Promise.all(Object.entries(said).map(async ([name, work]) => `${name}: ${await within(work)}`))).join(", ")
+}
 
 export const finish = async (shots?: () => Promise<unknown>) => {
   if (problems.length > 0) await shots?.().catch(() => undefined)

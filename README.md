@@ -1,5 +1,10 @@
 # Pecu
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/logo-on-dark.svg">
+  <img src="public/logo-on-light.svg" alt="Pecu" width="134">
+</picture>
+
 Pecu writes a small group app from your description in about 15 seconds. Two simulated guests test it, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Free apps stay one week before Pecu deletes them. A $29.99 monthly plan keeps up to 7 apps with no end date, and each extra app is $3.99 a month.
 
 Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak.sh).

@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html"
 import { buttonClass } from "../runtime/kit.ts"
 import { COPY } from "../shared/copy.ts"
-import { LOGO } from "../shared/logo.ts"
+import { LOGO, MASCOT } from "../shared/logo.ts"
 import type { CardLook } from "./card.ts"
 import { cardCells, CELL } from "./dots.ts"
 import { DrawCard } from "./LiveCard.ts"
@@ -33,11 +33,30 @@ export const Nothing = <M>(h: Html.H<M>, options: { readonly text: string; reado
     h.a.attr("href", AppRoute.Home.href()).class(buttonClass({})).children(options.action)
   )
 
-/** The mark. It walks while an app is being made. */
-export const Mark = <M>(h: Html.H<M>, options: { readonly walking?: boolean } = {}) =>
-  h.svg.attrs({ viewBox: "8 4 48 56", "aria-hidden": "true", "data-walking": options.walking === true ? "" : undefined }).class("mark h-7 w-auto shrink-0 fill-current").children(
-    h.path.attrs({ class: "mark-card", d: LOGO.card, "fill-rule": "evenodd" }),
-    h.path.attrs({ class: "mark-legs", d: LOGO.legs })
+/** The logo, for the pages that are Pecu's own. */
+export const Logo = <M>(h: Html.H<M>) =>
+  h.svg.attrs({ viewBox: LOGO.box, "aria-hidden": "true" }).class("h-7 w-auto shrink-0 translate-y-1 fill-current").children(
+    h.path.attrs({ d: LOGO.front }),
+    h.path.attrs({ d: LOGO.turns, "fill-opacity": "0.55" }),
+    h.path.attrs({ d: LOGO.behind, "fill-opacity": "0.25" })
+  )
+
+/** The mascot, small: the way home from inside an app, where the app's own name has the room. */
+export const Mark = <M>(h: Html.H<M>) =>
+  h.svg.attrs({ viewBox: "4 4 58 56", "aria-hidden": "true" }).class("h-7 w-auto shrink-0 fill-current").children(
+    h.path.attrs({ d: MASCOT.body + MASCOT.legs, "fill-rule": "evenodd" }),
+    h.path.attrs({ d: MASCOT.bodyTone + MASCOT.legsTone, "fill-opacity": "0.55" })
+  )
+
+/** The mascot on top of a card, pacing while the app is made. It comes up from behind the card and goes back there. */
+export const Walker = <M>(h: Html.H<M>, options: { readonly out: boolean }) =>
+  h.div.class("walker").attrs({ "aria-hidden": "true", "data-out": options.out ? "" : undefined }).children(
+    h.div.class("walker-path").children(
+      h.svg.attrs({ viewBox: "0 0 64 64", "shape-rendering": "crispEdges" }).class("walker-body").children(
+        h.g.attrs({ class: "walker-legs" }).children(h.path.attrs({ d: MASCOT.legs + MASCOT.legsDots })),
+        h.g.attrs({ class: "walker-card" }).children(h.path.attrs({ d: MASCOT.body + MASCOT.bodyDots, "fill-rule": "evenodd" }))
+      )
+    )
   )
 
 /** Null for an app with no end date: nothing to say. */

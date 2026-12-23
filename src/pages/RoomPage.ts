@@ -9,7 +9,7 @@ import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
 import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, rememberedName, rememberName } from "../device.ts"
-import { Mark, Nothing, Pass, timeLeft } from "../parts.ts"
+import { Logo, Mark, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SignIn } from "../parts/SignIn.ts"
 import { savePicture } from "../picture.ts"
@@ -205,8 +205,9 @@ const topBar = RoomDef.fragment((h, room: Room, now: number) =>
 
 /** The bar over the card. Once it's ready, sharing moves up here and joining takes its place under the card. */
 const lobbyBar = RoomDef.fragment((h, room: Room, code: boolean, copied: boolean) =>
-  h.header.key("before").class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-1 pr-2 pl-4").children(
-    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Mark(h, { walking: room.version === 0 && room.status === "building" })),
+  // Over the lobby. Clear while the mascot walks behind it, solid once there is something to scroll.
+  h.header.key("before").class("relative z-10 mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-1 pr-2 pl-4", room.version === 0 && room.status === "building" ? "" : "bg-background").children(
+    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Logo(h)),
     room.signedOut && !(room.guarded && room.version > 0) && IconButton(h, { icon: "user", label: COPY.signIn.title, onPress: RoomMessage.ClickedSignIn() }),
     room.version > 0 && room.me === null && h.div.class("rise flex items-center gap-1").children(
       IconButton(h, { icon: "save", label: COPY.site.saveCard, onPress: RoomMessage.ClickedSaveCard() }),
@@ -248,15 +249,18 @@ const lobby = RoomDef.fragment((h, room: Room, written: number, model: Lobby) =>
   const signIn = room.guarded && (!room.signedIn || model.signing)
   // Coming in from the shine, the form waits for the light to pass.
   const under = "under flex w-full max-w-sm flex-col gap-4 px-6"
-  return h.main.key("lobby").attr("id", "lobby").class("lobby absolute inset-0 flex flex-col items-center gap-6 overflow-y-auto bg-background pt-4 pb-10").children(
-    Pass(h, {
-      art: room.art,
-      phase,
-      written,
-      code: model.code ? linkTo(h.props.slug) : null,
-      title: room.title,
-      detail: phase !== "ready" ? "" : COPY.site.people(room.people.names, room.people.count) || timeLeft(room.expiresAt, model.now)
-    }),
+  return h.main.key("lobby").attr("id", "lobby").class("lobby absolute inset-x-0 -top-14 bottom-0 flex flex-col items-center gap-6 overflow-x-hidden overflow-y-auto bg-background pt-18 pb-10").children(
+    h.div.class("relative z-0").children(
+      Walker(h, { out: phase === "writing" || phase === "testing" || phase === "fixing" }),
+      Pass(h, {
+        art: room.art,
+        phase,
+        written,
+        code: model.code ? linkTo(h.props.slug) : null,
+        title: room.title,
+        detail: phase !== "ready" ? "" : COPY.site.people(room.people.names, room.people.count) || timeLeft(room.expiresAt, model.now)
+      })
+    ),
     (phase === "writing" || phase === "testing" || phase === "fixing") && h.div.key("waiting").class(under).children(
       h.div.class("flex flex-col gap-1 text-center").children(
         h.p.attr("role", "status").class("grid text-base font-medium").children(

@@ -3,6 +3,7 @@ import { v } from "convex/values"
 import { internal } from "./_generated/api"
 import { internalMutation, internalQuery } from "./_generated/server"
 import { hash, LIFE, NEVER, newSlug } from "./lib"
+import { limits } from "./limits"
 
 export const plant = internalMutation({
   args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()) },
@@ -125,5 +126,15 @@ export const leftovers = internalQuery({
       left += 1 + (await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(10)).length
     }
     return left
+  }
+})
+
+/** A day of tests uses up the day's apps. This starts the day again. */
+export const newDay = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await limits.reset(ctx, "buildEveryone")
+    return null
   }
 })

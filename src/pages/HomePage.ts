@@ -10,7 +10,7 @@ import { takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey } from "../device.ts"
 import { cancelFlight, takeOff, warmUp } from "../flight.ts"
-import { Mark, SmallPass, timeLeft } from "../parts.ts"
+import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { AppRoute } from "../routes.ts"
 
@@ -108,8 +108,7 @@ export const HomePage = Html.component({
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
-        Mark(h),
-        h.span.class("flex-1").children("Pecu"),
+        h.span.attrs({ role: "img", "aria-label": "Pecu" }).class("mr-auto").children(Logo(h)),
         AsyncResult.isSuccess(h.queries.account) && IconButton(h, { icon: "user", label: signedIn ? COPY.plan.account : COPY.signIn.title, onPress: HomeMessage.ClickedPlan() })
       ),
       h.main.class("flex flex-col gap-10 pt-[7dvh] pb-12").children(
