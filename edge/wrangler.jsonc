@@ -7,5 +7,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "pecu.app/*", "zone_name": "pecu.app" }],
+  // Sign-in emails go out from mail.pecu.app and nowhere else. EDGE_SECRET is a secret both this and Convex have.
+  "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["hello@mail.pecu.app"] }],
   "vars": { "CONVEX_SITE": "https://decisive-stoat-889.convex.site" }
 }

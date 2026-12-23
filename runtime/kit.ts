@@ -141,7 +141,7 @@ export const TextField = <M>(h: Html.H<M>, options: {
   readonly value: string
   readonly onInput: Typed<M>
   readonly placeholder?: string | undefined
-  readonly kind?: "text" | "number" | "money" | undefined
+  readonly kind?: "text" | "number" | "money" | "email" | undefined
   readonly hint?: string | undefined
   readonly error?: string | undefined
 }) =>
@@ -151,9 +151,9 @@ export const TextField = <M>(h: Html.H<M>, options: {
     error: options.error,
     children: [
       h.input.attrs({
-        type: "text",
-        inputmode: options.kind === "number" ? "numeric" : options.kind === "money" ? "decimal" : "text",
-        autocomplete: "off",
+        type: options.kind === "email" ? "email" : "text",
+        inputmode: options.kind === "number" ? "numeric" : options.kind === "money" ? "decimal" : options.kind === "email" ? "email" : "text",
+        autocomplete: options.kind === "email" ? "email" : "off",
         placeholder: options.placeholder ?? ""
       }).value(options.value).on("input", options.onInput).class(cx(FIELD, HEIGHT))
     ]
@@ -206,6 +206,19 @@ interface Segments<M> {
 export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => {
   const picked = options.options.findIndex((option) => option.value === options.value)
   const count = Math.max(1, options.options.length)
+  // Five words don't fit side by side on a phone, so more than four wrap onto lines of their own size.
+  if (count > 4) {
+    return h.div.attrs({ role: "group", "aria-label": options.label }).class("flex flex-wrap gap-1.5").children(
+      options.options.map((option) =>
+        ButtonPart(h, { onPress: options.onPick(option.value) }).key(option.value)
+          .attr("aria-pressed", option.value === options.value ? "true" : "false")
+          .class(cx(
+            "press h-8 rounded-box px-3 text-sm font-medium pointer-coarse:h-10",
+            option.value === options.value ? "bg-foreground text-background" : "bg-secondary text-muted-foreground hover:text-foreground"
+          )).children(option.label)
+      )
+    )
+  }
   return h.div.attrs({ role: "group", "aria-label": options.label }).class("relative flex rounded-box bg-secondary p-1").children(
     picked >= 0 && h.span.attr("aria-hidden", "true").class("slide absolute inset-y-1 left-1 rounded-box bg-background shadow-sm")
       .style({ width: `calc((100% - 0.5rem) / ${count})`, transform: `translateX(${picked * 100}%)` }),
@@ -374,10 +387,4 @@ export const Bar = <M>(h: Html.H<M>, options: { readonly label: string; readonly
   }).class("h-1.5 w-full overflow-hidden rounded-full bg-secondary").children(
     h.div.class("slide h-full w-full rounded-full bg-primary")
       .style({ transform: `translateX(${(options.max <= 0 ? 0 : Math.max(0, Math.min(100, (options.value / options.max) * 100))) - 100}%)` })
-  )
-
-export const Empty = <M>(h: Html.H<M>, options: { readonly icon: IconName; readonly text: string }) =>
-  h.div.class("flex flex-col items-center gap-2 rounded-box border border-dashed px-6 py-10 text-center text-muted-foreground").children(
-    Icon(h, { name: options.icon, className: "size-6" }),
-    h.p.class("text-sm text-balance").children(options.text)
   )

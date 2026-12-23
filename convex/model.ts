@@ -7,35 +7,80 @@ export interface ChatMessage {
   readonly content: string
 }
 
-/** GPT-6.3 Astra on low effort, through OpenRouter. */
-export const ask = (messages: ReadonlyArray<ChatMessage>, options: { readonly maxTokens: number; readonly schema?: object }) =>
+export type Thinking = "none" | "low" | "medium" | "high"
+
+/** What writes the apps, through OpenRouter: DeepSeek's newest Flash, on its fastest host. PECU_MODEL and PECU_THINKING pick another. */
+export const MODEL = process.env.PECU_MODEL ?? "~deepseek/deepseek-flash-latest:nitro"
+const THINKING = (process.env.PECU_THINKING ?? "low") as Thinking
+
+interface Chunk {
+  readonly choices?: ReadonlyArray<{ readonly delta?: { readonly content?: string | null; readonly reasoning?: string | null } }>
+  readonly error?: { readonly message?: string }
+  readonly usage?: { readonly cost?: number; readonly completion_tokens?: number }
+}
+
+export interface AskOptions {
+  readonly maxTokens: number
+  readonly schema?: object
+  readonly thinking?: Thinking
+  /** Hears how many characters there are so far, thinking and reply together, as they come. Must not throw. */
+  readonly onProgress?: (characters: number, replying: boolean) => void
+  readonly onUsage?: (usage: NonNullable<Chunk["usage"]>) => void
+}
+
+/** Reads a reply sent as server-sent events, a line at a time. */
+const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Promise<string> => {
+  const decoder = new TextDecoder()
+  const reader = body.getReader()
+  let text = ""
+  let thought = 0
+  let rest = ""
+  for (;;) {
+    const { done, value } = await reader.read()
+    rest += done ? decoder.decode() : decoder.decode(value, { stream: true })
+    const lines = rest.split("\n")
+    rest = done ? "" : lines.pop() ?? ""
+    for (const line of lines) {
+      if (!line.startsWith("data: ") || line.startsWith("data: [DONE]")) continue
+      const chunk = JSON.parse(line.slice(6)) as Chunk
+      if (chunk.error !== undefined) throw new ModelFailed({ reason: "stopped half way", again: true })
+      if (chunk.usage !== undefined) options.onUsage?.(chunk.usage)
+      const delta = chunk.choices?.[0]?.delta
+      thought += delta?.reasoning?.length ?? 0
+      text += delta?.content ?? ""
+      options.onProgress?.(thought + text.length, text !== "")
+    }
+    if (done) return text
+  }
+}
+
+export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =>
   Effect.tryPromise({
     try: async (signal) => {
+      const thinking = options.thinking ?? THINKING
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         signal,
         headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
         body: JSON.stringify({
-          model: "openai/gpt-6.3-astra",
-          reasoning: { effort: "low" },
+          model: MODEL,
+          reasoning: thinking === "none" ? { enabled: false } : { effort: thinking },
           max_tokens: options.maxTokens,
           messages,
+          stream: true,
+          usage: { include: true },
+          // None that keeps what people typed. The model's :nitro tag already asks for the fastest host.
+          provider: { data_collection: "deny", require_parameters: true },
           ...(options.schema === undefined ? {} : {
             response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema: options.schema } }
           })
         })
       })
-      const body = await response.json() as {
-        choices?: ReadonlyArray<{ message?: { content?: string } }>
-        error?: { message?: string }
+      if (!response.ok || response.body === null) {
+        throw new ModelFailed({ reason: `status ${response.status}`, again: response.status === 429 || response.status >= 500 })
       }
-      const text = body.choices?.[0]?.message?.content
-      if (!response.ok || text === undefined || text === "") {
-        throw new ModelFailed({
-          reason: response.ok ? "empty reply" : `status ${response.status}`,
-          again: response.status === 429 || response.status >= 500 || response.ok
-        })
-      }
+      const text = await read(response.body, options)
+      if (text.trim() === "") throw new ModelFailed({ reason: "empty reply", again: true })
       return text
     },
     catch: (error) => error instanceof ModelFailed ? error : new ModelFailed({ reason: error instanceof Error ? error.name : "unknown", again: true })

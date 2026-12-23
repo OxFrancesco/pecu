@@ -2,25 +2,25 @@
 
 - **Project:** Pecu
 - **Event:** Build Break
-- **What it does:** Pecu writes and tests a live group app from your description in 30 to 70 seconds and gives you a temporary link that guests open with a name and no account.
+- **What it does:** Pecu writes and tests a live group app from your description in about 15 seconds and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough, and free apps stay one week unless a monthly plan keeps them.
 - **Live app:** https://pecu.app
 - **Repo:** https://github.com/OxFrancesco/pecu
 - **Frontend:** Convex static hosting
 - **Convex deployment:** https://decisive-stoat-889.convex.cloud
-- **Components:** @convex-dev/static-hosting, @convex-dev/rate-limiter, @photon-ai/convex
+- **Components:** @convex-dev/static-hosting, @convex-dev/rate-limiter, @photon-ai/convex, @convex-dev/auth (core, passkey, username, email)
 - **Partner stack:** convex, photon, sentry, instabox
-- **Convex features:** schema, indexes, queries, mutations, internal functions, actions, HTTP actions, scheduled functions, file storage, realtime subscriptions
-- **Auth:** none
-- **AI models:** openai/gpt-6.3-astra
+- **Convex features:** schema, indexes, queries, mutations, internal functions, actions, HTTP actions, scheduled functions, file storage, realtime subscriptions, auth, environment-backed HTTP webhooks
+- **Auth:** passkeys and email links through Convex Auth
+- **AI models:** deepseek/deepseek-v4.1-flash through the "latest" tag on OpenRouter
 - **Started:** 2026-12-23T16:33:21Z
-- **Last updated:** 2026-12-23T17:39:18Z
+- **Last updated:** 2026-12-23T19:10:00Z
 
 ## Partner evidence
 
-- **Convex:** schema, live rooms, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
+- **Convex:** schema, live rooms, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
 - **Photon:** text a request and get the link back, through the Photon component and its signed webhook (`convex/photon.ts`, `convex/texting.ts`, `convex/http.ts`)
 - **Sentry:** crashes from the site, the generated apps and the build jobs (`src/main.ts`, `src/RunApp.ts`, `convex/report.ts`)
-- **Instabox:** the machine that typechecks every generated app and opens it in Chromium as two guests; the build job calls it at `INSTABOX_BUILDER_URL` (`builder/server.ts`, `builder/compile.ts`, `builder/tryout.ts`, `builder/setup.sh`, `convex/build.ts`)
+- **Instabox:** the machine that typechecks every generated app, opens it in Chromium as two guests and draws the link preview cards; the build and preview jobs call it at `INSTABOX_BUILDER_URL` (`builder/server.ts`, `builder/compile.ts`, `builder/tryout.ts`, `builder/card.ts`, `builder/setup.sh`, `convex/build.ts`, `convex/preview.ts`)
 
 ## Log
 
@@ -54,3 +54,11 @@ kit, measured on a real phone (`runtime/motion.css`, `e2e/phone.ts`).
 Renamed to Pecu and moved to production on pecu.app. A small worker in front of
 the domain sends pages to Convex static hosting and leaves older paths on the
 domain alone (`edge/worker.js`).
+
+### 2026-12-23 - COMMIT
+DeepSeek's newest Flash model now writes each app in about 15 seconds. Every app
+is a dithered card on the prompt screen, the share sheet, and chat link
+previews. Generated apps include empty states with pictures. We added Convex
+Auth with passkeys and email links, on by default, and a Stripe plan for keeping
+apps past one week. We fixed a bug where deleted apps showed for a moment after
+a refresh because the page restored an old list from the browser's history.

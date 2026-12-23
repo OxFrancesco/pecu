@@ -4,7 +4,10 @@ import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Cause, Effect, Layer } from "effect"
 import { App } from "./App.ts"
 import { Backend } from "./Backend.ts"
-import { deviceKey } from "./device.ts"
+import { artOf } from "../shared/art.ts"
+import { COPY } from "../shared/copy.ts"
+import { loadPicture } from "./card.ts"
+import { deviceKey, recentPictures } from "./device.ts"
 import { AppRoute } from "./routes.ts"
 import "./styles.css"
 
@@ -24,13 +27,16 @@ Sentry.init({
   // An app's address is its key, and so is this device's. Neither goes to Sentry, nor what was clicked or typed on the way.
   beforeBreadcrumb: () => null,
   beforeSend: (event) => {
-    const scrub = (text: string) => text.replace(/\/a\/[^/?#"'\s]+/g, "/a/:slug").replaceAll(deviceKey, ":key").slice(0, 400)
+    const scrub = (text: string) => text.replace(/\/a\/[^/?#"'\s]+/g, "/a/:slug").replace(/([?&](?:paid|code)=)[^&#"'\s]+/g, "$1:hidden").replaceAll(deviceKey, ":key").slice(0, 400)
     if (event.request?.url !== undefined) event.request.url = scrub(event.request.url)
     if (event.transaction !== undefined) event.transaction = scrub(event.transaction)
     for (const one of event.exception?.values ?? []) if (one.value !== undefined) one.value = scrub(one.value)
     return event
   }
 })
+
+// The home page's pictures come at once, not after everything else has asked its questions.
+if (globalThis.location.pathname === "/") for (const name of new Set([...recentPictures(), ...COPY.site.ideas.map(({ art }) => art)])) if (artOf(name) !== null) void loadPicture(name)
 
 const Main = BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("root")!).pipe(
   Layer.provide([BrowserRouter.layer({ routes: AppRoute }), Backend.layer])

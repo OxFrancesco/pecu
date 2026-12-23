@@ -7,6 +7,7 @@ import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
 import { ask, type ChatMessage, ModelFailed } from "./model"
+import { nameIt } from "./naming"
 import { report } from "./report"
 
 class BuilderFailed extends Data.TaggedError("BuilderFailed")<{ readonly reason: string }> {}
@@ -46,6 +47,9 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
 
 const ATTEMPTS = 4
 
+/** Thinking and code together come to about this many characters. */
+const USUAL_LENGTH = 42_000
+
 export const run = internalAction({
   args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
   returns: v.null(),
@@ -57,6 +61,21 @@ export const run = internalAction({
       Effect.promise(() => ctx.runMutation(internal.apps.setStep, { appId, build, step: name, title })).pipe(
         Effect.flatMap((wanted) => wanted ? Effect.void : Effect.fail(new NoLongerWanted()))
       )
+
+    // Tells the page how far it is, at most twice a second and one at a time, so it can't fall behind.
+    let telling: Promise<unknown> = Promise.resolve()
+    let told = 0
+    const tell = (characters: number) => {
+      if (Date.now() - told < 500) return
+      told = Date.now()
+      const written = 1 - Math.exp(-2.3 * characters / USUAL_LENGTH)
+      telling = telling.then(() => ctx.runMutation(internal.apps.setWritten, { appId, build, written })).catch(() => undefined)
+    }
+    const isNew = changeId === null
+    const name = Effect.gen(function*() {
+      const named = yield* nameIt(job.app.request)
+      if (named !== null) yield* Effect.promise(() => ctx.runMutation(internal.apps.setName, { appId, build, ...named }))
+    })
 
     const program = Effect.gen(function*() {
       const messages: Array<ChatMessage> = [
@@ -73,7 +92,8 @@ export const run = internalAction({
       let problems: ReadonlyArray<string> = []
       let stage = "reply"
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-        const reply = yield* ask(messages, { maxTokens: 30000 })
+        const reply = yield* ask(messages, { maxTokens: 30000, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
+        yield* Effect.promise(() => telling)
         messages.push({ role: "assistant", content: reply })
         const applied = applyReply(reply, source)
         if (applied.ok) {
@@ -99,7 +119,8 @@ export const run = internalAction({
 
     let stored: Id<"_storage"> | null = null
     try {
-      const { screenshot, ...built } = await Effect.runPromise(program)
+      // An app that didn't work the first time keeps the name it has.
+      const [{ screenshot, ...built }] = await Effect.runPromise(Effect.all([program, isNew && job.app.title === "" ? name : Effect.void], { concurrency: 2 }))
       if (screenshot !== null) {
         stored = await ctx.storage.store(new Blob([Uint8Array.from(atob(screenshot), (char) => char.charCodeAt(0))], { type: "image/jpeg" }))
       }

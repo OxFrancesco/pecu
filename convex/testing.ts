@@ -2,20 +2,59 @@
 import { v } from "convex/values"
 import { internal } from "./_generated/api"
 import { internalMutation, internalQuery } from "./_generated/server"
-import { LIFE, newSlug } from "./lib"
+import { hash, LIFE, NEVER, newSlug } from "./lib"
 
 export const plant = internalMutation({
-  args: { title: v.string(), js: v.string(), css: v.string() },
+  args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()) },
   returns: v.object({ slug: v.string() }),
-  handler: async (ctx, { title, js, css }) => {
+  handler: async (ctx, { title, js, css, art, key }) => {
     const slug = newSlug()
+    // With a device's key it is that device's app, guarded as every new one is.
     const appId = await ctx.db.insert("apps", {
-      slug, title, request: title, ownerHash: "e2e", status: "ready", step: null, current: null, version: 1, expiresAt: Date.now() + LIFE
+      slug, title, request: title, ownerHash: key === undefined ? "e2e" : await hash(key), status: "ready", step: null, current: null, version: 1,
+      expiresAt: Date.now() + LIFE, ...(key === undefined ? {} : { guarded: true }), ...(art === undefined ? {} : { art })
     })
     const current = await ctx.db.insert("versions", { appId, number: 1, source: "", js, css, screenshot: null })
     await ctx.db.patch(appId, { current })
     await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
     return { slug }
+  }
+})
+
+/** The link in the last sign-in email to an address, as the mail job got it. */
+export const lastLink = internalQuery({
+  args: { to: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { to }) => {
+    const jobs = await ctx.db.system.query("_scheduled_functions").order("desc").take(60)
+    const mail = jobs.map((job) => job.args[0] as { to?: string; link?: string } | undefined).find((args) => args?.to === to && args.link !== undefined)
+    return mail?.link ?? null
+  }
+})
+
+export const owner = internalQuery({
+  args: { slug: v.string() },
+  returns: v.any(),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    return app?.ownerId === undefined ? null : { ...await ctx.db.get(app.ownerId), appExpiresAt: app.expiresAt }
+  }
+})
+
+/** Gives the maker of an app more apps with no end date. */
+export const fill = internalMutation({
+  args: { slug: v.string(), count: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { slug, count }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app?.ownerId === undefined) throw new Error("Nobody owns that one")
+    for (let at = 0; at < count; at++) {
+      await ctx.db.insert("apps", {
+        slug: newSlug(), title: `Kept ${at + 1}`, request: "test", ownerHash: "e2e", ownerId: app.ownerId, status: "ready", step: null, current: null,
+        version: 0, expiresAt: NEVER, kept: true
+      })
+    }
+    return null
   }
 })
 

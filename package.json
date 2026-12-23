@@ -13,12 +13,14 @@
     "deploy": "static-hosting deploy --build-command 'bun run build'"
   },
   "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
     "@convex-dev/rate-limiter": "^0.5.0",
     "@convex-dev/static-hosting": "^0.2.2",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9a74c82",
     "@photon-ai/convex": "^0.3.1",
     "@sentry/browser": "^11.29.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "convex": "1.52.0",
@@ -26,6 +28,7 @@
     "oxc-parser": "^0.164.0",
     "oxc-transform": "^0.164.0",
     "qrcode-generator": "^2.0.4",
+    "stripe": "^23.4.0",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {

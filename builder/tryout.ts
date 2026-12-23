@@ -1,5 +1,6 @@
 import { join } from "node:path"
 import { type Browser, type BrowserContext, chromium, type Frame, type Locator, type Page } from "playwright-core"
+import { artFile, artOf } from "../shared/art.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import type { Op, Person, RawRow } from "../runtime/bridge.ts"
 import type { Compiled } from "./compile.ts"
@@ -13,7 +14,7 @@ export interface TryoutResult {
 
 const root = join(import.meta.dir, "..")
 let shared: Promise<Browser> | undefined
-const browser = async (): Promise<Browser> => {
+export const browser = async (): Promise<Browser> => {
   const current = await shared?.catch(() => undefined)
   if (current?.isConnected()) return current
   shared = chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--disable-dev-shm-usage", "--disable-gpu"] })
@@ -86,7 +87,11 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       await page.setContent(HOST_PAGE)
       await page.exposeFunction("fromApp", async (message: any) => {
         if (message.type === "ready") await push()
-        else if (message.type === "crash") errors.push(`It crashed for ${person.name}: ${message.message}\n${String(message.stack).split("\n").slice(0, 4).join("\n")}`)
+        else if (message.type === "picture") {
+          const name = artOf(String(message.name))
+          const bytes = name === null ? null : [...new Uint8Array(await Bun.file(join(root, "public", artFile(name))).arrayBuffer())]
+          await page.evaluate((sent) => (globalThis as any).picture(sent), { name: message.name, bytes }).catch(() => undefined)
+        } else if (message.type === "crash") errors.push(`It crashed for ${person.name}: ${message.message}\n${String(message.stack).split("\n").slice(0, 4).join("\n")}`)
         else if (message.type === "write") {
           if (!isOp(message.op)) return
           if (writes >= MAX_WRITES) {
@@ -105,7 +110,8 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
         const send = (message: object) => frame.contentWindow!.postMessage({ pecu: 1, ...message }, "*")
         Object.assign(globalThis, {
           push: (state: unknown) => send({ type: "state", state }),
-          written: (id: number) => send({ type: "written", id })
+          written: (id: number) => send({ type: "written", id }),
+          picture: (sent: { name: string; bytes: Array<number> | null }) => send({ type: "picture", name: sent.name, bytes: sent.bytes === null ? null : Uint8Array.from(sent.bytes) })
         })
         globalThis.addEventListener("message", (event: MessageEvent) => {
           if (event.source !== frame.contentWindow || event.data?.pecu !== 1) return
@@ -147,6 +153,7 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
     let word = 0
     let tried = 0
     let landed = 0
+    let filled = 0
     const tap = async (target: Locator) => {
       tried++
       await target.tap({ timeout: 700 }).then(() => { landed++ }, () => undefined)
@@ -157,7 +164,7 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
         if (await input.inputValue().catch(() => "x") !== "") continue
         const [type, mode] = await Promise.all([input.getAttribute("type"), input.getAttribute("inputmode")])
         const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
-        await input.fill(value, { timeout: 1000 }).catch(() => undefined)
+        await input.fill(value, { timeout: 1000 }).then(() => { filled++ }, () => undefined)
       }
       const submit = ada!.locator("form button[type=submit]:visible:enabled")
       for (let at = 0; at < Math.min(await submit.count(), 3); at++) await tap(submit.nth(at))
@@ -172,6 +179,9 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       }
       const close = ada!.locator("[role=dialog] button[aria-label=Close]").first()
       if (await close.isVisible().catch(() => false)) await tap(close)
+    }
+    if (tried === 0 && filled === 0 && errors.length === 0) {
+      errors.push("Two people have it open and there is nothing either of them can press or fill in. Let one person start and use it without waiting for others, for example by adding players by name.")
     }
     if (tried > 0 && landed === 0 && errors.length === 0) errors.push("None of the buttons could be pressed. Something may be covering them.")
     await settle()

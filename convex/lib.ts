@@ -1,12 +1,14 @@
+import { getAuthUserId } from "@convex-dev/auth/server"
 import { ConvexError } from "convex/values"
 import type { Doc, Id } from "./_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 
 export const HOUR = 60 * 60 * 1000
 export const DAY = 24 * HOUR
-export const LIFE = DAY
-/** The longest an app can still have ahead of it. */
-export const MAX_LIFE = 14 * DAY
+/** How long an app stays when nobody pays for it. */
+export const LIFE = 7 * DAY
+/** The end date of an app that has none: the last moment a date can hold. */
+export const NEVER = 8.64e15
 export const MAX_ROWS = 1000
 /** A thousand rows of this size stay well under what one Convex query may read and return. */
 export const MAX_ROW_BYTES = 4000
@@ -21,19 +23,42 @@ export const hash = async (key: string): Promise<string> => {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+/** Who is asking: the device they hold, and the account they signed in to. */
+export interface Who {
+  readonly device: string
+  readonly user: Id<"users"> | null
+}
+export const whoIs = async (ctx: QueryCtx | MutationCtx, key: string): Promise<Who> => ({
+  device: await hash(key),
+  user: await getAuthUserId(ctx) as Id<"users"> | null
+})
+
 export const liveApp = async (ctx: QueryCtx, slug: string): Promise<Doc<"apps"> | null> => {
   const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
   return app === null || app.expiresAt <= Date.now() ? null : app
 }
 
+/** Once an app belongs to an account, the device it was made on no longer proves anything. */
+export const isOwner = (app: Doc<"apps">, who: Who): boolean =>
+  app.ownerId === undefined ? app.ownerHash === who.device : app.ownerId === who.user
+
 export const ownedApp = async (ctx: QueryCtx, slug: string, key: string): Promise<Doc<"apps">> => {
   const app = await liveApp(ctx, slug)
-  if (app === null || app.ownerHash !== await hash(key)) throw sorry("Only the person who made this can do that.")
+  if (app === null || !isOwner(app, await whoIs(ctx, key))) throw sorry("Only the person who made this can do that.")
   return app
 }
 
-export const memberOf = (ctx: QueryCtx | MutationCtx, appId: Id<"apps">, guestHash: string) =>
+const memberNamed = (ctx: QueryCtx | MutationCtx, appId: Id<"apps">, guestHash: string) =>
   ctx.db.query("members").withIndex("by_app_guest", (q) => q.eq("appId", appId).eq("guestHash", guestHash)).unique()
+
+export const userHash = (user: Id<"users">) => `user:${user}`
+export const deviceMember = (ctx: QueryCtx | MutationCtx, app: Doc<"apps">, who: Who) => memberNamed(ctx, app._id, who.device)
+
+/** This person in an app. In a guarded one a device key alone is nobody: they have to be signed in. */
+export const memberOf = async (ctx: QueryCtx | MutationCtx, app: Doc<"apps">, who: Who): Promise<Doc<"members"> | null> => {
+  const signedIn = who.user === null ? null : await memberNamed(ctx, app._id, userHash(who.user))
+  return signedIn ?? (app.guarded === true ? null : await deviceMember(ctx, app, who))
+}
 
 const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 /** Ten random characters: about 49 bits, so a link can't be guessed. */

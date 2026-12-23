@@ -12,34 +12,75 @@
   @media (prefers-reduced-motion: reduce) { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; width: 100%; }
 }
 
-/* The Pecu mark at work: the big puff breathes and the small ones drift off it. When an app is gone, all three leave. */
-@keyframes breathe { to { transform: scale(0.92); } }
-@keyframes drift {
-  0% { opacity: 0; transform: translate(-70%, 70%) scale(0.9); }
-  35%, 60% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: translate(45%, -45%) scale(0.9); }
-}
-@keyframes vanish { to { opacity: 0; transform: translate(35%, -70%) scale(1.2); } }
 @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
+
+/* An app's card. Black in both themes: the dots read best as light on dark, and it is the same card for everyone. */
+:root { --pass: oklch(0 0 0); --pass-ink: oklch(1 0 0); --pass-line: oklch(0 0 0); --pass-quiet: oklch(0.72 0 0); }
+.dark { --pass: oklch(0.13 0 0); --pass-line: oklch(0.3 0 0); }
+
+.pass {
+  position: relative; flex-shrink: 0; overflow: hidden; border-radius: 0.875rem; corner-shape: squircle;
+  background: var(--pass); color: var(--pass-ink); border: 0 solid var(--pass-line); box-shadow: var(--shadow-lg);
+}
+.pass::after {
+  content: ""; position: absolute; inset: 0; border: 1px solid var(--pass-line); border-radius: inherit; corner-shape: inherit; pointer-events: none;
+}
+.pass-art { position: absolute; inset: 0; background: var(--pass); color: var(--pass-ink); }
+.dots { image-rendering: pixelated; display: block; }
+.pass-art > .dots { width: 100%; height: 100%; }
+.pass-words { position: absolute; inset: auto 1.125rem 1.125rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.pass-detail { color: var(--pass-quiet); }
+/* A QR code is dark on light, so the words on that side are too. */
+.pass-words, .pass-detail { transition: color var(--duration-ui) var(--ease-out) 160ms; }
+.pass[data-code] .pass-words { color: oklch(0 0 0); }
+.pass[data-code] .pass-detail { color: oklch(0.44 0 0); }
+/* The words that were asked for are still in the air. Their dots land where this card already is. */
+.pass:has(> .pass-art[data-waiting]) { visibility: hidden; }
+/* It gets ready: the card comes up a little as the light passes over it. */
+@keyframes lift { 35% { transform: translateY(-6px) scale(1.015); } }
+.pass[data-phase="ready"] { animation: lift 700ms var(--ease-in-out); }
+.pass[data-phase="gone"] { animation: leave 500ms var(--ease-out) 2100ms forwards; }
 @keyframes leave { to { opacity: 0; } }
 
-.puff { position: relative; width: 4rem; height: 4rem; }
-.puff > span { position: absolute; border-radius: 9999px; background: var(--foreground); }
-.puff > :nth-child(1) { left: 0; bottom: 0; width: 56%; height: 56%; }
-.puff > :nth-child(2) { left: 56%; top: 14%; width: 28%; height: 28%; }
-.puff > :nth-child(3) { right: 0; top: 0; width: 13%; height: 13%; }
-.puff[data-state="working"] > :nth-child(1) { animation: breathe calc(var(--duration-loop) / 2) var(--ease-in-out) infinite alternate; }
-.puff[data-state="working"] > :nth-child(2) { animation: drift var(--duration-loop) var(--ease-in-out) infinite; }
-.puff[data-state="working"] > :nth-child(3) { animation: drift var(--duration-loop) var(--ease-in-out) 240ms infinite backwards; }
-.puff[data-state="gone"] > span { animation: vanish 500ms var(--ease-out) 420ms forwards; }
-.puff[data-state="gone"] > :nth-child(2) { animation-delay: 360ms; }
-.puff[data-state="gone"] > :nth-child(3) { animation-delay: 300ms; }
+.pass-small {
+  position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 0.625rem; corner-shape: squircle;
+  background: var(--pass); color: var(--pass-ink); transition: transform var(--duration-ui) var(--ease-out);
+}
+.pass-small::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--pass-line); border-radius: inherit; corner-shape: inherit; }
+.pass-small > .dots { width: 100%; height: 100%; }
+@media (hover: hover) and (pointer: fine) { .group:hover > .pass-small { transform: translateY(-3px); } }
+
+/* The mark takes a step every quarter second: its legs change sides and the card dips. Two poses, like a paper toy. */
+@keyframes stride { 50% { transform: scaleX(-1); } }
+@keyframes dip { 25% { transform: translateY(-2px) rotate(-3deg); } 75% { transform: translateY(-2px) rotate(3deg); } }
+.mark { overflow: visible; }
+.mark > path { transform-origin: 32px 40px; }
+.mark[data-walking] > .mark-legs { animation: stride 520ms steps(1) infinite; }
+.mark[data-walking] > .mark-card { animation: dip 520ms var(--ease-in-out) infinite; }
+@media (prefers-reduced-motion: reduce) { .mark[data-walking] > path { animation: none; } }
+
+/* The dots between the prompt and the card, and the ones an app opens through. */
+.flight, .wipe { position: fixed; z-index: 50; pointer-events: none; }
+.flight { left: 0; top: 0; }
+/* The rest of the page steps back while its words fly. The field is drawn in dots by then. */
+.home > * { transition: opacity var(--duration-ui) var(--ease-out); }
+html[data-flight] .home > * { opacity: 0; transition-duration: var(--duration-exit); }
+
+/* What stands under the card comes in after it, and one line takes the place of another without a jump. */
+.under { transition: opacity var(--duration-sheet) var(--ease-out), translate var(--duration-sheet) var(--ease-out); }
+.under[data-late] { transition-delay: 260ms; }
+@starting-style { .under { opacity: 0; translate: 0 10px; } }
+html[data-flight] .under { opacity: 0; translate: 0 10px; transition-delay: 0ms; }
+.swap { grid-area: 1 / 1; transition: opacity var(--duration-ui) var(--ease-out), translate var(--duration-ui) var(--ease-out); }
+@starting-style { .swap { opacity: 0; translate: 0 6px; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .puff[data-state="working"] > span { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; }
-  .puff[data-state="gone"] > span { animation: leave var(--duration-ui) var(--ease-out) 420ms forwards; }
+  .pass[data-phase="ready"] { animation: none; }
+  .pass-small { transition: none; }
+  .group:hover > .pass-small { transform: none; }
+  .under, .swap { translate: 0 0 !important; }
 }
 
-.app-frame { position: relative; }
 .app-frame iframe {
   position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--background);
   transition: opacity var(--duration-ui) var(--ease-out);

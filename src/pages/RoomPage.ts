@@ -4,11 +4,15 @@ import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
-import { Button, Form, IconButton, Sheet, TextArea, TextField } from "../../runtime/kit.ts"
+import { Button, Form, IconButton, Sheet, TextArea, TextField, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
+import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, rememberedName, rememberName } from "../device.ts"
-import { Mark, Nothing, Puff, QrCode, timeLeft } from "../parts.ts"
+import { Mark, Nothing, Pass, timeLeft } from "../parts.ts"
+import { PlanSheet } from "../parts/PlanSheet.ts"
+import { SignIn } from "../parts/SignIn.ts"
+import { savePicture } from "../picture.ts"
 import { AppRoute } from "../routes.ts"
 import { loadAssets, RunApp } from "../RunApp.ts"
 
@@ -20,7 +24,11 @@ const Room = Schema.Struct({
   version: Schema.Number,
   js: Schema.String,
   css: Schema.String,
-  expiresAt: Schema.Number,
+  expiresAt: Schema.NullOr(Schema.Number),
+  art: Schema.NullOr(Schema.String),
+  guarded: Schema.Boolean,
+  signedIn: Schema.Boolean,
+  people: Schema.Struct({ names: Schema.Array(Schema.String), count: Schema.Number }),
   owner: Schema.Boolean,
   request: Schema.NullOr(Schema.String),
   me: Schema.NullOr(Person),
@@ -38,24 +46,40 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
   }))
 }
 
+class Progress extends Query.StreamService<Progress>()("room/Progress", { args: { slug: Schema.String }, success: Schema.Number }) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const backend = yield* Backend
+    return ({ slug }) => backend.watch(api.room.progress, { slug }) as Stream.Stream<number>
+  }))
+}
+
 const RoomMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   SubmittedName: {},
+  StartedSignIn: {},
+  SignedInToJoin: {},
+  StoppedSignIn: {},
   ClickedShare: {},
+  ClickedOpenShare: {},
+  ToggledCode: {},
+  ClickedSaveCard: {},
   ClickedEdit: {},
   ClosedSheet: {},
-  ClickedCopyLink: {},
-  CompletedCopyLink: { copied: Schema.Boolean },
+  CompletedShare: { copied: Schema.Boolean },
   UpdatedChange: { value: Schema.String },
   SubmittedChange: {},
   SucceededAskChange: {},
   PassedSheetExit: {},
-  ClickedKeep: { days: Schema.Literals([1, 7]) },
+  ToggledGuard: { checked: Schema.Boolean },
+  ClickedKeep: {},
+  ClickedLetGo: {},
+  RequestedClosePlan: {},
   ClickedDelete: {},
   ClickedConfirmDelete: {},
   CompletedAction: {},
   FailedAction: { reason: Schema.String },
   RefusedWrite: { reason: Schema.String },
+  ShownApp: {},
   CrashedApp: {},
   PassedNotice: {},
   Ticked: { now: Schema.Number }
@@ -81,28 +105,51 @@ class AskChange extends Command.Service<AskChange>()("room/AskChange", { args: {
   }))
 }
 
-class Keep extends Command.Service<Keep>()("room/Keep", { args: { slug: Schema.String, days: Schema.Literals([1, 7]) }, success: RoomMessage }) {
+/** What only the maker can do to the app itself. */
+class Manage extends Command.Service<Manage>()("room/Manage", {
+  args: { slug: Schema.String, what: Schema.Literals(["guard", "unguard", "letGo", "remove"]) },
+  success: RoomMessage
+}) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return ({ slug, days }) => act(backend.mutate(api.apps.extend, { slug, days, key: deviceKey }), RoomMessage.CompletedAction())
+    return ({ slug, what }) => {
+      const who = { slug, key: deviceKey }
+      return act(
+        what === "remove" ? backend.mutate(api.apps.remove, who)
+          : what === "letGo" ? backend.mutate(api.apps.letGo, who)
+          : backend.mutate(api.apps.guard, { ...who, guarded: what === "guard" }),
+        RoomMessage.CompletedAction()
+      )
+    }
   }))
 }
 
-class Delete extends Command.Service<Delete>()("room/Delete", { args: { slug: Schema.String }, success: RoomMessage }) {
+/** Back from Stripe's page: its answer is in the address, once. */
+class ConfirmPayment extends Command.Service<ConfirmPayment>()("room/ConfirmPayment", { args: { session: Schema.String }, success: RoomMessage }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return ({ slug }) => act(backend.mutate(api.apps.remove, { slug, key: deviceKey }), RoomMessage.CompletedAction())
+    return ({ session }) => act(backend.act(api.billing.confirm, { session }), RoomMessage.CompletedAction())
   }))
 }
 
 const linkTo = (slug: string) => `${globalThis.location.origin}/a/${slug}`
 
-const CopyLink = Command.make("CopyLink", { args: { slug: Schema.String } }, ({ slug }) =>
-  Effect.promise(() => navigator.clipboard.writeText(linkTo(slug)).then(() => true, () => false)).pipe(
-    Effect.map((copied) => RoomMessage.CompletedCopyLink({ copied }))
-  ))
+/** A phone has its own way to send a link to someone. Everywhere else it goes on the clipboard. */
+const SendLink = Command.make("SendLink", { args: { slug: Schema.String, title: Schema.String } }, ({ slug, title }) =>
+  Effect.promise(async () => {
+    const url = linkTo(slug)
+    if (typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches) {
+      const sent = await navigator.share({ url, ...(title === "" ? {} : { title }) }).then(() => true, (error: unknown) => error instanceof Error && error.name === "AbortError")
+      if (sent) return false
+    }
+    return navigator.clipboard.writeText(url).then(() => true, () => false)
+  }).pipe(Effect.map((copied) => RoomMessage.CompletedShare({ copied }))))
+
+const SaveCard = Command.make("SaveCard", { args: { title: Schema.String, art: Schema.NullOr(Schema.String), slug: Schema.String } }, ({ art, slug, title }) =>
+  Effect.promise(() => savePicture({ title, art, link: linkTo(slug) }).catch(() => undefined)).pipe(Effect.as(RoomMessage.CompletedAction())))
 
 const changesOf = (result: AsyncResult.AsyncResult<Room | null, unknown>) => AsyncResult.isSuccess(result) ? result.value?.changes.length ?? 0 : 0
+const roomOf = (result: AsyncResult.AsyncResult<Room | null, unknown>) => AsyncResult.isSuccess(result) ? result.value : null
 
 const WaitForSheetExit = Command.make("WaitForSheetExit", {}, () => Effect.as(Effect.sleep("250 millis"), RoomMessage.PassedSheetExit()))
 
@@ -116,10 +163,16 @@ const RoomDef = Html.component({
     change: Schema.String,
     /** How many changes the sheet listed when it was last sent off. */
     listed: Schema.Number,
-    sheet: Schema.NullOr(Schema.Literals(["share", "edit"])),
+    sheet: Schema.NullOr(Schema.Literals(["share", "edit", "plan"])),
+    /** The card shows its QR code. */
+    code: Schema.Boolean,
     busy: Schema.Boolean,
+    /** A sign-in is under way, so its part stays until it says how it went. */
+    signing: Schema.Boolean,
     copied: Schema.Boolean,
     deleting: Schema.Boolean,
+    /** The app has drawn itself, so the card has opened. */
+    shown: Schema.Boolean,
     crashed: Schema.Boolean,
     notice: Schema.String,
     /** Off a moment before the words go, so the message can leave. */
@@ -127,81 +180,129 @@ const RoomDef = Html.component({
     now: Schema.Number
   }),
   message: RoomMessage,
-  queries: { room: { query: OpenRoom, args: ({ props }) => ({ slug: props.slug }) } }
+  queries: {
+    room: { query: OpenRoom, args: ({ props }) => ({ slug: props.slug }) },
+    progress: { query: Progress, args: ({ props }) => ({ slug: props.slug }) }
+  },
+  // Never from the browser's history: that would open an app that is gone, with everything in it.
+  restore: false
 })
 
 const topBar = RoomDef.fragment((h, room: Room, now: number) =>
-  h.header.class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
+  h.header.key("bar").class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
     h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press rounded-box").children(Mark(h)),
     h.div.class("flex min-w-0 flex-1 items-baseline gap-2 pl-1").children(
       h.h1.class("truncate text-base font-semibold").children(room.title),
       h.span.class("shrink-0 text-xs text-muted-foreground").children(timeLeft(room.expiresAt, now))
     ),
-    // While it is being made, the page has its own Share button.
-    room.version > 0 && IconButton(h, { icon: "share", label: COPY.site.share, onPress: RoomMessage.ClickedShare() }),
+    IconButton(h, { icon: "share", label: COPY.site.share, onPress: RoomMessage.ClickedOpenShare() }),
     room.owner && room.status === "ready" && IconButton(h, { icon: "edit", label: COPY.site.edit, onPress: RoomMessage.ClickedEdit() })
   )
 )
 
-const STEPS = ["writing", "testing"] as const
+/** The bar over the card. Once it's ready, sharing moves up here and joining takes its place under the card. */
+const lobbyBar = RoomDef.fragment((h, room: Room, code: boolean, copied: boolean) =>
+  h.header.key("before").class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-1 pr-2 pl-4").children(
+    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Mark(h, { walking: room.version === 0 && room.status === "building" })),
+    room.version > 0 && room.me === null && h.div.class("rise flex items-center gap-1").children(
+      IconButton(h, { icon: "save", label: COPY.site.saveCard, onPress: RoomMessage.ClickedSaveCard() }),
+      IconButton(h, { icon: code ? "close" : "code", label: code ? COPY.site.showCard : COPY.site.showCode, onPress: RoomMessage.ToggledCode() }),
+      Button(h, { variant: "secondary", size: "sm", onPress: RoomMessage.ClickedShare(), className: "ml-1" })
+        .children(Icon(h, { name: copied ? "check" : "share", className: "size-4" }), copied ? COPY.site.copied : COPY.site.share)
+    )
+  )
+)
 
-const building = RoomDef.fragment((h, room: Room) => {
-  const now = room.step === "fixing" ? "testing" : room.step ?? "writing"
-  return h.main.class("rise mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-8 px-6 pb-20").children(
-    Puff(h, { state: "working" }),
-    room.request !== null && h.p.class("text-lg font-medium text-balance").children(room.request),
-    h.ul.attr("role", "status").class("flex flex-col gap-2").children(
-      STEPS.map((step) =>
-        h.li.key(step).class("flex items-center gap-2 text-sm transition-colors duration-(--duration-ui) ease-out", step === now ? "font-medium text-foreground" : "text-muted-foreground").children(
-          step === "testing" && room.step === "fixing" ? COPY.site.steps.fixing : COPY.site.steps[step],
-          h.span.class("tick", step === "writing" && now === "testing" ? "scale-100 opacity-100" : "scale-90 opacity-0").children(Icon(h, { name: "check", className: "size-4" }))
-        )
-      )
+const shareButtons = RoomDef.fragment((h, room: Room, code: boolean, copied: boolean, main: boolean) =>
+  h.div.class("flex gap-2").children(
+    Button(h, { variant: main ? "default" : "secondary", onPress: RoomMessage.ClickedShare(), className: "flex-1" })
+      .children(Icon(h, { name: copied ? "check" : "share", className: "size-4.5" }), copied ? COPY.site.copied : COPY.site.share),
+    Button(h, { variant: "secondary", onPress: RoomMessage.ToggledCode(), className: "w-9 px-0 pointer-coarse:w-11" })
+      .attrs({ "aria-label": code ? COPY.site.showCard : COPY.site.showCode, title: code ? COPY.site.showCard : COPY.site.showCode, "aria-pressed": code ? "true" : "false" })
+      .children(Icon(h, { name: code ? "close" : "code" })),
+    room.art !== null && room.title !== "" && Button(h, { variant: "secondary", onPress: RoomMessage.ClickedSaveCard(), className: "w-9 px-0 pointer-coarse:w-11" })
+      .attrs({ "aria-label": COPY.site.saveCard, title: COPY.site.saveCard }).children(Icon(h, { name: "save" }))
+  )
+)
+
+interface Lobby {
+  readonly name: string
+  readonly change: string
+  readonly code: boolean
+  readonly copied: boolean
+  readonly busy: boolean
+  readonly signing: boolean
+  readonly now: number
+}
+
+const phaseOf = (room: Room) => room.version > 0 ? "ready" as const : room.status === "failed" ? "failed" as const : room.step ?? "writing" as const
+
+/** The app before it opens: one card, from the moment it is asked for until someone joins. */
+const lobby = RoomDef.fragment((h, room: Room, written: number, model: Lobby) => {
+  const phase = phaseOf(room)
+  const joining = phase === "ready" && room.me === null
+  const signIn = room.guarded && (!room.signedIn || model.signing)
+  // Coming in from the shine, the form waits for the light to pass.
+  const under = "under flex w-full max-w-sm flex-col gap-4 px-6"
+  return h.main.key("lobby").attr("id", "lobby").class("lobby absolute inset-0 flex flex-col items-center gap-6 overflow-y-auto bg-background pt-4 pb-10").children(
+    Pass(h, {
+      art: room.art,
+      phase,
+      written,
+      code: model.code ? linkTo(h.props.slug) : null,
+      title: room.title,
+      detail: phase !== "ready" ? "" : COPY.site.people(room.people.names, room.people.count) || timeLeft(room.expiresAt, model.now)
+    }),
+    (phase === "writing" || phase === "testing" || phase === "fixing") && h.div.key("waiting").class(under).children(
+      h.div.class("flex flex-col gap-1 text-center").children(
+        h.p.attr("role", "status").class("grid text-base font-medium").children(
+          h.span.key(phase).class("swap").children(COPY.site.steps[phase])
+        ),
+        h.p.class("text-sm text-balance text-muted-foreground").children(room.owner ? COPY.site.waiting : COPY.site.waitingGuest)
+      ),
+      shareButtons(h, room, model.code, model.copied, false)
     ),
-    h.div.class("flex flex-col items-start gap-3").children(
-      h.p.class("text-sm text-muted-foreground").children(COPY.site.shareEarly),
-      Button(h, { variant: "secondary", onPress: RoomMessage.ClickedShare() }).children(COPY.site.share)
+    phase === "failed" && h.div.key("failed").class(under).children(
+      h.p.class("text-base font-medium text-center text-balance").children(room.owner ? COPY.site.failed : COPY.site.failedGuest),
+      room.owner && Form(h, {
+        onSubmit: RoomMessage.SubmittedChange(),
+        children: [
+          TextArea(h, { label: COPY.site.sayItAgain, value: model.change, onInput: ({ value }) => RoomMessage.UpdatedChange({ value }) }),
+          Button(h, { type: "submit", disabled: model.busy || model.change.trim() === "" }).children(COPY.site.tryAgain)
+        ]
+      })
+    ),
+    joining && h.div.key("joining").attr("data-late", "").class(under).children(
+      h.p.attr("role", "status").class("text-center text-lg font-semibold tracking-tight").children(room.owner ? COPY.site.ready : COPY.site.readyGuest),
+      Form(h, {
+        onSubmit: RoomMessage.SubmittedName(),
+        children: [
+          TextField(h, { label: COPY.site.yourName, value: model.name, onInput: ({ value }) => RoomMessage.UpdatedName({ value }) }),
+          !signIn && Button(h, { type: "submit", disabled: model.busy || model.name.trim() === "" }).children(COPY.site.join)
+        ]
+      }),
+      signIn && SignIn(h, {
+        key: "sign-in",
+        props: { name: model.name, needsName: true, label: COPY.signIn.join, place: `/a/${h.props.slug}` },
+        onEmit: { Started: () => RoomMessage.StartedSignIn(), SignedIn: () => RoomMessage.SignedInToJoin(), Stopped: () => RoomMessage.StoppedSignIn() }
+      })
     )
   )
 })
 
-const joining = RoomDef.fragment((h, name: string, busy: boolean) =>
-  h.main.class("rise mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 pb-24").children(
-    Form(h, {
-      onSubmit: RoomMessage.SubmittedName(),
-      children: [
-        TextField(h, { label: COPY.site.yourName, value: name, onInput: ({ value }) => RoomMessage.UpdatedName({ value }) }),
-        Button(h, { type: "submit", disabled: busy || name.trim() === "" }).children(COPY.site.join)
-      ]
-    })
-  )
-)
-
-const failed = RoomDef.fragment((h, room: Room, change: string, busy: boolean) =>
-  h.main.class("rise mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-5 px-6 pb-20").children(
-    h.p.class("text-lg font-medium text-balance").children(room.owner ? COPY.site.failed : COPY.site.failedGuest),
-    room.owner && Form(h, {
-      onSubmit: RoomMessage.SubmittedChange(),
-      children: [
-        TextArea(h, { label: COPY.site.sayItAgain, value: change, onInput: ({ value }) => RoomMessage.UpdatedChange({ value }) }),
-        Button(h, { type: "submit", disabled: busy || change.trim() === "" }).children(COPY.site.tryAgain)
-      ]
-    })
-  )
-)
-
-const shareSheet = RoomDef.fragment((h, open: boolean, copied: boolean) =>
+const shareSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Lobby) =>
   Sheet(h, {
     key: "share",
     open,
     title: COPY.site.share,
     onClose: RoomMessage.ClosedSheet(),
     children: [
-      QrCode(h, { text: linkTo(h.props.slug), label: COPY.site.qr }),
-      h.div.class("flex items-center gap-2").children(
-        h.p.class("min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground select-all").children(linkTo(h.props.slug)),
-        Button(h, { onPress: RoomMessage.ClickedCopyLink() }).children(copied ? COPY.site.copied : COPY.site.copy)
-      )
+      h.div.class("flex justify-center pt-1 pb-2").children(
+        Pass(h, {
+          art: room.art, phase: "ready", written: 1, code: model.code ? linkTo(h.props.slug) : null, title: room.title, detail: timeLeft(room.expiresAt, model.now)
+        })
+      ),
+      shareButtons(h, room, model.code, model.copied, true)
     ]
   })
 )
@@ -221,7 +322,7 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
     title: COPY.site.whatChange,
     onClose: RoomMessage.ClosedSheet(),
     children: [
-      (open ? room.changes.length : model.listed) > 0 && h.ul.class("flex max-h-48 flex-col gap-2 overflow-y-auto").children(
+      (open ? room.changes.length : model.listed) > 0 && h.ul.class("flex max-h-40 flex-col gap-2 overflow-y-auto").children(
         room.changes.slice(0, open ? undefined : model.listed).map((change) =>
           h.li.key(change.id).class("flex items-start gap-3 text-sm").children(
             h.span.class("min-w-0 flex-1").children(change.text),
@@ -243,42 +344,75 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
           Button(h, { type: "submit", disabled: model.busy || room.step !== null || model.change.trim() === "" }).children(COPY.site.changeIt)
         ]
       }),
-      h.div.class("flex items-center gap-2 border-t pt-4").children(
-        h.span.class("text-sm text-muted-foreground").children(timeLeft(room.expiresAt, model.now)),
-        !model.deleting && Button(h, { variant: "secondary", size: "sm", disabled: model.busy, onPress: RoomMessage.ClickedKeep({ days: 1 }) }).children(COPY.site.keepDay),
-        !model.deleting && Button(h, { variant: "secondary", size: "sm", disabled: model.busy, onPress: RoomMessage.ClickedKeep({ days: 7 }) }).children(COPY.site.keepWeek),
-        model.deleting
-          ? Button(h, { variant: "destructive", size: "sm", onPress: RoomMessage.ClickedConfirmDelete(), className: "ml-auto" }).children(COPY.site.deleteSure)
-          : Button(h, { variant: "ghost", size: "sm", onPress: RoomMessage.ClickedDelete(), className: "ml-auto" }).children(COPY.site.delete)
+      h.div.class("flex flex-col divide-y border-t").children(
+        h.div.class("py-3").children(
+          Toggle(h, { label: COPY.site.guard, checked: room.guarded, onToggle: ({ checked }) => RoomMessage.ToggledGuard({ checked }) }),
+          h.p.class("-mt-1 text-xs text-muted-foreground").children(COPY.site.guardHint)
+        ),
+        h.div.class("flex min-h-14 items-center justify-between gap-3").children(
+          h.span.class("text-sm").children(timeLeft(room.expiresAt, model.now) || COPY.site.keptForGood),
+          room.expiresAt === null
+            ? Button(h, { variant: "ghost", size: "sm", disabled: model.busy, onPress: RoomMessage.ClickedLetGo() }).children(COPY.site.letGo)
+            : Button(h, { variant: "secondary", size: "sm", onPress: RoomMessage.ClickedKeep() }).children(COPY.site.keep)
+        ),
+        h.div.class("flex justify-end pt-3").children(
+          model.deleting
+            ? Button(h, { variant: "destructive", size: "sm", onPress: RoomMessage.ClickedConfirmDelete() }).children(COPY.site.deleteSure)
+            : Button(h, { variant: "ghost", size: "sm", onPress: RoomMessage.ClickedDelete() }).children(COPY.site.delete)
+        )
       )
     ]
   })
 )
 
 export const RoomPage = RoomDef.make({
-  init: ($) =>
-    $.set({
+  init: ($) => {
+    const start = $.set({
       name: rememberedName(),
       change: "",
       listed: 0,
       sheet: null,
+      code: false,
       busy: false,
+      signing: false,
       copied: false,
       deleting: false,
+      shown: false,
       crashed: false,
       notice: "",
       noticed: false,
       now: Date.now()
-    }).run(Preload.make().pipe(Command.asNoop)),
+    }).run(Preload.make().pipe(Command.asNoop))
+    const paid = takePayment()
+    const named = paid === null ? start : start.run(ConfirmPayment.make({ session: paid }))
+    // Someone who came through the link in their email said who they are before they left.
+    return takeJoin($.props.slug) && rememberedName() !== "" ? named.run(Join.make({ slug: $.props.slug, name: rememberedName() })) : named
+  },
   update: {
     UpdatedName: ($, { value }) => $.evolve({ name: value }),
-    SubmittedName: ($) =>
-      $.model.name.trim() === "" ? $.model : $.evolve({ busy: true }).run(Join.make({ slug: $.props.slug, name: $.model.name.trim() })),
-    ClickedShare: ($) => $.evolve({ sheet: "share", copied: false }),
+    SubmittedName: ($) => {
+      const room = roomOf($.queries.room)
+      // Enter in the name field does nothing where a passkey comes first: its own button asks for that.
+      if ($.model.name.trim() === "" || $.model.busy || room === null || (room.guarded && !room.signedIn)) return $.model
+      return $.evolve({ busy: true, shown: false }).run(Join.make({ slug: $.props.slug, name: $.model.name.trim() }))
+    },
+    StartedSignIn: ($) => $.evolve({ signing: true }),
+    StoppedSignIn: ($) => $.evolve({ signing: false }),
+    // With a passkey from another device they may not have typed a name yet.
+    SignedInToJoin: ($) =>
+      $.model.name.trim() === ""
+        ? $.evolve({ signing: false })
+        : $.evolve({ signing: false, busy: true, shown: false }).run(Join.make({ slug: $.props.slug, name: $.model.name.trim() })),
+    ClickedShare: ($) => $.evolve({ copied: false }).run(SendLink.make({ slug: $.props.slug, title: roomOf($.queries.room)?.title ?? "" })),
+    ClickedOpenShare: ($) => $.evolve({ sheet: "share", copied: false, code: false }),
+    ToggledCode: ($) => $.evolve({ code: (code) => !code }),
+    ClickedSaveCard: ($) => {
+      const room = roomOf($.queries.room)
+      return room === null ? $.model : $.evolve({}).run(SaveCard.make({ slug: $.props.slug, title: room.title, art: room.art }))
+    },
     ClickedEdit: ($) => $.evolve({ sheet: "edit", deleting: false }),
     ClosedSheet: ($) => $.evolve({ sheet: null, deleting: false, listed: changesOf($.queries.room) }),
-    ClickedCopyLink: ($) => $.evolve({}).run(CopyLink.make({ slug: $.props.slug })),
-    CompletedCopyLink: ($, { copied }) => $.evolve({ copied }),
+    CompletedShare: ($, { copied }) => $.evolve({ copied }),
     UpdatedChange: ($, { value }) => $.evolve({ change: value }),
     SubmittedChange: ($) =>
       $.model.change.trim() === ""
@@ -286,38 +420,50 @@ export const RoomPage = RoomDef.make({
         : $.evolve({ busy: true, sheet: null, listed: changesOf($.queries.room) }).run(AskChange.make({ slug: $.props.slug, text: $.model.change })),
     SucceededAskChange: ($) => $.evolve({ busy: false, crashed: false }).run(WaitForSheetExit.make()),
     PassedSheetExit: ($) => $.evolve({ change: "" }),
-    ClickedKeep: ($, { days }) => $.evolve({ busy: true }).run(Keep.make({ slug: $.props.slug, days })),
+    ToggledGuard: ($, { checked }) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: checked ? "guard" : "unguard" })),
+    ClickedKeep: ($) => $.evolve({ sheet: "plan", listed: changesOf($.queries.room) }),
+    ClickedLetGo: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "letGo" })),
+    RequestedClosePlan: ($) => $.evolve({ sheet: null }),
     ClickedDelete: ($) => $.evolve({ deleting: true }),
-    ClickedConfirmDelete: ($) => $.evolve({ busy: true, sheet: null }).run(Delete.make({ slug: $.props.slug })),
+    ClickedConfirmDelete: ($) => $.evolve({ busy: true, sheet: null }).run(Manage.make({ slug: $.props.slug, what: "remove" })),
     CompletedAction: ($) => $.evolve({ busy: false }),
     FailedAction: ($, { reason }) => $.evolve({ busy: false, notice: reason, noticed: true }),
     RefusedWrite: ($, { reason }) => $.evolve({ notice: reason, noticed: true }),
-    CrashedApp: ($) => $.evolve({ crashed: true }),
+    ShownApp: ($) => $.evolve({ shown: true, code: false }),
+    CrashedApp: ($) => $.evolve({ crashed: true, shown: true }),
     PassedNotice: ($) => $.evolve({ noticed: false }),
     Ticked: ($, { now }) => $.evolve({ now })
   },
   subscriptions: ({ model }) => [
     Subscription.make("clock", 0, () => Stream.tick("30 seconds").pipe(Stream.map(() => RoomMessage.Ticked({ now: Date.now() })))),
     model.noticed &&
-    Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep("5 seconds"), RoomMessage.PassedNotice())))
+    Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep("5 seconds"), RoomMessage.PassedNotice()))),
+    model.copied && Subscription.make("copied", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("2 seconds"), RoomMessage.CompletedShare({ copied: false }))))
   ],
-  head: ({ queries }) => [
-    Head.title(AsyncResult.isSuccess(queries.room) && queries.room.value !== null ? `${queries.room.value.title} · Pecu` : "Pecu")
-  ],
+  head: ({ queries }) => {
+    const title = roomOf(queries.room)?.title ?? ""
+    return [Head.title(title === "" ? "Pecu" : `${title} · Pecu`)]
+  },
   view: (h, model) => {
     if (!AsyncResult.isSuccess(h.queries.room)) return h.div.class("min-h-dvh")
     const room = h.queries.room.value
-    if (room === null) return Nothing(h, { text: COPY.site.gone, action: COPY.site.makeNew, puff: true })
+    if (room === null) return Nothing(h, { text: COPY.site.gone, action: COPY.site.makeNew, gone: true })
+    const written = AsyncResult.isSuccess(h.queries.progress) ? h.queries.progress.value : 0
+    const joined = room.version > 0 && room.me !== null
+    const open = joined && model.shown
     return h.div.class("flex h-dvh flex-col").children(
-      topBar(h, room, model.now),
-      room.version > 0 && room.step !== null && h.div.attrs({ role: "status", "aria-label": COPY.site.changing })
+      open ? topBar(h, room, model.now) : lobbyBar(h, room, model.code, model.copied),
+      open && room.step !== null && h.div.key("changing").attrs({ role: "status", "aria-label": COPY.site.changing })
         .class("h-0.5 shrink-0 overflow-hidden bg-secondary").children(h.div.class("run h-full w-1/3 bg-primary")),
-      room.version === 0 && (room.status === "failed" ? failed(h, room, model.change, model.busy) : building(h, room)),
-      room.version > 0 && room.me === null && joining(h, model.name, model.busy),
-      room.version > 0 && room.me !== null && h.div.key("app").class("app-frame min-h-0 flex-1").onMount(
-        RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, me: { ...room.me, host: room.owner } }).pipe(
-          Mount.map((result) => result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
-        )
+      // Keyed: the line above comes and goes, and an app that moves on the page starts over.
+      h.div.key("stage").class("relative min-h-0 flex-1").children(
+        joined && room.me !== null && h.div.key("app").class("app-frame absolute inset-0").onMount(
+          RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, me: { ...room.me, host: room.owner } }).pipe(
+            Mount.map((result) =>
+              result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
+          )
+        ),
+        !open && lobby(h, room, written, model)
       ),
       model.crashed && h.div.attr("role", "alert").class("rise mx-auto flex w-full max-w-xl shrink-0 items-center gap-3 border-t bg-background px-4 py-3").children(
         h.p.class("min-w-0 flex-1 text-sm").children(room.owner ? COPY.site.crashedOwner : COPY.site.crashedGuest),
@@ -326,8 +472,9 @@ export const RoomPage = RoomDef.make({
       h.p.attrs({ role: "alert", "data-shown": model.noticed ? "" : undefined })
         .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
         .children(model.notice),
-      shareSheet(h, model.sheet === "share", model.copied),
-      room.owner && editSheet(h, model.sheet === "edit", room, model)
+      open && shareSheet(h, model.sheet === "share", room, model),
+      open && room.owner && editSheet(h, model.sheet === "edit", room, model),
+      room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([OpenRoom.layer, Join.layer, AskChange.layer, Keep.layer, Delete.layer]))
+}).pipe(Component.provide([OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

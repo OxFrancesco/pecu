@@ -1,10 +1,13 @@
 import * as Sentry from "@sentry/browser"
 import { Mount } from "@effect/ui"
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
+import { artFile, artOf } from "../shared/art.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import { Backend } from "./Backend.ts"
 import { deviceKey } from "./device.ts"
+import { RUNTIME_VERSION } from "./runtime.gen.ts"
+import { openUp } from "./wipe.ts"
 
 let assets: Promise<readonly [string, string]> | undefined
 const text = async (path: string) => {
@@ -14,7 +17,7 @@ const text = async (path: string) => {
 }
 /** The script and fonts every app shares. Fetched once, and early, while the first app is still being written. */
 export const loadAssets = () =>
-  assets ??= Promise.all([text("/runtime/runtime.js"), text("/runtime/runtime.css")]).catch((error) => {
+  assets ??= Promise.all([text(`/runtime/runtime.js?v=${RUNTIME_VERSION}`), text(`/runtime/runtime.css?v=${RUNTIME_VERSION}`)]).catch((error) => {
     assets = undefined
     throw error
   })
@@ -24,6 +27,8 @@ const Me = Schema.Struct({ id: Schema.String, name: Schema.String, host: Schema.
 export type RunResult =
   | { readonly kind: "notSaved"; readonly reason: string }
   | { readonly kind: "crashed" }
+  /** The app has drawn its first screen. Said once. */
+  | { readonly kind: "shown" }
 
 /**
  * Runs a generated app in a sandboxed frame inside `node`. The frame has no network and no access to this page: rows go in
@@ -36,7 +41,12 @@ export const RunApp = Mount.makeStream(
     Stream.callback<RunResult, never, Backend>((queue) =>
       Effect.gen(function*() {
         const backend = yield* Backend
-        const [runtimeJs, runtimeCss] = yield* Effect.promise(loadAssets)
+        const files = yield* Effect.tryPromise(loadAssets).pipe(Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }), Effect.option)
+        if (files._tag === "None") {
+          Queue.offerUnsafe(queue, { kind: "crashed" })
+          return
+        }
+        const [runtimeJs, runtimeCss] = files.value
         let args = first
         let shared: { readonly people: ReadonlyArray<unknown>; readonly rows: ReadonlyArray<unknown> } | null = null
         let current: HTMLIFrameElement | undefined
@@ -73,6 +83,9 @@ export const RunApp = Mount.makeStream(
           })
           frame.srcdoc = frameDocument({ runtimeJs, runtimeCss, js: args.js, css: args.css, dark: dark() })
           node.append(frame)
+          setTimeout(() => {
+            if (current === undefined && frame.isConnected) Queue.offerUnsafe(queue, { kind: "crashed" })
+          }, 12_000)
         }
 
         const onMessage = (event: MessageEvent) => {
@@ -85,7 +98,18 @@ export const RunApp = Mount.makeStream(
             delete frame.dataset.waiting
             const old = current
             current = frame
+            if (old === undefined) {
+              // The card is still over the app. It breaks into dots, and the page takes it away underneath them.
+              const over = document.getElementById("lobby")
+              if (over !== null) openUp(over)
+              Queue.offerUnsafe(queue, { kind: "shown" })
+            }
             if (old !== undefined && old !== frame) setTimeout(() => old.remove(), 260)
+          } else if (message.type === "picture") {
+            // The app can't fetch, so its pictures come from here. Only ours, by name.
+            const name = artOf(String(message.name))
+            const loading = name === null ? Promise.resolve(null) : fetch(artFile(name)).then((response) => response.ok ? response.arrayBuffer() : null, () => null)
+            void loading.then((bytes) => send(frame, { type: "picture", name: message.name, bytes: bytes === null ? null : new Uint8Array(bytes) }))
           } else if (message.type === "write") {
             Effect.runFork(backend.mutate(api.room.write, { slug: args.slug, key: deviceKey, op: message.op }).pipe(
               Effect.catch(({ reason }) => Effect.sync(() => void Queue.offerUnsafe(queue, { kind: "notSaved", reason }))),

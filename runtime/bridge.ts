@@ -69,10 +69,25 @@ globalThis.addEventListener("message", (event: MessageEvent) => {
   } else if (message.type === "written") {
     inFlight.delete(message.id as number)
     refresh()
+  } else if (message.type === "picture") {
+    const waiting = pictures.get(message.name as string)
+    waiting?.give(message.bytes instanceof Uint8Array ? message.bytes : null)
   } else if (message.type === "theme") {
     document.documentElement.classList.toggle("dark", message.dark === true)
   }
 })
+
+const pictures = new Map<string, { readonly promise: Promise<Uint8Array | null>; readonly give: (bytes: Uint8Array | null) => void }>()
+/** Asks the page around the app for one of its pictures. Null when it has none by that name. */
+export const picture = (name: string): Promise<Uint8Array | null> => {
+  const known = pictures.get(name)
+  if (known !== undefined) return known.promise
+  let give: (bytes: Uint8Array | null) => void = () => undefined
+  const promise = new Promise<Uint8Array | null>((resolve) => { give = resolve })
+  pictures.set(name, { promise, give })
+  post({ type: "picture", name })
+  return promise
+}
 
 /** The current value of `select`, then each change to it. */
 export const changes = <A>(select: (state: RoomState) => A): Stream.Stream<A> =>

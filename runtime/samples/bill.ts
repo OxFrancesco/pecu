@@ -57,7 +57,7 @@ export default Html.component({
           title: "Tick what you had",
           children: [
             items.length === 0
-              ? Empty(h, { icon: "food", text: "Add the first thing on the bill" })
+              ? Empty(h, { art: "receipt", text: "Add the first thing on the bill" })
               : List(h, {
                 label: "The bill",
                 children: items.map((item) => {

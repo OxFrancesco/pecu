@@ -1,9 +1,10 @@
 import { v } from "convex/values"
+import { INCLUDED_APPS } from "../shared/plan"
+import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query } from "./_generated/server"
-import { jsonBytes } from "../shared/plain"
-import { DAY, hash, LIFE, MAX_LIFE, newSlug, ownedApp, sorry } from "./lib"
+import { LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
@@ -19,46 +20,64 @@ const cleanRequest = (text: string): string => {
   return request
 }
 
-const spend = async (ctx: MutationCtx, who: string) => {
+const isPaying = async (ctx: MutationCtx, user: Id<"users"> | null | undefined): Promise<boolean> =>
+  user != null && (await ctx.db.get(user))?.paying === true
+
+const spend = async (ctx: MutationCtx, who: string, user: Id<"users"> | null | undefined) => {
   const mine = await limits.limit(ctx, "buildPerPerson", { key: who })
   if (!mine.ok) throw sorry(`You've made a lot in the last hour. Try again in ${Math.ceil(mine.retryAfter / 60000)} minutes.`)
+  // The daily cap is there for people who don't pay. Nobody else can use up what a paying one needs.
+  if (await isPaying(ctx, user)) return
   const all = await limits.limit(ctx, "buildEveryone")
   if (!all.ok) throw sorry("Pecu has made all it can today. Come back tomorrow.")
 }
+
+const draftOf = (ctx: MutationCtx, appId: Id<"apps">) => ctx.db.query("drafts").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
 
 const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"changes"> | null) => {
   const app = await ctx.db.get(appId)
   const build = (app?.build ?? 0) + 1
   await ctx.db.patch(appId, { build, step: "writing" })
+  const draft = await draftOf(ctx, appId)
+  if (draft !== null) await ctx.db.patch(draft._id, { written: 0 })
   await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
   await ctx.scheduler.runAfter(BUILD_LIMIT, internal.apps.giveUp, { appId, changeId, build })
 }
 
-/** Moves the moment an app disappears. Each app has one such job, never a pile of them. */
-const expireAt = async (ctx: MutationCtx, app: Pick<Doc<"apps">, "_id" | "expireJob">, expiresAt: number) => {
+/** Moves the moment an app disappears. Each app has one such job, never a pile of them, and one that stays has none. */
+export const expireAt = async (ctx: MutationCtx, app: Pick<Doc<"apps">, "_id" | "expireJob">, expiresAt: number) => {
   if (app.expireJob !== undefined) await ctx.scheduler.cancel(app.expireJob)
-  const expireJob = await ctx.scheduler.runAt(Math.max(expiresAt, Date.now()), internal.apps.expire, { appId: app._id })
-  await ctx.db.patch(app._id, { expiresAt, expireJob })
+  const expireJob = expiresAt === NEVER ? undefined : await ctx.scheduler.runAt(Math.max(expiresAt, Date.now()), internal.apps.expire, { appId: app._id })
+  await ctx.db.patch(app._id, { expiresAt, expireJob, kept: expiresAt === NEVER })
 }
 
-const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; spaceId?: string }) => {
+export const keptBy = async (ctx: MutationCtx, user: Id<"users">): Promise<number> =>
+  (await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user).eq("kept", true)).take(500)).length
+
+const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
   const request = cleanRequest(options.request)
-  await spend(ctx, options.ownerHash)
+  await spend(ctx, options.ownerHash, options.user)
   const slug = newSlug()
-  const expiresAt = Date.now() + LIFE
+  const user = options.user ?? null
+  // On the plan the first apps stay by themselves. One that would cost extra stays only when its maker says so.
+  const stays = user !== null && await isPaying(ctx, user) && await keptBy(ctx, user) < INCLUDED_APPS
+  const expiresAt = stays ? NEVER : Date.now() + LIFE
   const appId = await ctx.db.insert("apps", {
     slug,
-    title: "New app",
+    title: "",
     request,
     ownerHash: options.ownerHash,
+    ...(user === null ? {} : { ownerId: user }),
     status: "building",
     step: "writing",
     current: null,
     version: 0,
     expiresAt,
+    guarded: true,
     ...(options.spaceId === undefined ? {} : { spaceId: options.spaceId })
   })
   await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
+  await ctx.db.insert("drafts", { appId, written: 0 })
   await startBuild(ctx, appId, null)
   await expireAt(ctx, { _id: appId }, expiresAt)
   return { appId, slug }
@@ -67,7 +86,7 @@ const create = async (ctx: MutationCtx, options: { request: string; ownerHash: s
 const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string) => {
   const request = cleanRequest(text)
   if (app.step !== null) throw sorry("Wait for the last change to finish.")
-  await spend(ctx, app.ownerHash)
+  await spend(ctx, app.ownerHash, app.ownerId)
   // An app that never worked starts again from the new words.
   if (app.current === null) {
     await ctx.db.patch(app._id, { request: `${app.request}\n\n${request}`.slice(0, 8000), status: "building" })
@@ -81,7 +100,10 @@ const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string) => {
 export const make = mutation({
   args: { request: v.string(), key: v.string() },
   returns: v.string(),
-  handler: async (ctx, { request, key }) => (await create(ctx, { request, ownerHash: await hash(key) })).slug
+  handler: async (ctx, { request, key }) => {
+    const who = await whoIs(ctx, key)
+    return (await create(ctx, { request, ownerHash: who.device, user: who.user })).slug
+  }
 })
 
 export const askChange = mutation({
@@ -95,26 +117,28 @@ export const askChange = mutation({
 
 export const mine = query({
   args: { key: v.string() },
-  returns: v.array(v.object({ slug: v.string(), title: v.string(), status: v.string(), expiresAt: v.number() })),
+  returns: v.array(v.object({
+    slug: v.string(), title: v.string(), status: v.string(), expiresAt: v.number(), art: v.union(v.string(), v.null())
+  })),
   handler: async (ctx, { key }) => {
-    const ownerHash = await hash(key)
-    const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", ownerHash)).order("desc").take(20)
-    return apps.filter((app) => app.expiresAt > Date.now())
-      .map(({ slug, title, status, expiresAt }) => ({ slug, title, status, expiresAt }))
+    const who = await whoIs(ctx, key)
+    const byDevice = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).order("desc").take(30)
+    const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(60)
+    const all = new Map([...byDevice.filter((app) => app.ownerId === undefined), ...byUser].map((app) => [app._id, app]))
+    return [...all.values()].filter((app) => app.expiresAt > Date.now()).sort((a, b) => b._creationTime - a._creationTime).slice(0, 40)
+      .map(({ slug, title, status, expiresAt, art }) => ({ slug, title, status, expiresAt, art: art ?? null }))
   }
 })
 
-export const extend = mutation({
-  args: { slug: v.string(), key: v.string(), days: v.union(v.literal(1), v.literal(7)) },
-  returns: v.number(),
-  handler: async (ctx, { slug, key, days }) => {
+/** Whether people sign in before they join. */
+export const guard = mutation({
+  args: { slug: v.string(), key: v.string(), guarded: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { slug, key, guarded }) => {
     const app = await ownedApp(ctx, slug, key)
     if (!(await limits.limit(ctx, "manage", { key: app._id })).ok) throw sorry("Slow down a little.")
-    const expiresAt = Math.min(app.expiresAt + days * DAY, Date.now() + MAX_LIFE)
-    // At the two-week limit already: nothing to move.
-    if (expiresAt - app.expiresAt < 60_000) return app.expiresAt
-    await expireAt(ctx, app, expiresAt)
-    return expiresAt
+    await ctx.db.patch(app._id, { guarded })
+    return null
   }
 })
 
@@ -122,7 +146,9 @@ export const remove = mutation({
   args: { slug: v.string(), key: v.string() },
   returns: v.null(),
   handler: async (ctx, { slug, key }) => {
-    await expireAt(ctx, await ownedApp(ctx, slug, key), 0)
+    const app = await ownedApp(ctx, slug, key)
+    await expireAt(ctx, app, 0)
+    if (app.kept === true && app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
     return null
   }
 })
@@ -146,7 +172,61 @@ export const expire = internalMutation({
     }
     const counts = await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
     if (counts !== null) await ctx.db.delete(counts._id)
+    const draft = await draftOf(ctx, appId)
+    if (draft !== null) await ctx.db.delete(draft._id)
+    if (app.preview !== undefined) await ctx.storage.delete(app.preview)
     await ctx.db.delete(appId)
+    return null
+  }
+})
+
+// Keeping an app with no end date. Stripe is told by convex/billing.ts.
+
+export const mayKeep = internalMutation({
+  args: { slug: v.string(), key: v.string(), extra: v.boolean() },
+  returns: v.union(
+    v.object({ kind: v.literal("signIn") }),
+    v.object({ kind: v.literal("plan") }),
+    v.object({ kind: v.literal("extra") }),
+    v.object({ kind: v.literal("already"), user: v.id("users") }),
+    v.object({ kind: v.literal("kept"), appId: v.id("apps"), user: v.id("users"), was: v.number() })
+  ),
+  handler: async (ctx, { slug, key, extra }) => {
+    const app = await ownedApp(ctx, slug, key)
+    const { user } = await whoIs(ctx, key)
+    if (user === null) return { kind: "signIn" as const }
+    if (app.ownerId !== undefined && app.ownerId !== user) throw sorry("Sign in with the account that made this one.")
+    if (!(await isPaying(ctx, user))) return { kind: "plan" as const }
+    if (app.kept === true) return { kind: "already" as const, user }
+    // Nothing that costs more happens before its maker has seen the price and said yes.
+    if (await keptBy(ctx, user) >= INCLUDED_APPS && !extra) return { kind: "extra" as const }
+    await ctx.db.patch(app._id, { ownerId: user })
+    await expireAt(ctx, app, NEVER)
+    return { kind: "kept" as const, appId: app._id, user, was: app.expiresAt }
+  }
+})
+
+/** The extra couldn't be added to the plan, so the app goes back to the end date it had. */
+export const unkeep = internalMutation({
+  args: { appId: v.id("apps"), was: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { appId, was }) => {
+    const app = await ctx.db.get(appId)
+    // Deleted or let go in the meantime: that stands.
+    if (app !== null && app.kept === true) await expireAt(ctx, app, was)
+    return null
+  }
+})
+
+/** Its maker no longer wants it kept: it stays one more week. */
+export const letGo = mutation({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug, key }) => {
+    const app = await ownedApp(ctx, slug, key)
+    if (app.kept !== true) return null
+    await expireAt(ctx, app, Date.now() + LIFE)
+    if (app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
     return null
   }
 })
@@ -224,9 +304,32 @@ export const setStep = internalMutation({
   handler: async (ctx, { appId, build, step, title }) => {
     const app = await ctx.db.get(appId)
     if (!isCurrent(app, build)) return false
-    // A working app keeps its name until the change works.
-    await ctx.db.patch(appId, { step, ...(title === null || app.current !== null ? {} : { title }) })
+    // A working app keeps its name until the change works, and a new one keeps the name it got first.
+    await ctx.db.patch(appId, { step, ...(title === null || app.current !== null || app.title !== "" ? {} : { title }) })
     return true
+  }
+})
+
+/** A new app gets its name and its picture within a second or two, long before it works. */
+export const setName = internalMutation({
+  args: { appId: v.id("apps"), build: v.number(), title: v.string(), art: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { appId, build, title, art }) => {
+    const app = await ctx.db.get(appId)
+    if (!isCurrent(app, build)) return null
+    await ctx.db.patch(appId, { title, art })
+    await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
+    return null
+  }
+})
+
+export const setWritten = internalMutation({
+  args: { appId: v.id("apps"), build: v.number(), written: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { appId, build, written }) => {
+    const [app, draft] = [await ctx.db.get(appId), await draftOf(ctx, appId)]
+    if (isCurrent(app, build) && draft !== null && written > draft.written) await ctx.db.patch(draft._id, { written })
+    return null
   }
 })
 
@@ -250,7 +353,12 @@ export const publish = internalMutation({
     }
     const number = app.version + 1
     const current = await ctx.db.insert("versions", { appId, number, ...built })
-    await ctx.db.patch(appId, { current, version: number, status: "ready", step: null, ...(title === null ? {} : { title }) })
+    // Only a change may rename an app that has a name.
+    const renamed = title !== null && title !== app.title && (changeId !== null || app.title === "")
+    await ctx.db.patch(appId, {
+      current, version: number, status: "ready", step: null, art: app.art ?? "package", ...(renamed ? { title } : app.title === "" ? { title: "New app" } : {})
+    })
+    if (renamed || app.preview === undefined) await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
     if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "done" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.announce, { appId, first: number === 1 })
     return null
@@ -272,9 +380,36 @@ export const giveUp = internalMutation({
 
 export const publicApp = internalQuery({
   args: { appId: v.id("apps") },
-  returns: v.union(v.null(), v.object({ slug: v.string(), title: v.string(), spaceId: v.union(v.string(), v.null()) })),
+  returns: v.union(v.null(), v.object({
+    slug: v.string(), title: v.string(), art: v.union(v.string(), v.null()), spaceId: v.union(v.string(), v.null())
+  })),
   handler: async (ctx, { appId }) => {
     const app = await ctx.db.get(appId)
-    return app === null || app.expiresAt <= Date.now() ? null : { slug: app.slug, title: app.title, spaceId: app.spaceId ?? null }
+    return app === null || app.expiresAt <= Date.now() ? null : { slug: app.slug, title: app.title, art: app.art ?? null, spaceId: app.spaceId ?? null }
+  }
+})
+
+export const setPreview = internalMutation({
+  args: { appId: v.id("apps"), preview: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { appId, preview }) => {
+    const app = await ctx.db.get(appId)
+    if (app === null) {
+      await ctx.storage.delete(preview)
+      return null
+    }
+    if (app.preview !== undefined) await ctx.storage.delete(app.preview)
+    await ctx.db.patch(appId, { preview })
+    return null
+  }
+})
+
+/** What a chat shows for a link. Nothing here is more than the page itself shows to anyone with the link. */
+export const forLink = internalQuery({
+  args: { slug: v.string() },
+  returns: v.union(v.null(), v.object({ title: v.string(), preview: v.union(v.id("_storage"), v.null()) })),
+  handler: async (ctx, { slug }) => {
+    const app = await liveApp(ctx, slug)
+    return app === null ? null : { title: app.title, preview: app.preview ?? null }
   }
 })

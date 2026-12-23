@@ -4,12 +4,25 @@ import { v } from "convex/values"
 export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"))
 
 export default defineSchema({
+  /** Someone who signed in, with a passkey or a link by email. Convex Auth keeps those; this keeps their plan. */
+  users: defineTable({
+    customer: v.optional(v.string()),
+    subscription: v.optional(v.string()),
+    paying: v.optional(v.boolean()),
+    /** Set once they cancel: when the paid time runs out. */
+    endsAt: v.optional(v.union(v.number(), v.null())),
+    /** Until when one job has their plan on Stripe to itself. */
+    busyUntil: v.optional(v.number())
+  }).index("by_customer", ["customer"]),
+
   apps: defineTable({
     slug: v.string(),
     title: v.string(),
     request: v.string(),
     /** SHA-256 of the maker's device key. The key itself is never stored. */
     ownerHash: v.string(),
+    /** The maker's account, once they sign in. */
+    ownerId: v.optional(v.id("users")),
     status: v.union(v.literal("building"), v.literal("ready"), v.literal("failed")),
     /** Set while a version is being made, the first one or a change. */
     step: v.union(buildStep, v.null()),
@@ -19,14 +32,28 @@ export default defineSchema({
     version: v.number(),
     expiresAt: v.number(),
     expireJob: v.optional(v.id("_scheduled_functions")),
+    /** True for an app with no end date. Its maker's plan pays for it. */
+    kept: v.optional(v.boolean()),
+    /** People sign in before they join. On for every new app; its maker can turn it off. */
+    guarded: v.optional(v.boolean()),
+    /** The name of its card's picture, from shared/art.ts. */
+    art: v.optional(v.string()),
+    /** The card as an image, for link previews. */
+    preview: v.optional(v.id("_storage")),
     spaceId: v.optional(v.string())
-  }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_space", ["spaceId"]),
+  }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_owner_user", ["ownerId", "kept"]).index("by_space", ["spaceId"]),
 
   /** How much is in each app. Apart from `apps`, so a new row doesn't send everyone the app's code again. */
   counts: defineTable({
     appId: v.id("apps"),
     rows: v.number(),
     members: v.number()
+  }).index("by_app", ["appId"]),
+
+  /** How far the first version is written, from 0 to 1. Apart from `apps` for the same reason: it changes every half second. */
+  drafts: defineTable({
+    appId: v.id("apps"),
+    written: v.number()
   }).index("by_app", ["appId"]),
 
   versions: defineTable({
@@ -47,6 +74,7 @@ export default defineSchema({
 
   members: defineTable({
     appId: v.id("apps"),
+    /** `user:` and the account's id for someone who signed in, or the SHA-256 of a device key. */
     guestHash: v.string(),
     name: v.string()
   }).index("by_app", ["appId"]).index("by_app_guest", ["appId", "guestHash"]),

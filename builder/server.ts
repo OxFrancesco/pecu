@@ -1,5 +1,6 @@
 // Runs on the InstaBox machine `pecu-builder`. Generated code is only ever compiled and opened here, never on Convex.
 import { timingSafeEqual } from "node:crypto"
+import { drawCards } from "./card.ts"
 import { compile } from "./compile.ts"
 import { tryout } from "./tryout.ts"
 
@@ -34,7 +35,16 @@ const server = Bun.serve({
     const { pathname } = new URL(request.url)
     if (pathname === "/health") return Response.json({ ok: true })
     if (!allowed(request)) return new Response("Not found", { status: 404 })
-    if (pathname !== "/build" || request.method !== "POST") return new Response("Not found", { status: 404 })
+    if (request.method !== "POST") return new Response("Not found", { status: 404 })
+    if (pathname === "/card") {
+      const { art, title } = await request.json() as { art?: unknown; title?: unknown }
+      if (typeof art !== "string" || typeof title !== "string") return new Response("Bad request", { status: 400 })
+      return drawCards([{ art, title: title.slice(0, 80) }]).then(
+        (image) => new Response(image, { headers: { "content-type": "image/png" } }),
+        () => new Response("Not drawn", { status: 500 })
+      )
+    }
+    if (pathname !== "/build") return new Response("Not found", { status: 404 })
     const body = await request.json() as { source?: unknown; rows?: unknown }
     if (typeof body.source !== "string") return Response.json({ ok: false, errors: ["No source"] }, { status: 400 })
     const source = body.source

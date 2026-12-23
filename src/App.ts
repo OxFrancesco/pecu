@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { COPY } from "../shared/copy.ts"
 import { HomePage } from "./pages/HomePage.ts"
+import { LinkPage } from "./pages/LinkPage.ts"
 import { Nothing } from "./parts.ts"
 import { RoomPage } from "./pages/RoomPage.ts"
 import { AppRoute } from "./routes.ts"
@@ -22,6 +23,7 @@ export const App = Html.component({
     AppRoute.match(route, {
       Home: () => HomePage(h, { key: "home" }),
       Room: ({ params }) => RoomPage(h, { key: params.slug, props: { slug: params.slug } }),
+      Link: () => LinkPage(h, { key: "link" }),
       NotFound: () => Nothing(h, { text: COPY.site.notFound, action: COPY.site.makeNew })
     })
 })

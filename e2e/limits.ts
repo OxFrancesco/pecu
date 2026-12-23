@@ -33,9 +33,10 @@ await Promise.all(Array.from({ length: 12 }, (_, at) => write(set(`many-${at}`, 
 const state = await client.query(api.room.state, { slug, key })
 check(`writes at the same moment all land (${state?.rows.length} rows)`, state?.rows.length === 14)
 check("someone who hasn't joined reads nothing", await client.query(api.room.state, { slug, key: other }) === null)
-check("a guest can't change, extend or delete it", (await Promise.all([
+check("a guest can't change, open up, keep or delete it", (await Promise.all([
   refused(client.mutation(api.apps.askChange, { slug, key, text: "make it red" })),
-  refused(client.mutation(api.apps.extend, { slug, key, days: 7 })),
+  refused(client.mutation(api.apps.guard, { slug, key, guarded: false })),
+  refused(client.action(api.billing.keep, { slug, key, extra: false })),
   refused(client.mutation(api.apps.remove, { slug, key }))
 ])).every(Boolean))
 await run("testing:expireNow", { slug })

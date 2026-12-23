@@ -1,29 +1,138 @@
 import * as Sentry from "@sentry/browser"
-import { ConvexClient } from "convex/browser"
+import { AuthClient, defaultStorage } from "@convex-dev/auth/browser"
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
+import { ConvexClient, ConvexHttpClient } from "convex/browser"
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server"
 import { ConvexError } from "convex/values"
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect"
+import { api } from "../convex/_generated/api"
+import { COPY } from "../shared/copy.ts"
+import { deviceKey, keepLinkSecret, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
 
 /** A failed request, with words for the person using the site. */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: Schema.String }) {}
 
 const refusal = (error: unknown): Refused => {
+  if (error instanceof Refused) return error
   if (error instanceof ConvexError && typeof error.data === "string") return new Refused({ reason: error.data })
   // Convex quotes the arguments it refused, which are what someone typed: only the kind of failure is reported.
   Sentry.captureException(new Error(`Convex: ${/\b[A-Z]\w*Error\b/.exec(String(error))?.[0] ?? "request failed"}`))
-  return new Refused({ reason: "That didn't go through. Try again." })
+  return new Refused({ reason: COPY.signIn.wentWrong })
 }
 
 type Query = FunctionReference<"query">
 type Mutation = FunctionReference<"mutation">
+type Action = FunctionReference<"action">
+
+
+/** What the server says about a sign-in that didn't work, in words. */
+const signInRefusal = (error: { readonly error: string; readonly retryAfterMs?: number }): Refused => {
+  const words = COPY.signIn
+  switch (error.error) {
+    case "CHALLENGE_EXPIRED": return new Refused({ reason: words.tooSlow })
+    case "UNKNOWN_CREDENTIAL": return new Refused({ reason: words.unknownPasskey })
+    case "INVALID_EMAIL": return new Refused({ reason: words.badEmail })
+    case "RATE_LIMITED": return new Refused({ reason: words.tooMany(Math.max(1, Math.ceil((error.retryAfterMs ?? 0) / 60_000))) })
+    case "INVALID_CHALLENGE": case "INCORRECT_CODE": case "MISSING_SECRET": return new Refused({ reason: words.oldLink })
+    default:
+      Sentry.captureException(new Error(`Sign-in: ${error.error}`))
+      return new Refused({ reason: words.wentWrong })
+  }
+}
+
+/** The person closed the device's own dialog, which needs no message, or the device can't do passkeys. */
+const ceremony = async <A>(work: () => Promise<A>): Promise<A> => {
+  if (!globalThis.isSecureContext || typeof PublicKeyCredential === "undefined") throw new Refused({ reason: COPY.signIn.noPasskeys })
+  try {
+    return await work()
+  } catch (error) {
+    const name = error instanceof Error ? error.name : ""
+    throw new Refused({ reason: name === "NotAllowedError" || name === "AbortError" ? COPY.signIn.stopped : COPY.signIn.noPasskeys })
+  }
+}
 
 export class Backend extends Context.Service<Backend, {
   readonly watch: <Q extends Query>(query: Q, args: FunctionArgs<Q>) => Stream.Stream<FunctionReturnType<Q>>
   readonly onUpdate: <Q extends Query>(query: Q, args: FunctionArgs<Q>, use: (value: FunctionReturnType<Q>) => void) => () => void
   readonly mutate: <M extends Mutation>(mutation: M, args: FunctionArgs<M>) => Effect.Effect<FunctionReturnType<M>, Refused>
+  readonly act: <A extends Action>(action: A, args: FunctionArgs<A>) => Effect.Effect<FunctionReturnType<A>, Refused>
+  /** Signs in with this device's passkey, or makes one. The device asks for a face, a finger or a PIN. */
+  readonly passkey: (name: string) => Effect.Effect<void, Refused>
+  /** Signs in with a passkey from another device: the device lists the ones it can reach. */
+  readonly otherPasskey: Effect.Effect<void, Refused>
+  readonly sendLink: (email: string) => Effect.Effect<void, Refused>
+  /** Finishes a sign-in with the code from the email. */
+  readonly openLink: (code: string) => Effect.Effect<void, Refused>
+  readonly signOut: Effect.Effect<void>
 }>()("pecu/Backend") {
   static readonly layer = Layer.sync(this, () => {
-    const client = new ConvexClient(import.meta.env.VITE_CONVEX_URL as string)
+    const url = import.meta.env.VITE_CONVEX_URL as string
+    const client = new ConvexClient(url)
+    // Refreshing a session happens while the other client waits for it, so it needs its own way to the server.
+    const http = new ConvexHttpClient(url)
+    const auth = new AuthClient({
+      mode: "spa",
+      storage: defaultStorage(),
+      storageNamespace: url,
+      authApi: {
+        refreshSession: (refreshToken) => http.mutation(api.auth.refreshSession, { refreshToken }),
+        signOut: async (refreshToken) => void await http.mutation(api.auth.signOut, { refreshToken })
+      }
+    })
+    const useSession = () => client.setAuth(auth.fetchAccessToken)
+    /** Whose session it is. A refreshed one is still theirs. */
+    const holder = (jwt: string | null): string | null => {
+      try {
+        return jwt === null ? null : String(JSON.parse(atob(jwt.split(".")[1]!.replaceAll("-", "+").replaceAll("_", "/"))).sub)
+      } catch {
+        return jwt
+      }
+    }
+    let token: string | null = null
+    auth.subscribe(() => {
+      const next = auth.getSnapshot()
+      if (next.isLoading || next.token === token) return
+      const changed = holder(next.token) !== holder(token)
+      token = next.token
+      // Convex refreshes by itself. It only has to hear about someone coming or going.
+      if (changed) useSession()
+    })
+    const known = auth.init().then(() => {
+      if (auth.getSnapshot().isAuthenticated) useSession()
+    }, () => undefined)
+
+    const begin = async (tokens: Parameters<AuthClient["setSession"]>[0]) => {
+      // This tells the listener above, which tells Convex, so whatever comes next already comes from the account.
+      await auth.setSession(tokens)
+    }
+    const finishSignIn = async (options: unknown) => {
+      const { id, rawId, response, type } = await ceremony(() => startAuthentication({ optionsJSON: options as never }))
+      const { clientDataJSON, authenticatorData, signature, userHandle } = response
+      const result = await client.mutation(api.auth.finishSignInWithUsernamePasskey, {
+        response: { id, rawId, type, clientExtensionResults: {}, response: { clientDataJSON, authenticatorData, signature, ...(userHandle == null ? {} : { userHandle }) } }
+      } as never) as any
+      if (result.status !== "complete") throw signInRefusal(result.userError)
+      await begin(result.tokens)
+    }
+    const passkey = async (name: string): Promise<void> => {
+      await known
+      const username = passkeyName() ?? newPasskeyName(name)
+      const start = await client.mutation(api.auth.startSignInWithUsernamePasskey, { username }) as any
+      if (!start.success) throw signInRefusal(start.userError)
+      if (start.step !== "register") return finishSignIn(start.options)
+      const { id, rawId, response, type } = await ceremony(() => startRegistration({ optionsJSON: start.options }))
+      const { attestationObject, clientDataJSON, transports } = response
+      const result = await client.mutation(api.auth.finishSignUpWithUsernamePasskey, {
+        username,
+        response: { id, rawId, type, clientExtensionResults: {}, response: { clientDataJSON, attestationObject, ...(transports == null ? {} : { transports }) } }
+      } as never) as any
+      if (result.status !== "complete") throw signInRefusal(result.userError)
+      // Kept only once the passkey exists, so a closed dialog doesn't leave a name nobody can sign in with.
+      rememberPasskeyName(username)
+      await begin(result.tokens)
+    }
+    const trying = <A>(work: () => Promise<A>) => Effect.tryPromise({ try: work, catch: refusal })
+
     const onUpdate = (query: Query, args: any, use: (value: any) => void) =>
       client.onUpdate(query, args, use, () => Sentry.captureException(new Error("Convex: a query failed")))
     return Backend.of({
@@ -31,12 +140,37 @@ export class Backend extends Context.Service<Backend, {
       watch: ((query: Query, args: any) =>
         Stream.callback<any>((queue) =>
           Effect.acquireRelease(
-            Effect.sync(() => onUpdate(query, args, (value) => Queue.offerUnsafe(queue, value))),
+            Effect.promise(async () => {
+              // Someone who is signed in should never see a page as a stranger first.
+              await known
+              return onUpdate(query, args, (value) => Queue.offerUnsafe(queue, value))
+            }),
             (stop) => Effect.sync(() => stop())
           )
         )) as never,
-      mutate: ((mutation: Mutation, args: any) =>
-        Effect.tryPromise({ try: () => client.mutation(mutation, args), catch: refusal })) as never
+      mutate: ((mutation: Mutation, args: any) => trying(() => known.then(() => client.mutation(mutation, args)))) as never,
+      act: ((action: Action, args: any) => trying(() => known.then(() => client.action(action, args)))) as never,
+      passkey: (name) => trying(() => passkey(name)),
+      otherPasskey: trying(async () => {
+        await known
+        const { options } = await client.mutation(api.auth.startAutofillSignInWithUsernamePasskey, {}) as any
+        await finishSignIn(options)
+      }),
+      sendLink: (email) => trying(async () => {
+        const result = await client.mutation(api.auth.sendEmailMagicLink, { email }) as any
+        if (!result.success) throw signInRefusal(result.userError)
+        keepLinkSecret(result.browserSecret)
+      }),
+      openLink: (code) => trying(async () => {
+        await known
+        const browserSecret = linkSecret()
+        if (browserSecret === null) throw signInRefusal({ error: "MISSING_SECRET" })
+        const result = await client.mutation(api.auth.signInWithEmailMagicLink, { emailCode: code, browserSecret }) as any
+        if (result.status !== "complete") throw signInRefusal(result.userError)
+        await begin(result.tokens)
+        keepLinkSecret(null)
+      }),
+      signOut: Effect.promise(() => auth.signOut().catch(() => undefined))
     })
   })
 }

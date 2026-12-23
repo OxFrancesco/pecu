@@ -1,0 +1,117 @@
+// Pays for the plan on Stripe's own page with a test card, keeps apps, goes past the included ones and lets one go:
+// SITE, the deployment's key and a test-mode STRIPE_SECRET_KEY set. bun e2e/plan.ts
+import { mkdir } from "node:fs/promises"
+import Stripe from "stripe"
+import { COPY } from "../shared/copy.ts"
+import { appOf, check, finish, joinWithPasskey, log, phone, problems, run, sees, site } from "./lib.ts"
+
+const key = process.env.STRIPE_SECRET_KEY!
+if (!key.startsWith("sk_test_")) throw new Error("This test pays. Give it a test-mode key.")
+const stripe = new Stripe(key)
+const out = "test-output/plan"
+await mkdir(out, { recursive: true })
+const compiled = JSON.parse(await Bun.file("test-output/bill.json").text()) as { js: string; css: string }
+const { page } = await phone("Marta")
+const shot = (name: string) => page.screenshot({ path: `${out}/${name}.png` })
+const quantities = async (user: { subscription?: string }) =>
+  (await stripe.subscriptions.retrieve(user.subscription!)).items.data.map((item) => `${item.price.lookup_key} x${item.quantity}`).sort().join(", ")
+const until = async (what: string, test: () => Promise<boolean>, seconds = 12) => {
+  for (let at = 0; at < seconds * 2; at++) {
+    if (await test().catch(() => false)) return check(what, true)
+    await Bun.sleep(500)
+  }
+  check(what, false)
+}
+let subscription: string | undefined
+try {
+  await page.goto(site)
+  const device = await page.evaluate(() => localStorage.getItem("pecu.key"))
+  const { slug } = await run("testing:plant", { title: "Family calendar", art: "spiral calendar", ...compiled, key: device })
+  await page.goto(`${site}/a/${slug}`)
+  await joinWithPasskey(page, "Marta")
+  await appOf(page).locator("main").waitFor({ timeout: 12_000 })
+  await page.getByText("7 days left").waitFor()
+  await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.plan.pay }).tap()
+  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 15_000 })
+  log("on Stripe's page")
+  // Stripe keeps its fields in a frame of its own.
+  const frame = await (async () => {
+    for (let at = 0; at < 40; at++) {
+      for (const one of page.frames()) if (await one.locator("input[name=number]").count().catch(() => 0) > 0) return one
+      await Bun.sleep(300)
+    }
+    throw new Error("Stripe's card field never came")
+  })()
+  await frame.locator("input[name=email]").fill("marta@example.com")
+  await frame.locator("input[name=number]").pressSequentially("4242424242424242", { delay: 20 })
+  await frame.locator("input[name=expiry]").pressSequentially("1234", { delay: 20 })
+  await frame.locator("input[name=cvc]").fill("123")
+  await frame.locator("input[name=name]").fill("Marta Rossi")
+  await frame.locator("select[name=country]").selectOption("IT")
+  await page.waitForTimeout(500)
+  await frame.locator("input[name=addressLine1]").fill("Via Roma 1")
+  await frame.locator("input[name=postalCode]").fill("20121").catch(() => undefined)
+  await frame.locator("input[name=locality]").fill("Milano").catch(() => undefined)
+  await frame.locator("select[name=administrativeArea]").selectOption("MI", { timeout: 1500 }).catch(() => undefined)
+  const optIn = frame.locator("input[name=linkOptIn]")
+  if (await optIn.isChecked().catch(() => false)) await optIn.uncheck({ force: true }).catch(() => undefined)
+  await page.waitForTimeout(1200)
+  await shot("1-stripe")
+  for (const one of page.frames()) {
+    const pay = one.getByTestId("payment-form-submit-button")
+    if (await pay.isVisible().catch(() => false)) {
+      await pay.click()
+      break
+    }
+  }
+  await page.waitForURL(new RegExp(`/a/${slug}`), { timeout: 40_000 })
+  log("back from Stripe")
+  await appOf(page).locator("main").waitFor({ timeout: 15_000 })
+  await until("after paying the app has no end date", async () => await page.getByText("days left").count() === 0)
+  check("the payment's number is gone from the address", !page.url().includes("paid"))
+  await shot("2-kept")
+  const user = await run("testing:owner", { slug })
+  subscription = user.subscription
+  check("the plan is on", user.paying === true)
+  check(`Stripe has only the plan (${await quantities(user)})`, await quantities(user) === "pecu_plan_monthly x1")
+
+  // Six more fill the plan. The eighth has to ask.
+  await run("testing:fill", { slug, count: 6 })
+  const { slug: eighth } = await run("testing:plant", { title: "Eighth", art: "puzzle piece", ...compiled, key: device })
+  await page.goto(`${site}/a/${eighth}`)
+  await page.getByRole("button", { name: COPY.site.join, exact: true }).tap()
+  await appOf(page).locator("main").waitFor({ timeout: 12_000 })
+  await page.getByText("7 days left").waitFor()
+  await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await sees("the eighth shows what it adds to the price", page, COPY.plan.oneMore(7))
+  await page.waitForTimeout(400)
+  await shot("3-eighth")
+  check("nothing is charged before the yes", await quantities(user) === "pecu_plan_monthly x1")
+  await page.getByRole("button", { name: COPY.plan.keepExtra }).tap()
+  await until("the yes adds one extra app on Stripe", async () => await quantities(user) === "pecu_extra_app_monthly x1, pecu_plan_monthly x1")
+  await until("the eighth has no end date", async () => await page.getByText("days left").count() === 0)
+
+  await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.site.letGo }).tap()
+  await until("letting it go takes the extra off again", async () => await quantities(user) === "pecu_plan_monthly x1")
+  await until("and it has a week left", async () => await page.getByText("7 days left").count() > 0)
+
+  // Ten kept apps, and four jobs that all want to tell Stripe at the same moment.
+  await run("testing:fill", { slug, count: 3 })
+  await Promise.all([1, 2, 3, 4].map(() => run("billing:settle", { user: user._id })))
+  await until("four changes at once still make one line of three extras", async () => await quantities(user) === "pecu_extra_app_monthly x3, pecu_plan_monthly x1")
+
+  await stripe.subscriptions.cancel(subscription!)
+  await until("when the plan ends, kept apps get a week", async () => {
+    const left = (await run("testing:owner", { slug })).appExpiresAt - Date.now()
+    return left > 6.9 * 86_400_000 && left < 7.1 * 86_400_000
+  }, 15)
+} catch (error) {
+  problems.push(String(error).slice(0, 500))
+  await shot("failed").catch(() => undefined)
+}
+if (subscription !== undefined) await stripe.subscriptions.cancel(subscription).catch(() => undefined)
+await finish()

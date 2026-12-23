@@ -2,7 +2,7 @@ import { v } from "convex/values"
 import type { Id } from "./_generated/dataModel"
 import { mutation, type MutationCtx, query } from "./_generated/server"
 import { jsonBytes } from "../shared/plain"
-import { hash, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, sorry } from "./lib"
+import { deviceMember, isOwner, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, sorry, userHash, whoIs } from "./lib"
 import { limits } from "./limits"
 
 const person = v.object({ id: v.string(), name: v.string() })
@@ -25,7 +25,13 @@ export const open = query({
       version: v.number(),
       js: v.string(),
       css: v.string(),
-      expiresAt: v.number(),
+      /** Null for an app with no end date. */
+      expiresAt: v.union(v.number(), v.null()),
+      art: v.union(v.string(), v.null()),
+      guarded: v.boolean(),
+      signedIn: v.boolean(),
+      /** The first few who joined, and how many there are. */
+      people: v.object({ names: v.array(v.string()), count: v.number() }),
       owner: v.boolean(),
       request: v.union(v.string(), v.null()),
       me: v.union(v.null(), person),
@@ -35,10 +41,12 @@ export const open = query({
   handler: async (ctx, { slug, key }) => {
     const app = await liveApp(ctx, slug)
     if (app === null) return null
-    const who = await hash(key)
-    const owner = app.ownerHash === who
+    const who = await whoIs(ctx, key)
+    const owner = isOwner(app, who)
     const version = app.current === null ? null : await ctx.db.get(app.current)
-    const me = await memberOf(ctx, app._id, who)
+    const me = await memberOf(ctx, app, who)
+    const first = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(3)
+    const counts = await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", app._id)).unique()
     const changes = owner ? await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", app._id)).order("desc").take(20) : []
     return {
       title: app.title,
@@ -47,12 +55,27 @@ export const open = query({
       version: app.version,
       js: version?.js ?? "",
       css: version?.css ?? "",
-      expiresAt: app.expiresAt,
+      expiresAt: app.expiresAt === NEVER ? null : app.expiresAt,
+      art: app.art ?? null,
+      guarded: app.guarded === true,
+      signedIn: who.user !== null,
+      people: { names: first.map((member) => member.name), count: counts?.members ?? 0 },
       owner,
       request: owner ? app.request : null,
       me: me === null ? null : { id: me._id, name: me.name },
       changes: changes.reverse().map((change) => ({ id: change._id, text: change.text, status: change.status }))
     }
+  }
+})
+
+/** How far a new app is written, from 0 to 1. */
+export const progress = query({
+  args: { slug: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { slug }) => {
+    const app = await liveApp(ctx, slug)
+    if (app === null) return 0
+    return (await ctx.db.query("drafts").withIndex("by_app", (q) => q.eq("appId", app._id)).unique())?.written ?? 0
   }
 })
 
@@ -68,7 +91,7 @@ export const state = query({
   ),
   handler: async (ctx, { slug, key }) => {
     const app = await liveApp(ctx, slug)
-    if (app === null || await memberOf(ctx, app._id, await hash(key)) === null) return null
+    if (app === null || await memberOf(ctx, app, await whoIs(ctx, key)) === null) return null
     const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(MAX_MEMBERS)
     const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
     return {
@@ -86,10 +109,18 @@ export const join = mutation({
     if (app === null) throw sorry("This one is gone.")
     const name = typed.trim().slice(0, 40)
     if (name === "") throw sorry("Type your name first.")
-    const guestHash = await hash(key)
-    const me = await memberOf(ctx, app._id, guestHash)
+    const who = await whoIs(ctx, key)
+    if (app.guarded === true && who.user === null) throw sorry("Sign in to join this one.")
+    const guestHash = who.user === null ? who.device : userHash(who.user)
+    // The maker's app goes to their account the first time they come in signed in.
+    if (who.user !== null && app.ownerId === undefined && app.ownerHash === who.device) await ctx.db.patch(app._id, { ownerId: who.user })
+    // Someone who joined with only a name and signs in now stays the same person here, with everything they added. Another
+    // name on the same device is another person.
+    const before = await deviceMember(ctx, app, who)
+    const same = before !== null && before.name.toLowerCase() === name.toLowerCase()
+    const me = await memberOf(ctx, app, who) ?? (same ? before : null)
     if (me !== null) {
-      await ctx.db.patch(me._id, { name })
+      await ctx.db.patch(me._id, { name, guestHash })
       return null
     }
     if (!(await limits.limit(ctx, "join", { key: app._id })).ok) throw sorry("Lots of people are joining. Try again in a moment.")
@@ -114,8 +145,7 @@ export const write = mutation({
   returns: v.null(),
   handler: async (ctx, { slug, key, op }) => {
     const app = await liveApp(ctx, slug)
-    const guestHash = await hash(key)
-    const me = app === null ? null : await memberOf(ctx, app._id, guestHash)
+    const me = app === null ? null : await memberOf(ctx, app, await whoIs(ctx, key))
     if (app === null || me === null) throw sorry("Join first.")
     if (!(await limits.limit(ctx, "write", { key: me._id })).ok) throw sorry("Slow down a little.")
     if (op.id.length > 200 || op.table.length > 60) throw sorry("That couldn't be saved.")

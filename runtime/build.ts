@@ -33,6 +33,9 @@ const css = (await Promise.all([
 await Bun.write(join(out, "runtime.css"), css)
 console.log(`runtime.js ${Math.round(js.length / 1024)} KB, runtime.css ${Math.round(css.length / 1024)} KB`)
 
+const version = new Bun.CryptoHasher("sha256").update(js).update(css).digest("hex").slice(0, 10)
+await Bun.write(join(root, "src/runtime.gen.ts"), `// Written by runtime/build.ts.\nexport const RUNTIME_VERSION = "${version}"\n`)
+
 // The guide shows the model this example, and Convex can't read files, so it goes in as a string.
 const example = await Bun.file(join(root, "runtime/samples/bill.ts")).text()
 await Bun.write(join(root, "shared/example.gen.ts"), `// Written by runtime/build.ts from runtime/samples/bill.ts.\nexport const EXAMPLE = ${JSON.stringify(example)}\n`)
