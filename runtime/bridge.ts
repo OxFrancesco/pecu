@@ -1,0 +1,121 @@
+import { Effect, Queue, Stream } from "effect"
+
+/**
+ * A generated app runs in a sandboxed frame with no network. This is its only way out: rows and people come in from the
+ * page around it, and writes and crashes go back.
+ */
+export interface Person {
+  readonly id: string
+  readonly name: string
+}
+
+export interface RawRow {
+  readonly id: string
+  readonly table: string
+  readonly data: Record<string, unknown>
+  readonly by: string
+  readonly byName: string
+  readonly at: number
+}
+
+export interface RoomState {
+  readonly me: Person & { readonly host: boolean }
+  readonly people: ReadonlyArray<Person>
+  readonly rows: ReadonlyArray<RawRow>
+}
+
+export type Op =
+  | { readonly kind: "set"; readonly table: string; readonly id: string; readonly data: Record<string, unknown> }
+  | { readonly kind: "patch"; readonly table: string; readonly id: string; readonly data: Record<string, unknown> }
+  | { readonly kind: "remove"; readonly table: string; readonly id: string }
+
+let server: RoomState | undefined
+let shown: RoomState | undefined
+let nextWrite = 0
+const inFlight = new Map<number, Op>()
+const listeners = new Set<() => void>()
+
+const post = (message: Record<string, unknown>) => globalThis.parent.postMessage({ poof: 1, ...message }, "*")
+
+const applyOp = (rows: ReadonlyArray<RawRow>, op: Op, me: Person): ReadonlyArray<RawRow> => {
+  const index = rows.findIndex((row) => row.id === op.id)
+  const current = rows[index]
+  if (op.kind === "remove") return index < 0 ? rows : rows.filter((row) => row.id !== op.id)
+  if (current === undefined) {
+    return op.kind === "patch"
+      ? rows
+      : [...rows, { id: op.id, table: op.table, data: op.data, by: me.id, byName: me.name, at: Date.now() }]
+  }
+  const next = { ...current, data: op.kind === "set" ? op.data : { ...current.data, ...op.data } }
+  return rows.map((row, at) => at === index ? next : row)
+}
+
+const refresh = () => {
+  if (server === undefined) return
+  const base = server
+  shown = { ...base, rows: [...inFlight.values()].reduce((rows, op) => applyOp(rows, op, base.me), base.rows) }
+  for (const listener of listeners) listener()
+}
+
+globalThis.addEventListener("message", (event: MessageEvent) => {
+  if (event.source !== globalThis.parent) return
+  const message = event.data
+  if (message?.poof !== 1) return
+  if (message.type === "state") {
+    server = message.state as RoomState
+    refresh()
+  } else if (message.type === "written") {
+    inFlight.delete(message.id as number)
+    refresh()
+  } else if (message.type === "theme") {
+    document.documentElement.classList.toggle("dark", message.dark === true)
+  }
+})
+
+/** The current value of `select`, then each change to it. */
+export const changes = <A>(select: (state: RoomState) => A): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const send = () => {
+          if (shown !== undefined) Queue.offerUnsafe(queue, select(shown))
+        }
+        listeners.add(send)
+        send()
+        return send
+      }),
+      (send) => Effect.sync(() => listeners.delete(send))
+    )
+  )
+
+export const write = (op: Op): Effect.Effect<void> =>
+  Effect.sync(() => {
+    const id = nextWrite++
+    inFlight.set(id, op)
+    refresh()
+    post({ type: "write", id, op })
+  })
+
+export const newId = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("")
+
+let reported = 0
+export const reportCrash = (error: unknown) => {
+  if (reported++ > 4) return
+  const failure = error instanceof Error ? error : new Error(typeof error === "string" ? error : JSON.stringify(error))
+  post({ type: "crash", message: failure.message.slice(0, 500), stack: (failure.stack ?? "").slice(0, 3000) })
+}
+
+/** Tells the page around the frame that this app is listening, and waits for the first state. */
+export const ready: Effect.Effect<RoomState> = Effect.callback<RoomState>((resume) => {
+  const check = () => {
+    if (shown === undefined) return
+    listeners.delete(check)
+    resume(Effect.succeed(shown))
+  }
+  listeners.add(check)
+  post({ type: "ready" })
+  check()
+})
+
+export const shownNow = () => post({ type: "shown" })

@@ -1,0 +1,54 @@
+import { defineSchema, defineTable } from "convex/server"
+import { v } from "convex/values"
+
+export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"))
+
+export default defineSchema({
+  apps: defineTable({
+    slug: v.string(),
+    title: v.string(),
+    request: v.string(),
+    /** SHA-256 of the maker's device key. The key itself is never stored. */
+    ownerHash: v.string(),
+    status: v.union(v.literal("building"), v.literal("ready"), v.literal("failed")),
+    /** Set while a version is being made, the first one or a change. */
+    step: v.union(buildStep, v.null()),
+    current: v.union(v.id("versions"), v.null()),
+    version: v.number(),
+    expiresAt: v.number(),
+    spaceId: v.optional(v.string())
+  }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_space", ["spaceId"]),
+
+  versions: defineTable({
+    appId: v.id("apps"),
+    number: v.number(),
+    source: v.string(),
+    js: v.string(),
+    css: v.string(),
+    screenshot: v.union(v.id("_storage"), v.null())
+  }).index("by_app", ["appId", "number"]),
+
+  /** What the maker asked for and what came of it. */
+  changes: defineTable({
+    appId: v.id("apps"),
+    text: v.string(),
+    status: v.union(v.literal("working"), v.literal("done"), v.literal("failed"))
+  }).index("by_app", ["appId"]),
+
+  members: defineTable({
+    appId: v.id("apps"),
+    guestHash: v.string(),
+    name: v.string()
+  }).index("by_app", ["appId"]).index("by_app_guest", ["appId", "guestHash"]),
+
+  /** What people put into a generated app. `rid` is the row's id inside that app. */
+  rows: defineTable({
+    appId: v.id("apps"),
+    rid: v.string(),
+    table: v.string(),
+    data: v.any(),
+    by: v.id("members"),
+    byName: v.string(),
+    at: v.number()
+  }).index("by_app_rid", ["appId", "rid"]).index("by_app_at", ["appId", "at"])
+})

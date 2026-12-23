@@ -1,0 +1,9 @@
+.builds
+.convex
+dist
+.env*
+!.env.example
+node_modules
+public/runtime
+shared/example.gen.ts
+test-output

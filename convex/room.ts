@@ -1,0 +1,131 @@
+import { v } from "convex/values"
+import { mutation, query } from "./_generated/server"
+import { hash, liveApp, MAX_ROW_CHARS, MAX_ROWS, memberOf, sorry } from "./lib"
+import { limits } from "./limits"
+
+const person = v.object({ id: v.string(), name: v.string() })
+
+/** The app itself: everything but what people put in it. Changes when a new version is out. */
+export const open = query({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      title: v.string(),
+      status: v.union(v.literal("building"), v.literal("ready"), v.literal("failed")),
+      step: v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"), v.null()),
+      version: v.number(),
+      js: v.string(),
+      css: v.string(),
+      expiresAt: v.number(),
+      owner: v.boolean(),
+      request: v.union(v.string(), v.null()),
+      me: v.union(v.null(), person),
+      changes: v.array(v.object({ id: v.string(), text: v.string(), status: v.string() }))
+    })
+  ),
+  handler: async (ctx, { slug, key }) => {
+    const app = await liveApp(ctx, slug)
+    if (app === null) return null
+    const who = await hash(key)
+    const owner = app.ownerHash === who
+    const version = app.current === null ? null : await ctx.db.get(app.current)
+    const me = await memberOf(ctx, app._id, who)
+    const changes = owner ? await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", app._id)).order("desc").take(20) : []
+    return {
+      title: app.title,
+      status: app.status,
+      step: app.step,
+      version: app.version,
+      js: version?.js ?? "",
+      css: version?.css ?? "",
+      expiresAt: app.expiresAt,
+      owner,
+      request: owner ? app.request : null,
+      me: me === null ? null : { id: me._id, name: me.name },
+      changes: changes.reverse().map((change) => ({ id: change._id, text: change.text, status: change.status }))
+    }
+  }
+})
+
+/** Everyone in the app and everything they put in it. */
+export const state = query({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      people: v.array(person),
+      rows: v.array(v.object({ id: v.string(), table: v.string(), data: v.any(), by: v.string(), byName: v.string(), at: v.number() }))
+    })
+  ),
+  handler: async (ctx, { slug, key }) => {
+    const app = await liveApp(ctx, slug)
+    if (app === null || await memberOf(ctx, app._id, await hash(key)) === null) return null
+    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
+    return {
+      people: members.map((member) => ({ id: member._id, name: member.name })),
+      rows: rows.map((row) => ({ id: row.rid, table: row.table, data: row.data, by: row.by, byName: row.byName, at: row.at }))
+    }
+  }
+})
+
+export const join = mutation({
+  args: { slug: v.string(), key: v.string(), name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug, key, name: typed }) => {
+    const app = await liveApp(ctx, slug)
+    if (app === null) throw sorry("This one is gone.")
+    const name = typed.trim().slice(0, 40)
+    if (name === "") throw sorry("Type your name first.")
+    const guestHash = await hash(key)
+    const me = await memberOf(ctx, app._id, guestHash)
+    if (me !== null) {
+      await ctx.db.patch(me._id, { name })
+      return null
+    }
+    if (!(await limits.limit(ctx, "join", { key: app._id })).ok) throw sorry("Lots of people are joining. Try again in a moment.")
+    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
+    if (members.length >= 200) throw sorry("This one is full.")
+    await ctx.db.insert("members", { appId: app._id, guestHash, name })
+    return null
+  }
+})
+
+export const write = mutation({
+  args: {
+    slug: v.string(),
+    key: v.string(),
+    op: v.union(
+      v.object({ kind: v.literal("set"), table: v.string(), id: v.string(), data: v.any() }),
+      v.object({ kind: v.literal("patch"), table: v.string(), id: v.string(), data: v.any() }),
+      v.object({ kind: v.literal("remove"), table: v.string(), id: v.string() })
+    )
+  },
+  returns: v.null(),
+  handler: async (ctx, { slug, key, op }) => {
+    const app = await liveApp(ctx, slug)
+    const guestHash = await hash(key)
+    const me = app === null ? null : await memberOf(ctx, app._id, guestHash)
+    if (app === null || me === null) throw sorry("Join first.")
+    if (!(await limits.limit(ctx, "write", { key: me._id })).ok) throw sorry("Slow down a little.")
+    if (op.id.length > 200 || op.table.length > 60) throw sorry("That couldn't be saved.")
+    const row = await ctx.db.query("rows").withIndex("by_app_rid", (q) => q.eq("appId", app._id).eq("rid", op.id)).unique()
+    if (op.kind === "remove") {
+      if (row !== null) await ctx.db.delete(row._id)
+      return null
+    }
+    if (typeof op.data !== "object" || op.data === null || Array.isArray(op.data)) throw sorry("That couldn't be saved.")
+    const data = op.kind === "patch" && row !== null ? { ...row.data, ...op.data } : op.data
+    if (JSON.stringify(data).length > MAX_ROW_CHARS) throw sorry("That's too long to save.")
+    if (row !== null) {
+      await ctx.db.patch(row._id, { data })
+      return null
+    }
+    if (op.kind === "patch") return null
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
+    if (rows.length >= MAX_ROWS) throw sorry("This one is full. Remove something first.")
+    await ctx.db.insert("rows", { appId: app._id, rid: op.id, table: op.table, data, by: me._id, byName: me.name, at: Date.now() })
+    return null
+  }
+})

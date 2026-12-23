@@ -1,0 +1,27 @@
+import { Router, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { COPY } from "../shared/copy.ts"
+import { HomePage } from "./pages/HomePage.ts"
+import { Nothing } from "./parts.ts"
+import { RoomPage } from "./pages/RoomPage.ts"
+import { AppRoute } from "./routes.ts"
+
+const AppMessage = UiSchema.TaggedEnum({ ChangedRoute: { route: AppRoute } })
+
+export const App = Html.component({
+  name: "App",
+  props: Schema.Struct({ route: AppRoute }),
+  model: Schema.Struct({ route: AppRoute }),
+  message: AppMessage
+}).make({
+  init: ($) => ({ route: $.props.route }),
+  update: { ChangedRoute: ($, { route }) => $.evolve({ route: () => route }) },
+  subscriptions: ({ model }) => [Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route }))],
+  view: (h, { route }) =>
+    AppRoute.match(route, {
+      Home: () => HomePage(h, { key: "home" }),
+      Room: ({ params }) => RoomPage(h, { key: params.slug, props: { slug: params.slug } }),
+      NotFound: () => Nothing(h, { text: COPY.site.notFound, action: COPY.site.makeNew })
+    })
+})
