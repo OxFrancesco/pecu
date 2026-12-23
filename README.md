@@ -67,6 +67,7 @@ They use real browsers, and the ones with `SITE` use a real deployment.
 | `SITE=... bun e2e/limits.ts` | Someone with only the link can't fill the database or act as the maker |
 | `bun e2e/builder.ts` | Code hidden in an app never runs while it is built |
 | `bun e2e/stuck.ts` | An app that never stops doesn't hold up the others |
+| `bun e2e/bad-reply.ts` | A model reply that isn't valid JSON is asked for again |
 | `bun e2e/parts.ts` | The parts that move, a swipe on a sheet, and reduced motion |
 
 `e2e/sign-in.ts` and `e2e/plan.ts` need `bun scripts/pack-sample.ts` once and the test deployment's key. `e2e/plan.ts` also needs a test-mode `STRIPE_SECRET_KEY`.
