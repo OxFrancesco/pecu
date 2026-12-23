@@ -19,7 +19,7 @@ export const report = async (what: string, tags: Record<string, string>): Promis
       exception: { values: [{ type: what, value: Object.entries(tags).map(([name, value]) => `${name}: ${value}`).join(", ") }] }
     }
     const envelope = [{ event_id: eventId, dsn }, { type: "event" }, event].map((part) => JSON.stringify(part)).join("\n")
-    await fetch(`https://${host}/api${pathname}/envelope/?sentry_key=${username}&sentry_version=7`, { method: "POST", body: envelope })
+    await fetch(`https://${host}/api${pathname}/envelope/?sentry_key=${username}&sentry_version=7`, { method: "POST", body: envelope, signal: AbortSignal.timeout(5000) })
   } catch {
     console.error("Sentry could not be reached")
   }

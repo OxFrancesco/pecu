@@ -118,7 +118,9 @@ export const askChange = mutation({
 export const mine = query({
   args: { key: v.string() },
   returns: v.array(v.object({
-    slug: v.string(), title: v.string(), status: v.string(), expiresAt: v.number(), art: v.union(v.string(), v.null())
+    slug: v.string(), title: v.string(), status: v.string(), expiresAt: v.number(), art: v.union(v.string(), v.null()),
+    /** It works, and a change to it is being made. */
+    changing: v.boolean()
   })),
   handler: async (ctx, { key }) => {
     const who = await whoIs(ctx, key)
@@ -126,7 +128,7 @@ export const mine = query({
     const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(60)
     const all = new Map([...byDevice.filter((app) => app.ownerId === undefined), ...byUser].map((app) => [app._id, app]))
     return [...all.values()].filter((app) => app.expiresAt > Date.now()).sort((a, b) => b._creationTime - a._creationTime).slice(0, 40)
-      .map(({ slug, title, status, expiresAt, art }) => ({ slug, title, status, expiresAt, art: art ?? null }))
+      .map(({ slug, title, status, expiresAt, art, step, current }) => ({ slug, title, status, expiresAt, art: art ?? null, changing: step !== null && current !== null }))
   }
 })
 

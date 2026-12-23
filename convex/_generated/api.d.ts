@@ -19,6 +19,7 @@ import type * as mail from "../mail.js";
 import type * as model from "../model.js";
 import type * as naming from "../naming.js";
 import type * as photon from "../photon.js";
+import type * as playtest from "../playtest.js";
 import type * as preview from "../preview.js";
 import type * as report from "../report.js";
 import type * as room from "../room.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   model: typeof model;
   naming: typeof naming;
   photon: typeof photon;
+  playtest: typeof playtest;
   preview: typeof preview;
   report: typeof report;
   room: typeof room;

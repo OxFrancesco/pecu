@@ -135,6 +135,26 @@ export const join = mutation({
   }
 })
 
+/** Opens the live line between the phones in an app, for what moves too fast to be saved. pecu.app's front checks it. */
+export const liveTicket = mutation({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.union(v.null(), v.object({ url: v.string() })),
+  handler: async (ctx, { slug, key }) => {
+    const app = await liveApp(ctx, slug)
+    const me = app === null ? null : await memberOf(ctx, app, await whoIs(ctx, key))
+    const secret = process.env.PECU_EDGE_SECRET
+    if (app === null || me === null || secret === undefined) return null
+    if (!(await limits.limit(ctx, "live", { key: me._id })).ok) return null
+    // The app's own id is only used by one deployment, so a test never meets the real thing.
+    const body = btoa(JSON.stringify({ room: app._id, id: me._id, until: Date.now() + 60_000 }))
+    const text = new TextEncoder()
+    const signer = await crypto.subtle.importKey("raw", text.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+    const mark = Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", signer, text.encode(`live:${body}`))), (byte) => byte.toString(16).padStart(2, "0")).join("")
+    const site = (process.env.PECU_EDGE_URL ?? "https://pecu.app").replace(/^http/, "ws")
+    return { url: `${site}/_live?ticket=${encodeURIComponent(`${body}.${mark}`)}` }
+  }
+})
+
 export const write = mutation({
   args: {
     slug: v.string(),

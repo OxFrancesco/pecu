@@ -5,14 +5,26 @@
 @source "../runtime/kit.ts";
 @source "../runtime/icons.ts";
 
-/* An app being changed: a line that runs under the top bar. Constant motion, so linear. */
-@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-@utility run {
-  animation: run var(--duration-loop) linear infinite;
-  @media (prefers-reduced-motion: reduce) { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; width: 100%; }
-}
-
 @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
+
+/* An app being changed. The mark in its bar unfolds and folds up again, and makes room for itself while it does. */
+.live-mark { position: relative; display: block; }
+.live-mark > .paper { position: absolute; left: -4px; top: -14px; width: 56px; height: 56px; max-width: none; pointer-events: none; }
+.live-mark[data-folding] > svg { opacity: 0; }
+.bar-title { transition: translate 350ms var(--ease-in-out); }
+.bar[data-changing] > .bar-title { translate: 22px 0; }
+/* A strip of paper that folds over itself, piece after piece. It lies over the app, so nothing in there moves. */
+.strip { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; height: 5px; pointer-events: none; }
+.strip > span { flex: 1; background: var(--foreground); transform-origin: 0 50%; animation: crease 2400ms var(--ease-in-out) infinite both; }
+@keyframes crease {
+  0%, 12% { transform: none; opacity: 1; }
+  44%, 62% { transform: scaleX(-1); opacity: 0.4; }
+  94%, 100% { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-title { transition: none; }
+  .strip > span { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; }
+}
 
 /* An app's card. Black in both themes: the dots read best as light on dark, and it is the same card for everyone. */
 :root { --pass: oklch(0 0 0); --pass-ink: oklch(1 0 0); --pass-line: oklch(0 0 0); --pass-quiet: oklch(0.72 0 0); }
@@ -53,18 +65,22 @@
 }
 .pass-small::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--pass-line); border-radius: inherit; corner-shape: inherit; }
 .pass-small > .dots { width: 100%; height: 100%; }
+/* While its app is being changed the card is a sheet of paper that folds, and leaves the page bare where it isn't. */
+.pass-small > .paper { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pass-small[data-folding] { background: transparent; }
+.pass-small[data-folding] > .dots { visibility: hidden; }
+.pass-small[data-folding]::after { display: none; }
 @media (hover: hover) and (pointer: fine) { .group:hover > .pass-small { transform: translateY(-3px); } }
 
-/* The mascot stands on the card's top edge, behind the card, so it can come up from there and duck back. It moves a dot at a
-   time and changes legs twice in a step: a paper toy, not a cartoon. */
-.walker {
-  position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); height: 64px; pointer-events: none;
-  transition: transform var(--duration-sheet) var(--ease-drawer);
-}
-.walker:not([data-out]) { transform: translateY(72px); visibility: hidden; transition: transform var(--duration-ui) var(--ease-in-out), visibility 0s var(--duration-ui); }
-.walker[data-out] { transform: none; }
-@starting-style { .walker[data-out] { transform: translateY(72px); } }
-html[data-flight] .walker { transform: translateY(72px); }
+/* The mascot stands on the card's top edge and comes up from there. It is in front of the card and cut off at its edge, not
+   behind it: over something that moves, a browser layers the whole live card again, and a slow one shows it half drawn. It
+   moves a dot at a time and changes legs twice in a step: a paper toy, not a cartoon. */
+.walker { position: absolute; z-index: 1; left: 0; right: 0; bottom: 100%; height: 60px; overflow: clip; pointer-events: none; }
+.walker > .walker-path { transition: translate var(--duration-sheet) var(--ease-drawer); }
+.walker:not([data-out]) { visibility: hidden; transition: visibility 0s var(--duration-ui); }
+.walker:not([data-out]) > .walker-path { translate: 0 72px; transition: translate var(--duration-ui) var(--ease-in-out); }
+@starting-style { .walker[data-out] > .walker-path { translate: 0 72px; } }
+html[data-flight] .walker > .walker-path { translate: 0 72px; }
 /* As wide as the way it walks, so moving by its own width takes it from one end of the card to the other. */
 .walker-path { width: calc(100% - 64px); height: 64px; animation: pace 11s steps(106) infinite; }
 .walker-body { display: block; width: 64px; height: 64px; fill: currentColor; overflow: visible; transform-origin: 36px 32px; animation: face 11s steps(1) infinite; }
@@ -77,7 +93,7 @@ html[data-flight] .walker { transform: translateY(72px); }
 @keyframes face { 50% { transform: scaleX(-1); } }
 @media (prefers-reduced-motion: reduce) {
   .walker-path, .walker-body, .walker-body > g { animation: none; }
-  .walker, .walker:not([data-out]) { transition: none; }
+  .walker, .walker > .walker-path { transition: none !important; }
 }
 
 /* The dots between the prompt and the card, and the ones an app opens through. */

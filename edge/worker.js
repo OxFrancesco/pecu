@@ -1,5 +1,7 @@
+import { DurableObject } from "cloudflare:workers"
+
 // pecu.app. The site and its data are on Convex; this sends each page request there.
-// It also sends the sign-in emails, and tells chats what an app's link looks like.
+// It also sends the sign-in emails, tells chats what an app's link looks like, and carries what moves in a game.
 // A few older paths on the domain belong to another service and go on to it unchanged.
 
 const isOlder = (path) =>
@@ -29,6 +31,118 @@ const mail = async (request, env) => {
   }
 }
 
+/** What Convex signed: which room, who, and until when it opens. Null for anything else. */
+const readTicket = async (ticket, env) => {
+  const parts = ticket.split(".")
+  const [body = "", mark = ""] = parts
+  if (!env.EDGE_SECRET || parts.length !== 2 || body.length > 600) return null
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.EDGE_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+  const real = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`live:${body}`)))].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+  if (!(await same(mark, real))) return null
+  try {
+    const { room, id, until } = JSON.parse(atob(body))
+    return typeof room === "string" && typeof id === "string" && typeof until === "number" && until > Date.now() ? { room, id } : null
+  } catch {
+    return null
+  }
+}
+
+const MOST_PHONES = 60
+/** Phones and tabs one person may have on it. The oldest makes room. */
+const EACH = 4
+/** After this long a phone has to ask again, so nobody stays on the line of an app that is gone or closed to them. */
+const LONGEST = 2 * 60 * 60_000
+const MESSAGE = 20_000
+/** Messages a phone may send: this many at once, and this many a second after. A game sends about thirty. */
+const RATE = { atOnce: 120, each: 60 }
+
+/** The phones that have one app open. It passes on what one says to the others and keeps nothing. */
+export class Live extends DurableObject {
+  rates = new Map()
+
+  async fetch(request) {
+    const id = request.headers.get("x-person")
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + LONGEST / 4)
+    // From here on nothing waits, so two who call at once are counted one after the other.
+    const own = this.phones().filter((phone) => phone.id === id)
+    for (const { socket } of own.slice(0, Math.max(0, own.length - EACH + 1))) socket.close(4001, "Open somewhere else")
+    if (this.phones().length >= MOST_PHONES) return new Response("Full", { status: 503 })
+    const [client, server] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ connection: crypto.randomUUID().slice(0, 12), id, since: Date.now() })
+    this.tellOnline()
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  /** The one who has been here longest comes first: that phone runs the game. */
+  phones(without) {
+    return this.ctx.getWebSockets().filter((socket) => socket !== without && socket.readyState === WebSocket.READY_STATE_OPEN)
+      .map((socket) => ({ socket, ...socket.deserializeAttachment() }))
+      .sort((a, b) => a.since - b.since || (a.connection < b.connection ? -1 : 1))
+  }
+
+  tellOnline(without) {
+    const phones = this.phones(without)
+    const list = phones.map(({ connection, id }) => ({ connection, id }))
+    for (const { connection, socket } of phones) this.send(socket, JSON.stringify({ t: "online", list, self: connection }))
+  }
+
+  send(socket, text) {
+    try {
+      socket.send(text)
+    } catch {
+      // It left a moment ago.
+    }
+  }
+
+  async alarm() {
+    const now = Date.now()
+    for (const { since, socket } of this.phones()) if (now - since > LONGEST) socket.close(4000, "Ask again")
+    if (this.ctx.getWebSockets().length > 0) await this.ctx.storage.setAlarm(now + LONGEST / 4)
+  }
+
+  webSocketMessage(socket, message) {
+    if (typeof message !== "string" || message.length > MESSAGE) return socket.close(1009, "Too big")
+    const now = Date.now()
+    const { connection } = socket.deserializeAttachment()
+    const rate = this.rates.get(connection) ?? { left: RATE.atOnce, at: now }
+    rate.left = Math.min(RATE.atOnce, rate.left + ((now - rate.at) / 1000) * RATE.each) - 1
+    rate.at = now
+    this.rates.set(connection, rate)
+    if (rate.left < 0) {
+      rate.left = 0
+      return
+    }
+    let said
+    try {
+      said = JSON.parse(message)
+    } catch {
+      return
+    }
+    if (said?.t !== "cast") return
+    const text = JSON.stringify({ t: "heard", from: connection, data: said.data })
+    for (const phone of this.phones(socket)) if (said.to === undefined || said.to === phone.connection) this.send(phone.socket, text)
+  }
+
+  webSocketClose(socket) {
+    this.rates.delete(socket.deserializeAttachment()?.connection)
+    this.tellOnline(socket)
+  }
+
+  webSocketError(socket) {
+    this.webSocketClose(socket)
+  }
+}
+
+const live = async (request, url, env) => {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("Not found", { status: 404 })
+  const ticket = await readTicket(url.searchParams.get("ticket") ?? "", env)
+  if (ticket === null) return new Response("Not found", { status: 404 })
+  const headers = new Headers(request.headers)
+  headers.set("x-person", ticket.id)
+  return env.LIVE.get(env.LIVE.idFromName(ticket.room)).fetch(new Request("https://live/", { headers }))
+}
+
 const APP = /^\/a\/([a-z0-9]{10})$/
 
 /** The page, with the app's name and card for the chat that asked. */
@@ -47,6 +161,7 @@ export default {
     const url = new URL(request.url)
     if (isOlder(url.pathname)) return fetch(request)
     if (request.method === "POST" && url.pathname === "/_mail") return mail(request, env)
+    if (url.pathname === "/_live") return live(request, url, env)
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("Not found", { status: 404 })
     if (url.protocol === "http:") {
       url.protocol = "https:"

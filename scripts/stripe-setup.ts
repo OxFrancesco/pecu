@@ -8,14 +8,17 @@ const url = process.argv[2]
 if (url === undefined || !url.startsWith("https://")) throw new Error("Give the webhook's address")
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
 const TAG = { app: "pecu" }
+/** Software people use over the internet, for themselves. Without it Stripe can't work out the tax and refuses the checkout. */
+const TAX_CODE = "txcd_10103000"
 
 const price = async (key: string, name: string, description: string, cents: number): Promise<string> => {
   const found = (await stripe.prices.list({ lookup_keys: [key], active: true })).data[0]
   if (found !== undefined) {
     if (found.unit_amount !== cents) throw new Error(`${key} exists at another price. Archive it in Stripe first.`)
+    await stripe.products.update(typeof found.product === "string" ? found.product : found.product.id, { tax_code: TAX_CODE })
     return found.id
   }
-  const product = await stripe.products.create({ name, description, metadata: TAG })
+  const product = await stripe.products.create({ name, description, tax_code: TAX_CODE, metadata: TAG })
   return (await stripe.prices.create({
     product: product.id, currency: "usd", unit_amount: cents, recurring: { interval: "month" }, tax_behavior: "exclusive", lookup_key: key, metadata: TAG
   })).id

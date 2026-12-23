@@ -9,7 +9,7 @@ import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
 import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, rememberedName, rememberName } from "../device.ts"
-import { Logo, Mark, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
+import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SignIn } from "../parts/SignIn.ts"
 import { savePicture } from "../picture.ts"
@@ -191,15 +191,15 @@ const RoomDef = Html.component({
 })
 
 const topBar = RoomDef.fragment((h, room: Room, now: number) =>
-  h.header.key("bar").class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
-    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press rounded-box").children(Mark(h)),
-    h.div.class("flex min-w-0 flex-1 items-baseline gap-2 pl-1").children(
+  h.header.key("bar").attr("data-changing", room.step === null ? undefined : "").class("bar mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
+    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press rounded-box").children(LiveMark(h, { changing: room.step !== null })),
+    h.div.class("bar-title flex min-w-0 flex-1 items-baseline gap-2 pl-1").children(
       h.h1.class("truncate text-base font-semibold").children(room.title),
-      h.span.class("shrink-0 text-xs text-muted-foreground").children(timeLeft(room.expiresAt, now))
+      h.span.key(room.step === null ? "left" : "working").class("swap shrink-0 text-xs text-muted-foreground").children(room.step === null ? timeLeft(room.expiresAt, now) : COPY.site.changeStatus.working)
     ),
     room.signedOut && IconButton(h, { icon: "user", label: COPY.signIn.title, onPress: RoomMessage.ClickedSignIn() }),
     IconButton(h, { icon: "share", label: COPY.site.share, onPress: RoomMessage.ClickedOpenShare() }),
-    room.owner && room.status === "ready" && IconButton(h, { icon: "edit", label: COPY.site.edit, onPress: RoomMessage.ClickedEdit() })
+    room.owner && room.status === "ready" && IconButton(h, { icon: "wand", label: COPY.site.edit, onPress: RoomMessage.ClickedEdit() })
   )
 )
 
@@ -462,10 +462,9 @@ export const RoomPage = RoomDef.make({
     const open = joined && model.shown
     return h.div.class("flex h-dvh flex-col").children(
       open ? topBar(h, room, model.now) : lobbyBar(h, room, model.code, model.copied),
-      open && room.step !== null && h.div.key("changing").attrs({ role: "status", "aria-label": COPY.site.changing })
-        .class("h-0.5 shrink-0 overflow-hidden bg-secondary").children(h.div.class("run h-full w-1/3 bg-primary")),
-      // Keyed: the line above comes and goes, and an app that moves on the page starts over.
+      // Keyed: an app that moves on the page starts over.
       h.div.key("stage").class("relative min-h-0 flex-1").children(
+        open && room.step !== null && FoldingStrip(h, { label: COPY.site.changing }),
         joined && room.me !== null && h.div.key("app").class("app-frame absolute inset-0").onMount(
           RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, me: { ...room.me, host: room.owner } }).pipe(
             Mount.map((result) =>

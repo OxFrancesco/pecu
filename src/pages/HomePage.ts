@@ -14,7 +14,7 @@ import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { AppRoute } from "../routes.ts"
 
-const Mine = Schema.Struct({ slug: Schema.String, title: Schema.String, status: Schema.String, expiresAt: Schema.Number, art: Schema.NullOr(Schema.String) })
+const Mine = Schema.Struct({ slug: Schema.String, title: Schema.String, status: Schema.String, expiresAt: Schema.Number, art: Schema.NullOr(Schema.String), changing: Schema.Boolean })
 
 class MyApps extends Query.StreamService<MyApps>()("home/MyApps", { success: Schema.Array(Mine) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
@@ -134,11 +134,11 @@ export const HomePage = Html.component({
               mine.map((app) =>
                 h.li.key(app.slug).children(
                   h.a.attr("href", AppRoute.Room.href({ params: { slug: app.slug } })).class(card).children(
-                    SmallPass(h, { art: app.art, phase: app.status === "ready" ? "ready" : app.status === "failed" ? "failed" : "writing" }),
+                    SmallPass(h, { art: app.art, phase: app.status === "ready" ? "ready" : app.status === "failed" ? "failed" : "writing", changing: app.changing }),
                     h.span.class("flex flex-col px-0.5").children(
                       h.span.class("truncate font-medium").children(app.title === "" ? COPY.site.beingMade : app.title),
                       h.span.class("text-xs", app.status === "failed" ? "text-destructive-text" : "text-muted-foreground").children(
-                        app.status === "failed" ? COPY.site.didNotWork : app.status === "building" ? COPY.site.beingMade : timeLeft(app.expiresAt, Date.now()) || COPY.site.keptForGood
+                        app.status === "failed" ? COPY.site.didNotWork : app.status === "building" ? COPY.site.beingMade : app.changing ? COPY.site.changeStatus.working : timeLeft(app.expiresAt, Date.now()) || COPY.site.keptForGood
                       )
                     )
                   )

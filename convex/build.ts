@@ -1,13 +1,14 @@
 import { v } from "convex/values"
 import { Data, Effect, Schedule } from "effect"
 import { applyReply } from "../shared/edits"
-import { EXAMPLE } from "../shared/example.gen"
+import { EXAMPLE, GAME_EXAMPLE } from "../shared/example.gen"
 import { CHANGE_FORMAT, GUIDE, NEW_APP_FORMAT } from "../shared/guide"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
 import { ask, type ChatMessage, ModelFailed } from "./model"
 import { nameIt } from "./naming"
+import { playtest } from "./playtest"
 import { report } from "./report"
 
 class BuilderFailed extends Data.TaggedError("BuilderFailed")<{ readonly reason: string }> {}
@@ -16,7 +17,7 @@ class NoLongerWanted extends Data.TaggedError("NoLongerWanted")<{}> {}
 class NeverWorked extends Data.TaggedError("NeverWorked")<{ readonly problems: number; readonly stage: string }> {}
 
 type Built =
-  | { readonly ok: true; readonly js: string; readonly css: string; readonly screenshot: string | null }
+  | { readonly ok: true; readonly js: string; readonly css: string; readonly screenshot: string | null; readonly facts?: ReadonlyArray<string> }
   | { readonly ok: false; readonly stage: string; readonly errors: ReadonlyArray<string> }
 
 interface Job {
@@ -45,7 +46,12 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
     Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 3 })
   )
 
-const ATTEMPTS = 4
+const ATTEMPTS = 9
+/** How often a model plays an app and sends it back. After that the best version goes out. */
+const PLAYS = 4
+/** A change to an app people are using: it was good before, and they are waiting. */
+const CHANGE_PLAYS = 2
+const POLISH_MS = 5 * 60_000
 
 /** Thinking and code together come to about this many characters. */
 const USUAL_LENGTH = 42_000
@@ -77,9 +83,11 @@ export const run = internalAction({
       if (named !== null) yield* Effect.promise(() => ctx.runMutation(internal.apps.setName, { appId, build, ...named }))
     })
 
+    /** The best version that works so far. Only one that was played and found better takes its place. */
+    let best: { source: string; title: string | null; js: string; css: string; screenshot: string | null } | null = null
     const program = Effect.gen(function*() {
       const messages: Array<ChatMessage> = [
-        { role: "system", content: GUIDE(EXAMPLE) },
+        { role: "system", content: GUIDE(EXAMPLE, GAME_EXAMPLE) },
         {
           role: "user",
           content: job.source === null || job.change === null
@@ -91,30 +99,57 @@ export const run = internalAction({
       let title: string | null = null
       let problems: ReadonlyArray<string> = []
       let stage = "reply"
+      let bad = Infinity
+      let plays = 0
+      /** What the last one who played it found, also while a fix for it doesn't compile yet. */
+      let found: ReadonlyArray<string> = []
+      const began = Date.now()
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-        const reply = yield* ask(messages, { maxTokens: 30000, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
+        if (best !== null && Date.now() - began > POLISH_MS) break
+        const written = ask(messages, { maxTokens: 30000, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
+        const reply: string | null = yield* best === null ? written : written.pipe(Effect.catch(() => Effect.succeed(null)))
         yield* Effect.promise(() => telling)
+        if (reply === null) break
         messages.push({ role: "assistant", content: reply })
         const applied = applyReply(reply, source)
         if (applied.ok) {
           source = applied.source
           title = applied.title ?? title
           yield* step("testing", title)
-          const built = yield* tryOut(source, job.rows)
-          if (built.ok) return { source, title, js: built.js, css: built.css, screenshot: built.screenshot }
-          problems = built.errors
-          stage = built.stage
+          const trying = tryOut(source, job.rows)
+          const built: Built | null = yield* best === null ? trying : trying.pipe(Effect.catch(() => Effect.succeed(null)))
+          if (built === null) break
+          if (built.ok) {
+            const version = { source, title, js: built.js, css: built.css, screenshot: built.screenshot }
+            // It works, so from here on there is something to give them, whatever happens to the playing.
+            best ??= version
+            plays++
+            const played = yield* playtest({
+              request: job.app.request, change: job.change, js: built.js, css: built.css, rows: job.rows, facts: built.facts ?? [], before: found,
+              // On the test deployment, to read what it thought.
+              ...(process.env.PECU_LOG_PLAY === "1" ? { onTurn: (turn) => console.log("play", job.app.slug, plays, JSON.stringify(turn)) } : {})
+            })
+            // One that couldn't be played never takes the place of one that was.
+            if (played !== null && played.bad < bad) best = version
+            bad = Math.min(bad, played?.bad ?? bad)
+            if (played === null || played.bad === 0 || plays >= (isNew ? PLAYS : CHANGE_PLAYS)) break
+            problems = found = played.problems
+            stage = "play"
+          } else {
+            problems = built.errors
+            stage = built.stage
+          }
         } else {
           problems = [applied.error]
           stage = "reply"
         }
         yield* step("fixing", title)
-        messages.push({ role: "user", content: `That did not work:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${CHANGE_FORMAT}` })
+        messages.push({ role: "user", content: `${stage === "play" ? (plays === PLAYS - 1 && bad >= 10 ? "Two people tried it and could not use it. Write the whole file again from the start, simpler, without these problems" : "It works, but two people tried it and this has to be better") : "That did not work"}:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${CHANGE_FORMAT}` })
       }
-      return yield* new NeverWorked({ problems: problems.length, stage })
+      return best ?? (yield* new NeverWorked({ problems: problems.length, stage }))
     }).pipe(
       // Convex ends an action at ten minutes without a word, so stop before that and say so.
-      Effect.timeoutOrElse({ duration: "9 minutes", orElse: () => Effect.fail(new NeverWorked({ problems: 0, stage: "time" })) })
+      Effect.timeoutOrElse({ duration: "8 minutes", orElse: () => best === null ? Effect.fail(new NeverWorked({ problems: 0, stage: "time" })) : Effect.succeed(best) })
     )
 
     let stored: Id<"_storage"> | null = null

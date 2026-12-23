@@ -9,5 +9,8 @@
   "routes": [{ "pattern": "pecu.app/*", "zone_name": "pecu.app" }],
   // Sign-in emails go out from hello@pecu.app and nowhere else. EDGE_SECRET is a secret both this and Convex have.
   "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["hello@pecu.app"] }],
+  // One small room for each app that has a game open.
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "Live" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
   "vars": { "CONVEX_SITE": "https://decisive-stoat-889.convex.site" }
 }

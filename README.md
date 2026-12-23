@@ -5,22 +5,23 @@
   <img src="public/logo-on-light.svg" alt="Pecu" width="134">
 </picture>
 
-Pecu writes a small group app from your description in about 15 seconds. Two simulated guests test it, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Free apps stay one week before Pecu deletes them. A $29.99 monthly plan keeps up to 7 apps with no end date, and each extra app is $3.99 a month.
+Pecu writes a small group app or game from your description in about a minute, though games can take longer. Fixed checks and a model test it as two people, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Free apps stay one week before Pecu deletes them. A $29.99 monthly plan keeps up to 7 apps with no end date, and each extra app is $3.99 a month.
 
 Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak.sh).
 
 ## How it works
 
 1. **Convex** keeps the request and starts a build (`convex/build.ts`).
-2. `~deepseek/deepseek-flash-latest:nitro` on OpenRouter, on low effort, writes one [Effect UI](https://github.com/Effect-TS/ui) file against our kit (`convex/model.ts`, `shared/guide.ts`, `runtime/kit.ts`). `PECU_MODEL` and `PECU_THINKING` on a deployment pick another model or effort. A second call names the app and picks its picture in about a second (`convex/naming.ts`).
-3. An **InstaBox** machine checks its imports, typechecks it, turns it into a script and opens it in Chromium as two people who use it together (`builder/`). What breaks goes back to the model to fix, up to four rounds.
+2. `~deepseek/deepseek-flash-latest:nitro` on OpenRouter, on low effort, writes one [Effect UI](https://github.com/Effect-TS/ui) file against our kit and game runtime (`convex/model.ts`, `shared/guide.ts`, `runtime/kit.ts`, `runtime/game.ts`). `PECU_MODEL` and `PECU_THINKING` on a deployment pick another model or effort. A second call names the app and picks its picture in about a second (`convex/naming.ts`).
+3. An **InstaBox** machine checks imports, typechecks the file, turns it into a script and opens it in Chromium on phone and foldable screens (`builder/house.ts`, `builder/tryout.ts`, `builder/play.ts`). Fixed checks run it as two people and a late joiner under the real save limits, refuse apps that save while nobody touches them, and play whole matches for games. A model then looks at the screens, taps, types, drags and waits as both people, and sends problems back to the writing model (`convex/playtest.ts`). Pecu tests up to four versions of a new app, or two for a change, and publishes the best one.
 4. The app runs in a sandboxed frame with no network (`shared/frame.ts`). It reads and writes shared rows through the page around it, which keeps them in Convex (`src/RunApp.ts`, `convex/room.ts`).
-5. A change makes a new version of the code. The rows stay, so everyone carries on where they were.
-6. After a week a scheduled function deletes the app and everything in it, unless a plan keeps it (`convex/apps.ts`).
+5. Games run at 60 steps a second on each phone (`runtime/game.ts`). One phone runs the match while others follow over a WebSocket through a Cloudflare Durable Object in `edge/`, using a ticket that Convex signs (`edge/worker.js`, `src/live.ts`, `convex/room.ts`). If that phone leaves, another takes over. People can join a match in progress, the computer plays when someone is alone, and Convex saves only results such as who won.
+6. A change from the magic wand button makes a new version of the code while the rows stay, so everyone carries on where they were.
+7. After a week a scheduled function deletes the app and everything in it, unless a plan keeps it (`convex/apps.ts`).
 
-Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license.
+Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. While a change builds, `src/origami.ts` folds the card and the mark in the app's bar into the walking mascot and unfolds them again. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license.
 
-Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` as `hello@pecu.app` (`convex/mail.ts`, `shared/email.ts`). The monthly plan runs on **Stripe** (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products, the billing portal and the webhook in a Stripe account.
+Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` from `hello@pecu.app` as a black card with the walking mascot (`convex/mail.ts`, `shared/email.ts`). The monthly plan runs on **Stripe** with its own limited key (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products with tax codes, the billing portal and the webhook in a Stripe account.
 
 You can also text Pecu through **Photon** (`convex/texting.ts`). **Sentry** gets crashes from the site, the generated apps and the builds, without what people typed (`src/main.ts`, `convex/report.ts`).
 

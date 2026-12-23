@@ -14,5 +14,6 @@ export const limits = new RateLimiter(components.rateLimiter, {
   checkout: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
   manage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
   write: { kind: "token bucket", rate: 240, period: MINUTE, capacity: 80 },
+  live: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 15 },
   join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 }
 })

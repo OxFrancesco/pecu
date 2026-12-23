@@ -2,9 +2,13 @@ import { Data, Effect, Schedule } from "effect"
 
 export class ModelFailed extends Data.TaggedError("ModelFailed")<{ readonly reason: string; readonly again: boolean }> {}
 
+export type Part =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image_url"; readonly image_url: { readonly url: string } }
+
 export interface ChatMessage {
   readonly role: "system" | "user" | "assistant"
-  readonly content: string
+  readonly content: string | ReadonlyArray<Part>
 }
 
 export type Thinking = "none" | "low" | "medium" | "high"
