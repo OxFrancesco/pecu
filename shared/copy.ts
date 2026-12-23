@@ -20,7 +20,7 @@ export const COPY = {
     didNotWork: "Didn't work",
     share: "Share",
     edit: "Change",
-    steps: { writing: "Writing it", testing: "Trying it out as two guests", fixing: "Fixing what didn't work" },
+    steps: { writing: "Writing it", testing: "Testing it and fixing what breaks", fixing: "Fixing what didn't work" },
     waiting: "You can share it now. It opens for everyone as soon as it's ready.",
     waitingGuest: "It opens here as soon as it's ready.",
     ready: "It's ready. Type your name to open it.",

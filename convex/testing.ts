@@ -138,3 +138,15 @@ export const newDay = internalMutation({
     return null
   }
 })
+
+/** The app as it was written, and the picture its tester took. */
+export const source = internalQuery({
+  args: { slug: v.string() },
+  returns: v.union(v.null(), v.object({ title: v.string(), source: v.string(), picture: v.union(v.string(), v.null()) })),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    const version = app?.current == null ? null : await ctx.db.get(app.current)
+    if (app === null || version === null) return null
+    return { title: app.title, source: version.source, picture: version.screenshot === null ? null : await ctx.storage.getUrl(version.screenshot) }
+  }
+})

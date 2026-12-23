@@ -6,6 +6,7 @@ import { artFile, artOf } from "../shared/art.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import { Backend } from "./Backend.ts"
 import { deviceKey } from "./device.ts"
+import { openLive } from "./live.ts"
 import { RUNTIME_VERSION } from "./runtime.gen.ts"
 import { openUp } from "./wipe.ts"
 
@@ -68,6 +69,16 @@ export const RunApp = Mount.makeStream(
           }, 0)
         }
         const frames = () => [...node.querySelectorAll("iframe")]
+        // Opened by the first app that has something live in it.
+        let line: ReturnType<typeof openLive> | undefined
+        let online: object | null = null
+        /** Versions of the app that have something live in them. */
+        const speaking = new WeakSet<HTMLIFrameElement>()
+        const hush = () => {
+          line?.close()
+          line = undefined
+          online = null
+        }
 
         const load = () => {
           loaded = args.version
@@ -98,6 +109,8 @@ export const RunApp = Mount.makeStream(
             delete frame.dataset.waiting
             const old = current
             current = frame
+            // The version before had a game and this one doesn't.
+            if (line !== undefined && !speaking.has(frame)) hush()
             if (old === undefined) {
               // The card is still over the app. It breaks into dots, and the page takes it away underneath them.
               const over = document.getElementById("lobby")
@@ -110,6 +123,23 @@ export const RunApp = Mount.makeStream(
             const name = artOf(String(message.name))
             const loading = name === null ? Promise.resolve(null) : fetch(artFile(name)).then((response) => response.ok ? response.arrayBuffer() : null, () => null)
             void loading.then((bytes) => send(frame, { type: "picture", name: message.name, bytes: bytes === null ? null : new Uint8Array(bytes) }))
+          } else if (message.type === "live") {
+            speaking.add(frame)
+            if (online !== null) send(frame, online)
+            line ??= openLive({
+              ticket: () => Effect.runPromise(backend.mutate(api.room.liveTicket, { slug: args.slug, key: deviceKey })),
+              onMessage: (said) => {
+                const passed = said.t === "offline" ? { type: "offline" } : said.t === "online" ? { type: "online", list: said.list, self: said.self } : { type: "heard", from: said.from, data: said.data }
+                if (said.t === "online") online = passed
+                else if (said.t === "offline") online = null
+                for (const one of frames()) send(one, passed)
+              }
+            })
+          } else if (message.type === "hush") {
+            if (frame === current) hush()
+          } else if (message.type === "cast") {
+            // Only the app people see speaks. A new version that is still loading behind it listens.
+            if (frame === current) line?.cast(message.data, typeof message.to === "string" ? message.to : undefined)
           } else if (message.type === "write") {
             Effect.runFork(backend.mutate(api.room.write, { slug: args.slug, key: deviceKey, op: message.op }).pipe(
               Effect.catch(({ reason }) => Effect.sync(() => void Queue.offerUnsafe(queue, { kind: "notSaved", reason }))),
@@ -121,6 +151,8 @@ export const RunApp = Mount.makeStream(
             ))
           } else if (message.type === "crash") {
             Queue.offerUnsafe(queue, { kind: "crashed" })
+            // A phone whose app broke must not go on as the one that runs everybody's game.
+            if (frame === current || current === undefined) hush()
             // The app is not ours, so what it says is capped, and anything in quotes may be something a person typed.
             if (++crashes > 3) return
             const error = new Error(String(message.message).split("\n")[0]!.replace(/(["'`]).*?\1/g, "$1…$1").slice(0, 160))
@@ -143,6 +175,7 @@ export const RunApp = Mount.makeStream(
           (stop) =>
             Effect.sync(() => {
               stop()
+              line?.close()
               themes.disconnect()
               globalThis.removeEventListener("message", onMessage)
               node.replaceChildren()

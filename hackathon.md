@@ -2,7 +2,7 @@
 
 - **Project:** Pecu
 - **Event:** Build Break
-- **What it does:** Pecu writes and tests a live group app from your description in about 15 seconds and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough, and free apps stay one week unless a monthly plan keeps them.
+- **What it does:** Pecu writes and tests a live group app or game from your description in about a minute, though games can take longer, and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough, and free apps stay one week unless a monthly plan keeps them.
 - **Live app:** https://pecu.app
 - **Repo:** https://github.com/OxFrancesco/pecu
 - **Frontend:** Convex static hosting
@@ -13,14 +13,14 @@
 - **Auth:** passkeys and email links through Convex Auth
 - **AI models:** deepseek/deepseek-v4.1-flash through the "latest" tag on OpenRouter
 - **Started:** 2026-12-23T16:33:21Z
-- **Last updated:** 2026-12-23T19:10:00Z
+- **Last updated:** 2026-12-23T22:40:00Z
 
 ## Partner evidence
 
-- **Convex:** schema, live rooms, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
+- **Convex:** schema, live rooms, signed tickets and saved results for live games, model-driven playtesting, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/playtest.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
 - **Photon:** text a request and get the link back, through the Photon component and its signed webhook (`convex/photon.ts`, `convex/texting.ts`, `convex/http.ts`)
 - **Sentry:** crashes from the site, the generated apps and the build jobs (`src/main.ts`, `src/RunApp.ts`, `convex/report.ts`)
-- **Instabox:** the machine that typechecks every generated app, opens it in Chromium as two guests and draws the link preview cards; the build and preview jobs call it at `INSTABOX_BUILDER_URL` (`builder/server.ts`, `builder/compile.ts`, `builder/tryout.ts`, `builder/card.ts`, `builder/setup.sh`, `convex/build.ts`, `convex/preview.ts`)
+- **Instabox:** the machine that typechecks every generated app, runs fixed checks in Chromium on phone and foldable screens under the real save limits, plays whole game matches, runs the browser during model playtesting and draws the link preview cards; Convex calls it at `INSTABOX_BUILDER_URL` (`builder/server.ts`, `builder/compile.ts`, `builder/house.ts`, `builder/tryout.ts`, `builder/play.ts`, `builder/card.ts`, `builder/setup.sh`, `convex/build.ts`, `convex/playtest.ts`, `convex/preview.ts`)
 
 ## Log
 
@@ -62,3 +62,28 @@ previews. Generated apps include empty states with pictures. We added Convex
 Auth with passkeys and email links, on by default, and a Stripe plan for keeping
 apps past one week. We fixed a bug where deleted apps showed for a moment after
 a refresh because the page restored an old list from the browser's history.
+
+### 2026-12-23 - COMMIT
+We added a runtime for live games that run at 60 steps a second on each phone
+(`runtime/game.ts`). One phone runs the match and others follow over a WebSocket
+through a Cloudflare Durable Object in `edge/`, using tickets that Convex signs
+(`edge/worker.js`, `src/live.ts`, `convex/room.ts`). People play each other from
+their own phones, the computer plays when someone is alone, and anyone can join
+a match in progress. If the phone running the match leaves, another phone takes
+over. Convex saves only results such as who won. We expanded testing across up
+to four versions of a new app, or two for a change, so the best version goes
+live. InstaBox runs Chromium for fixed checks as two people and a late joiner on
+phone and foldable screens under the real save limits, refuses apps that save
+while nobody touches them, and plays whole game matches with an idle player, a
+moving player, and the computer in every seat (`builder/house.ts`,
+`builder/tryout.ts`, `builder/play.ts`). Convex runs the playtest loop where a
+model looks at those screens, taps, types, drags and waits as both people, and
+sends its problems back to the writing model (`convex/playtest.ts`). With this
+testing, a simple app takes 35 to 75 seconds, a game takes 1 to 2 minutes, and a
+hard one can take up to 5 minutes. We replaced the change button with a magic
+wand. While a change builds, the card on the home page and the mark in the app's
+bar fold into the walking mascot and unfold again (`src/origami.ts`). We updated
+the sign-in email from `hello@pecu.app` to a black card with the walking mascot
+(`shared/email.ts`), fixed live Stripe checkout by adding tax codes to the
+products (`scripts/stripe-setup.ts`), and moved Pecu to its own limited Stripe
+key.

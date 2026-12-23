@@ -29,6 +29,20 @@ export type Op =
   | { readonly kind: "patch"; readonly table: string; readonly id: string; readonly data: Record<string, unknown> }
   | { readonly kind: "remove"; readonly table: string; readonly id: string }
 
+/** One open phone. A person with two of them open is there twice. The first in the list has been there longest. */
+export interface Online {
+  readonly connection: string
+  readonly id: string
+}
+interface Live {
+  readonly online: (list: ReadonlyArray<Online>, self: string) => void
+  readonly heard: (data: unknown, from: string) => void
+  /** The line went down. `online` is said again when it is back. */
+  readonly offline: () => void
+}
+const lives = new Set<Live>()
+let lastOnline: { readonly list: ReadonlyArray<Online>; readonly self: string } | undefined
+
 let server: RoomState | undefined
 let shown: RoomState | undefined
 let nextWrite = 0
@@ -72,10 +86,35 @@ globalThis.addEventListener("message", (event: MessageEvent) => {
   } else if (message.type === "picture") {
     const waiting = pictures.get(message.name as string)
     waiting?.give(message.bytes instanceof Uint8Array ? message.bytes : null)
+  } else if (message.type === "online") {
+    lastOnline = { list: message.list as ReadonlyArray<Online>, self: String(message.self) }
+    for (const one of lives) one.online(lastOnline.list, lastOnline.self)
+  } else if (message.type === "offline") {
+    lastOnline = undefined
+    for (const one of lives) one.offline()
+  } else if (message.type === "heard") {
+    for (const one of lives) one.heard(message.data, String(message.from))
   } else if (message.type === "theme") {
     document.documentElement.classList.toggle("dark", message.dark === true)
   }
 })
+
+/** Who is here and what they do, for what moves too fast to be saved. Nothing said here is kept. */
+export const live = (listener: Live): () => void => {
+  lives.add(listener)
+  if (lastOnline === undefined) post({ type: "live" })
+  else listener.online(lastOnline.list, lastOnline.self)
+  return () => {
+    lives.delete(listener)
+    if (lives.size > 0) return
+    // Nothing here is live any more, so this phone gives up its place on the line.
+    lastOnline = undefined
+    post({ type: "hush" })
+  }
+}
+/** To everyone else who has it open, or to one connection. */
+export const cast = (data: unknown, to?: string) => post({ type: "cast", data, ...(to === undefined ? {} : { to }) })
+export const room = (): RoomState | undefined => shown
 
 const pictures = new Map<string, { readonly promise: Promise<Uint8Array | null>; readonly give: (bytes: Uint8Array | null) => void }>()
 /** Asks the page around the app for one of its pictures. Null when it has none by that name. */

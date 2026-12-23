@@ -5,6 +5,7 @@ import { LOGO, MASCOT } from "../shared/logo.ts"
 import type { CardLook } from "./card.ts"
 import { cardCells, CELL } from "./dots.ts"
 import { DrawCard } from "./LiveCard.ts"
+import { FoldMark } from "./origami.ts"
 import { AppRoute } from "./routes.ts"
 
 /** An app as a card: its picture in dots, its name, and one line about it. Everywhere an app shows up, it is this. */
@@ -13,7 +14,7 @@ export const Pass = <M>(h: Html.H<M>, options: CardLook & { readonly title: stri
   const { art, phase, written, code, title, detail } = options
   return h.div.class("pass").attrs({ "data-phase": phase, "data-code": code === null ? undefined : "" }).style({ width: `${width * CELL}px`, height: `${height * CELL}px` }).children(
     h.div.class("pass-art").attr("aria-hidden", code === null ? "true" : undefined).attr("role", code === null ? undefined : "img")
-      .attr("aria-label", code === null ? undefined : COPY.site.qr).onMount(DrawCard({ art, phase, written, code, size: "lobby" })),
+      .attr("aria-label", code === null ? undefined : COPY.site.qr).onMount(DrawCard({ art, phase, written, code, changing: false, size: "lobby" })),
     h.div.class("pass-words").children(
       title !== "" && h.p.key(title).class("rise text-xl leading-6 font-semibold tracking-tight text-balance").children(title),
       detail !== "" && h.p.key(detail).class("rise pass-detail text-xs").children(detail)
@@ -22,8 +23,8 @@ export const Pass = <M>(h: Html.H<M>, options: CardLook & { readonly title: stri
 }
 
 /** The same card, small and still, for a page with many of them. */
-export const SmallPass = <M>(h: Html.H<M>, options: { readonly art: string | null; readonly phase: "writing" | "ready" | "failed" }) =>
-  h.span.class("pass-small").attr("aria-hidden", "true").onMount(DrawCard({ art: options.art, phase: options.phase, written: 0, code: null, size: "small" }))
+export const SmallPass = <M>(h: Html.H<M>, options: { readonly art: string | null; readonly phase: "writing" | "ready" | "failed"; readonly changing?: boolean }) =>
+  h.span.class("pass-small").attr("aria-hidden", "true").onMount(DrawCard({ art: options.art, phase: options.phase, written: 0, code: null, changing: options.changing === true, size: "small" }))
 
 /** Where an app isn't: gone, or never there. A gone one goes up in dots. */
 export const Nothing = <M>(h: Html.H<M>, options: { readonly text: string; readonly action: string; readonly gone?: boolean }) =>
@@ -48,7 +49,18 @@ export const Mark = <M>(h: Html.H<M>) =>
     h.path.attrs({ d: MASCOT.bodyTone + MASCOT.legsTone, "fill-opacity": "0.55" })
   )
 
-/** The mascot on top of a card, pacing while the app is made. It comes up from behind the card and goes back there. */
+/** The mark in an app's own bar. While the app is being changed it unfolds into a sheet of paper and back. */
+export const LiveMark = <M>(h: Html.H<M>, options: { readonly changing: boolean }) =>
+  h.span.class("live-mark").onMount(FoldMark({ changing: options.changing })).children(Mark(h))
+
+const CREASES = 24
+/** A strip of paper that folds along under the bar, for as long as something is being made. */
+export const FoldingStrip = <M>(h: Html.H<M>, options: { readonly label: string }) =>
+  h.div.key("changing").attrs({ role: "status", "aria-label": options.label }).class("strip").children(
+    Array.from({ length: CREASES }, (_, at) => h.span.key(String(at)).style({ animationDelay: `${at * 70}ms` }))
+  )
+
+/** The mascot on top of a card, pacing while the app is made. It comes up from the card's edge and goes back down there. */
 export const Walker = <M>(h: Html.H<M>, options: { readonly out: boolean }) =>
   h.div.class("walker").attrs({ "aria-hidden": "true", "data-out": options.out ? "" : undefined }).children(
     h.div.class("walker-path").children(

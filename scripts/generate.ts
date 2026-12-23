@@ -8,9 +8,9 @@ import { applyReply } from "../shared/edits.ts"
 import { CHANGE_FORMAT, GUIDE, NEW_APP_FORMAT } from "../shared/guide.ts"
 
 const [name, request] = process.argv.slice(2)
-const example = await Bun.file(new URL("../runtime/samples/bill.ts", import.meta.url)).text()
+const [example, gameExample] = await Promise.all(["bill", "pong"].map((one) => Bun.file(new URL(`../runtime/samples/${one}.ts`, import.meta.url)).text()))
 const messages: Array<ChatMessage> = [
-  { role: "system", content: GUIDE(example) },
+  { role: "system", content: GUIDE(example!, gameExample!) },
   { role: "user", content: `${request}\n\n${NEW_APP_FORMAT}` }
 ]
 let source: string | null = null

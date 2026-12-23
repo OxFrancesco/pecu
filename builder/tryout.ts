@@ -1,155 +1,154 @@
-import { join } from "node:path"
-import { type Browser, type BrowserContext, chromium, type Frame, type Locator, type Page } from "playwright-core"
-import { artFile, artOf } from "../shared/art.ts"
-import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
-import type { Op, Person, RawRow } from "../runtime/bridge.ts"
+import type { Frame, Locator } from "playwright-core"
+import type { RawRow } from "../runtime/bridge.ts"
 import type { Compiled } from "./compile.ts"
+import { dropBrowser, type Guest, type House, openHouse, pause, PHONE, WIDE } from "./house.ts"
+
+export { browser } from "./house.ts"
 
 export interface TryoutResult {
   readonly ok: boolean
   readonly errors: ReadonlyArray<string>
   readonly writes: number
   readonly screenshot: string | null
+  /** What a machine can tell about how it plays, in words, for whoever judges it next. */
+  readonly facts: ReadonlyArray<string>
 }
 
-const root = join(import.meta.dir, "..")
-let shared: Promise<Browser> | undefined
-export const browser = async (): Promise<Browser> => {
-  const current = await shared?.catch(() => undefined)
-  if (current?.isConnected()) return current
-  shared = chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--disable-dev-shm-usage", "--disable-gpu"] })
-  return shared
-}
-
-const HOST_PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100dvh;display:block}</style><body></body>`
 const WORDS = ["Pizza", "Alex", "Sunday", "Blue team", "Tent"]
 const RISKY = /\b(remove|delete|clear|reset|end|start over|finish|close|cancel)\b/i
+const LIMIT_SECONDS = Number(process.env.TRYOUT_SECONDS ?? 60)
 
-const LIMIT_SECONDS = Number(process.env.TRYOUT_SECONDS ?? 45)
-const MAX_WRITES = 200
-
-const isOp = (op: unknown): op is Op => {
-  const one = op as { kind?: unknown; table?: unknown; id?: unknown; data?: unknown } | null
-  return typeof one === "object" && one !== null && typeof one.table === "string" && typeof one.id === "string" &&
-    (one.kind === "remove" || ((one.kind === "set" || one.kind === "patch") && typeof one.data === "object" && one.data !== null && JSON.stringify(one.data).length < 8000))
-}
-
-/** An app stuck in a loop never answers, so the whole try-out has a time limit, and running out of it closes the browser. */
-export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> => {
+/** An app stuck in a loop never answers, so trying one out has a time limit, and running out of it closes the browser. */
+export const within = async <A>(seconds: number, work: Promise<A>, late: () => A): Promise<A> => {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<TryoutResult>((resolve) => {
-    timer = setTimeout(() => {
-      const stuck = shared
-      shared = undefined
-      void stuck?.then((one) => one.close()).catch(() => undefined)
-      resolve({ ok: false, errors: ["The app stopped answering. Look for a loop that never ends, or an update that keeps causing itself."], writes: 0, screenshot: null })
-    }, LIMIT_SECONDS * 1000)
-  })
-  const tried = useIt(compiled, seed)
-  tried.catch(() => undefined)
-  return Promise.race([tried, late]).finally(() => clearTimeout(timer))
+  work.catch(() => undefined)
+  return Promise.race([
+    work,
+    new Promise<A>((resolve) => {
+      timer = setTimeout(() => {
+        dropBrowser("try")
+        resolve(late())
+      }, seconds * 1000)
+    })
+  ]).finally(() => clearTimeout(timer))
 }
 
-/** Opens the app as two people, uses it as the first, and checks that the second sees it and nothing crashes. */
-const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> => {
-  const [runtimeJs, runtimeCss] = await Promise.all([
-    Bun.file(join(root, "public/runtime/runtime.js")).text(),
-    Bun.file(join(root, "public/runtime/runtime.css")).text()
-  ])
-  const html = frameDocument({ runtimeJs, runtimeCss, ...compiled, dark: false })
-  const people: ReadonlyArray<Person> = [{ id: "ada", name: "Ada" }, { id: "grace", name: "Grace" }]
-  let rows: ReadonlyArray<RawRow> = seed
-  let writes = 0
-  const errors: Array<string> = []
-  const guests: Array<{ readonly person: Person; readonly page: Page }> = []
+export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> =>
+  within(LIMIT_SECONDS, useIt(compiled, seed), () => ({
+    ok: false, errors: ["The app stopped answering. Look for a loop that never ends, or an update that keeps causing itself."], writes: 0, screenshot: null, facts: []
+  }))
 
-  const push = () => Promise.all(guests.map(({ page, person }) =>
-    page.evaluate((state) => (globalThis as any).push(state), { me: { ...person, host: person.id === "ada" }, people, rows }).catch(() => undefined)
-  ))
-  const apply = (op: Op, person: Person) => {
-    writes++
-    const current = rows.find((row) => row.id === op.id)
-    if (op.kind === "remove") rows = rows.filter((row) => row.id !== op.id)
-    else if (current !== undefined) {
-      rows = rows.map((row) => row === current ? { ...row, data: op.kind === "set" ? op.data : { ...row.data, ...op.data } } : row)
-    } else if (op.kind === "set") {
-      rows = [...rows, { id: op.id, table: op.table, data: op.data, by: person.id, byName: person.name, at: Date.now() }]
+/** Things a person sees at once: a blank page, letters under each other, something wider than the screen. */
+const looks = async (house: House, frame: Frame, who: string, width: number) => {
+  const seen = await frame.evaluate(() => ({
+    text: document.body.innerText.trim().length + document.querySelectorAll("canvas").length,
+    over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    squeezed: [...document.querySelectorAll("p, span, h1, h2, h3, button, li, div")].filter((element) => {
+      const own = [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent ?? "").join("").trim()
+      const box = element.getBoundingClientRect()
+      return own.length > 5 && box.width > 0 && box.width < 30 && box.height > 70
+    }).map((element) => (element.textContent ?? "").trim().slice(0, 40)).slice(0, 3),
+    hugeIcons: [...document.querySelectorAll("svg")].filter((icon) => icon.getBoundingClientRect().width > 140 && icon.getAttribute("aria-hidden") === "true").length,
+    // Two things to press on top of each other: one of them can't be reached.
+    covered: [...document.querySelectorAll("button, input, select, textarea")].filter((element) => {
+      const box = element.getBoundingClientRect()
+      if (box.width === 0 || box.top < 0 || box.bottom > innerHeight || getComputedStyle(element).visibility === "hidden") return false
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      return top !== null && !element.contains(top) && !top.contains(element) && top.closest("button, input, select, textarea") !== null
+    }).map((element) => (element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 40)).slice(0, 3)
+  })).catch(() => undefined)
+  if (seen === undefined) return
+  if (seen.text === 0) house.errors.push(`${who}'s screen is blank.`)
+  for (const text of seen.squeezed) house.errors.push(`"${text}" is squeezed into one letter per line. Give it room with min-w-0 flex-1, or make what is beside it smaller.`)
+  if (seen.hugeIcons > 0) house.errors.push("An icon is wider than 140px. Give it a size class such as size-6.")
+  if (seen.over > 2) house.errors.push(`The page is ${seen.over}px wider than a ${width}px screen. Wrap or shrink what sticks out.`)
+  for (const name of seen.covered) house.errors.push(`"${name}" lies under another control, so it can't be pressed.`)
+}
+
+/** Plays whole matches without a screen, then a real one on two phones. */
+const playGame = async (house: House, ada: Guest, grace: Guest, facts: Array<string>) => {
+  const { errors } = house
+  const tried = await ada.frame.evaluate(() => {
+    const g = (globalThis as any).__game
+    const few = Math.max(1, g.players.min)
+    const all = g.players.max
+    return {
+      players: g.players, ends: g.ends, bot: g.bot, few,
+      still: g.trial("still", 60, few, 7), tries: g.trial("tries", 120, few, 7),
+      stillStart: g.trial("still", 4, few, 7).state, triesStart: g.trial("tries", 4, few, 7).state,
+      full: all > few ? g.trial("tries", 30, all, 3) : null,
+      bots: g.bot ? g.trial("bots", 240, Math.max(few, Math.min(2, all)), 5) : null
     }
+  }).catch((error: unknown) => void errors.push(`The game broke when it was played: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`))
+  if (!tried) return
+  const trials = [tried.still, tried.tries, tried.full, tried.bots].filter((one) => one !== null)
+  for (const one of trials) if (one.broken !== null) errors.push(`In a match played by the machine, ${one.broken}.`)
+  if (tried.stillStart === tried.triesStart) errors.push("Nothing a player does changes the game: a match where they tap, drag and swipe goes exactly like one where they do nothing. Use g.input[seat] in step.")
+  if (tried.still.ended !== null && tried.still.ended < 4) errors.push(`A match is over after ${tried.still.ended.toFixed(1)} seconds when a player has not moved yet. Start gently: give people at least 5 seconds.`)
+  if (tried.ends && trials.every((one) => one.ended === null)) errors.push("No match ended, not after 4 minutes and not when nobody played. Make sure `over` can happen.")
+  const slowest = Math.max(...trials.map((one) => one.slowest))
+  if (slowest > 14) errors.push(`One step took ${Math.round(slowest)} ms and there are only 16 for everything. Do less in step.`)
+  const say = (name: string, one: { ended: number | null; scores: ReadonlyArray<ReadonlyArray<number>> } | null) => {
+    if (one === null) return
+    const last = one.scores.at(-1)
+    facts.push(`${name}: ${one.ended === null ? "the match went on until the time was up" : `the match ended after ${one.ended.toFixed(0)} seconds`}${last === undefined ? "" : `, score ${last.join(" to ")}`}.`)
   }
+  say("Played by the machine with a player who does nothing for up to 60 seconds", tried.still)
+  say("With a player who moves about without looking for up to 120 seconds", tried.tries)
+  say("With the computer in every seat for up to 240 seconds", tried.bots)
+  if (errors.length > 0) return
 
-  const context: BrowserContext = await (await browser()).newContext({
-    viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: "light", offline: true
-  })
+  const now = (guest: Guest) => guest.frame.evaluate(() => (globalThis as any).__game?.now()).catch(() => undefined)
+  const press = (guest: Guest) => guest.frame.locator("[data-game] button:visible").first().tap({ timeout: 1500 }).then(() => true, () => false)
+  await ada.page.bringToFront()
+  if (!await press(ada)) return void errors.push("There is no button to start the game where the court is. Show the game's view at once, not behind something else.")
+  await pause(300)
+  if (tried.players.max > 1) {
+    await grace.page.bringToFront()
+    await press(grace)
+  }
+  // Two and a half seconds of a finger going round, on both phones in turn.
+  const court = await ada.frame.locator("[data-game] canvas").boundingBox().catch(() => null)
+  if (court === null) return
+  if (court.width < 200 || court.height < 200) errors.push(`The court is only ${Math.round(court.width)} by ${Math.round(court.height)} px on a phone. Leave it room: put less above it.`)
+  await ada.page.bringToFront()
+  await pause(tried.players.max > 1 ? 2600 : 1500)
+  const touch = await ada.page.context().newCDPSession(ada.page)
+  const point = (t: number) => ({ x: court.x + court.width * (0.5 + 0.35 * Math.sin(t * 3)), y: court.y + court.height * (0.6 + 0.25 * Math.cos(t * 2)) })
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(0)] }).catch(() => undefined)
+  for (let at = 1; at <= 30; at++) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(at / 14)] }).catch(() => undefined)
+    await pause(50)
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }).catch(() => undefined)
+  const [a, b] = [await now(ada), await now(grace)]
+  if (a === undefined) return
+  if (a.tick === 0 && a.phase !== "over") errors.push("The match never began after pressing Play.")
+  if (tried.players.max > 1 && b !== undefined && b.seat === null && a.phase !== "over") errors.push("The second player pressed Join and got no seat.")
+}
+
+/** Opens the app as two people, uses it as both, and checks that nothing breaks for them or for someone who comes later. */
+const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> => {
+  const house = await openHouse(compiled, seed)
+  const { errors } = house
+  const facts: Array<string> = []
   try {
-    const open = async (person: Person): Promise<Frame> => {
-      const page = await context.newPage()
-      page.on("pageerror", (error) => errors.push(`${person.name}'s screen: ${error.message}`))
-      await page.setContent(HOST_PAGE)
-      await page.exposeFunction("fromApp", async (message: any) => {
-        if (message.type === "ready") await push()
-        else if (message.type === "picture") {
-          const name = artOf(String(message.name))
-          const bytes = name === null ? null : [...new Uint8Array(await Bun.file(join(root, "public", artFile(name))).arrayBuffer())]
-          await page.evaluate((sent) => (globalThis as any).picture(sent), { name: message.name, bytes }).catch(() => undefined)
-        } else if (message.type === "crash") errors.push(`It crashed for ${person.name}: ${message.message}\n${String(message.stack).split("\n").slice(0, 4).join("\n")}`)
-        else if (message.type === "write") {
-          if (!isOp(message.op)) return
-          if (writes >= MAX_WRITES) {
-            if (writes++ === MAX_WRITES) errors.push(`It saved ${MAX_WRITES} times in a few seconds. Save only when a person does something.`)
-            return
-          }
-          apply(message.op, person)
-          await push()
-          await page.evaluate((id) => (globalThis as any).written(id), message.id).catch(() => undefined)
-        }
-      })
-      guests.push({ person, page })
-      await page.evaluate(({ srcdoc, sandbox }) => {
-        const frame = document.createElement("iframe")
-        frame.setAttribute("sandbox", sandbox)
-        const send = (message: object) => frame.contentWindow!.postMessage({ pecu: 1, ...message }, "*")
-        Object.assign(globalThis, {
-          push: (state: unknown) => send({ type: "state", state }),
-          written: (id: number) => send({ type: "written", id }),
-          picture: (sent: { name: string; bytes: Array<number> | null }) => send({ type: "picture", name: sent.name, bytes: sent.bytes === null ? null : Uint8Array.from(sent.bytes) })
-        })
-        globalThis.addEventListener("message", (event: MessageEvent) => {
-          if (event.source !== frame.contentWindow || event.data?.pecu !== 1) return
-          if (event.data.type === "shown") document.body.dataset.shown = "yes"
-          ;(globalThis as any).fromApp(event.data)
-        })
-        frame.srcdoc = srcdoc
-        document.body.append(frame)
-      }, { srcdoc: html, sandbox: FRAME_SANDBOX })
-      await page.waitForSelector("body[data-shown]", { timeout: 8000 }).catch(() => {
-        if (errors.length === 0) errors.push(`Nothing appeared on ${person.name}'s screen within 8 seconds.`)
-      })
-      return page.frames()[1] ?? page.mainFrame()
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
-    const looks = async (frame: Frame, who: string) => {
-      const seen = await frame.evaluate(() => ({
-        text: document.body.innerText.trim().length,
-        over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        // Words broken one letter per line, and icons that lost their size.
-        squeezed: [...document.querySelectorAll("p, span, h1, h2, h3, button, li, div")].filter((element) => {
-          const own = [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent ?? "").join("").trim()
-          const box = element.getBoundingClientRect()
-          return own.length > 5 && box.width > 0 && box.width < 30 && box.height > 70
-        }).map((element) => (element.textContent ?? "").trim().slice(0, 40)).slice(0, 3),
-        hugeIcons: [...document.querySelectorAll("svg")].filter((icon) => icon.getBoundingClientRect().width > 140 && icon.getAttribute("aria-hidden") === "true").length
-      })).catch(() => undefined)
-      if (seen === undefined) return
-      if (seen.text === 0) errors.push(`${who}'s screen is blank.`)
-      for (const text of seen.squeezed) errors.push(`"${text}" is squeezed into one letter per line. Give it room with min-w-0 flex-1, or make what is beside it smaller.`)
-      if (seen.hugeIcons > 0) errors.push("An icon is wider than 140px. Give it a size class such as size-6.")
-      if (seen.over > 2) errors.push(`The page is ${seen.over}px wider than a 390px phone. Wrap or shrink what sticks out.`)
-    }
-
-    const [ada, grace] = await Promise.all([open(people[0]!), open(people[1]!)])
-    await looks(ada!, "Ada")
+    const [ada, grace] = await Promise.all([house.open("Ada"), house.open("Grace")])
+    await looks(house, ada.frame, "Ada", PHONE.width)
     // A tab in the background gets no animation frames, and every tap waits for one.
-    await guests.find(({ person }) => person.id === "ada")!.page.bringToFront()
+    await ada.page.bringToFront()
+
+    const untouched = async (when: string) => {
+      const before = house.writes()
+      await pause(1500)
+      const saved = house.writes() - before
+      if (saved > 1) errors.push(`It saved ${saved} times in a second and a half ${when}, while nobody touched it. Save only when a person does something. If something moves by itself, make it with game() and save only its result.`)
+    }
+    await untouched("after it opened")
+
+    const isGame = await ada.frame.evaluate(() => document.querySelector("[data-game]") !== null).catch(() => false)
+    if (isGame && errors.length === 0) await playGame(house, ada, grace, facts)
+
     let word = 0
     let tried = 0
     let landed = 0
@@ -158,42 +157,64 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       tried++
       await target.tap({ timeout: 700 }).then(() => { landed++ }, () => undefined)
     }
-    for (let round = 0; round < 3 && errors.length === 0; round++) {
-      const inputs = await ada!.locator("input:visible:not([type=checkbox]), textarea:visible").all()
-      for (const input of inputs.slice(0, 8)) {
-        if (await input.inputValue().catch(() => "x") !== "") continue
-        const [type, mode] = await Promise.all([input.getAttribute("type"), input.getAttribute("inputmode")])
-        const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
-        await input.fill(value, { timeout: 1000 }).then(() => { filled++ }, () => undefined)
+    /** Fills in what is empty and presses what there is. */
+    const use = async ({ frame }: Guest, rounds: number) => {
+      for (let round = 0; round < rounds && errors.length === 0; round++) {
+        const inputs = await frame.locator("input:visible:not([type=checkbox]), textarea:visible").all()
+        for (const input of inputs.slice(0, 8)) {
+          if (await input.inputValue().catch(() => "x") !== "") continue
+          const [type, mode] = await Promise.all([input.getAttribute("type"), input.getAttribute("inputmode")])
+          const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
+          await input.fill(value, { timeout: 1000 }).then(() => { filled++ }, () => undefined)
+        }
+        const submit = frame.locator("form button[type=submit]:visible:enabled")
+        for (let at = 0; at < Math.min(await submit.count(), 3); at++) await tap(submit.nth(at))
+        await pause(120)
+        const buttons = await frame.locator("button:visible:enabled:not([type=submit]), input[type=checkbox]:visible:enabled").all()
+        for (const button of buttons.slice(0, 7)) {
+          const name = `${await button.getAttribute("aria-label", { timeout: 300 }).catch(() => "") ?? ""} ${await button.innerText({ timeout: 300 }).catch(() => "")}`
+          if (RISKY.test(name)) continue
+          await tap(button)
+          await pause(120)
+          if (errors.length > 0) break
+        }
+        const close = frame.locator("[role=dialog] button[aria-label=Close]").first()
+        if (await close.isVisible().catch(() => false)) await tap(close)
       }
-      const submit = ada!.locator("form button[type=submit]:visible:enabled")
-      for (let at = 0; at < Math.min(await submit.count(), 3); at++) await tap(submit.nth(at))
-      await settle()
-      const buttons = await ada!.locator("button:visible:enabled:not([type=submit]), input[type=checkbox]:visible:enabled").all()
-      for (const button of buttons.slice(0, 7)) {
-        const name = `${await button.getAttribute("aria-label", { timeout: 300 }).catch(() => "") ?? ""} ${await button.innerText({ timeout: 300 }).catch(() => "")}`
-        if (RISKY.test(name)) continue
-        await tap(button)
-        await settle()
-        if (errors.length > 0) break
-      }
-      const close = ada!.locator("[role=dialog] button[aria-label=Close]").first()
-      if (await close.isVisible().catch(() => false)) await tap(close)
     }
-    if (tried === 0 && filled === 0 && errors.length === 0) {
+    if (errors.length === 0) await use(ada, isGame ? 1 : 3)
+    if (tried === 0 && filled === 0 && errors.length === 0 && !isGame) {
       errors.push("Two people have it open and there is nothing either of them can press or fill in. Let one person start and use it without waiting for others, for example by adding players by name.")
     }
     if (tried > 0 && landed === 0 && errors.length === 0) errors.push("None of the buttons could be pressed. Something may be covering them.")
-    await settle()
-    await Promise.all([looks(ada!, "Ada"), looks(grace!, "Grace")])
-    await ada!.evaluate(() => {
+    if (errors.length === 0 && !isGame) {
+      await grace.page.bringToFront()
+      await use(grace, 1)
+      await ada.page.bringToFront()
+    }
+    if (errors.length === 0) await untouched("after it was used")
+    // Someone comes later, when there is already something in it.
+    if (errors.length === 0) {
+      const lin = await house.open("Lin")
+      await looks(house, lin.frame, "Lin", PHONE.width)
+      await house.leave("Lin")
+      await ada.page.bringToFront()
+    }
+    await Promise.all([looks(house, ada.frame, "Ada", PHONE.width), looks(house, grace.frame, "Grace", PHONE.width)])
+    await ada.frame.evaluate(() => {
       globalThis.scrollTo(0, 0)
       ;(document.activeElement as HTMLElement | null)?.blur?.()
     }).catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    const shot = await guests.find(({ person }) => person.id === "ada")!.page.screenshot({ type: "jpeg", quality: 78 }).catch(() => undefined)
-    return { ok: errors.length === 0, errors: [...new Set(errors)].slice(0, 8), writes, screenshot: shot === undefined ? null : shot.toString("base64") }
+    await pause(250)
+    const screenshot = await house.picture("Ada", 78)
+    // The same on a phone that folds open.
+    if (errors.length === 0) {
+      await ada.page.setViewportSize(WIDE)
+      await pause(200)
+      await looks(house, ada.frame, "Ada", WIDE.width)
+    }
+    return { ok: errors.length === 0, errors: [...new Set(errors)].slice(0, 8), writes: house.writes(), screenshot, facts }
   } finally {
-    await context.close().catch(() => undefined)
+    await house.close()
   }
 }

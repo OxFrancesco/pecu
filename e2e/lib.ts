@@ -6,8 +6,8 @@ export const site = process.env.SITE!
 const started = performance.now()
 export const log = (text: string) => console.log(`${((performance.now() - started) / 1000).toFixed(1).padStart(5)} s  ${text}`)
 export const problems: Array<string> = []
-export const check = (what: string, passed: boolean) => {
-  log(`${passed ? "ok  " : "FAIL"} ${what}`)
+export const check = (what: string, passed: boolean, detail = "") => {
+  log(`${passed ? "ok  " : "FAIL"} ${what}${detail === "" ? "" : ` (${detail})`}`)
   if (!passed) problems.push(what)
 }
 /** Waits for something to appear, and counts it as a check. */

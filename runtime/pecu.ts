@@ -15,6 +15,8 @@ export {
 export type { ButtonOptions, PickOption } from "./kit.ts"
 export { DateField, dayText, TimeField } from "./dates.ts"
 export { Empty } from "./empty.ts"
+export { game } from "./game.ts"
+export type { Colour, Draw, Finger, GameOptions, GameResult, GameWords, Look, Moment } from "./game.ts"
 export { Icon, type IconName } from "./icons.ts"
 export type { Person } from "./bridge.ts"
 
@@ -115,7 +117,11 @@ export const toNumber = (text: string): number => {
 
 /** Called by the page around the app, never by the app. */
 export const start = (app: unknown) => {
-  globalThis.addEventListener("error", (event) => Bridge.reportCrash((event as ErrorEvent).error ?? (event as ErrorEvent).message))
+  globalThis.addEventListener("error", (event) => {
+    const { error, message } = event as ErrorEvent
+    // A browser says this when a size changes twice in one frame. Nothing is wrong then.
+    if (!String(message).startsWith("ResizeObserver loop")) Bridge.reportCrash(error ?? message)
+  })
   globalThis.addEventListener("unhandledrejection", (event) => Bridge.reportCrash((event as PromiseRejectionEvent).reason))
   const container = document.getElementById("app")!
   const provided = layers.reduce((all, layer) => Layer.merge(all, layer), Layer.empty as Layer.Layer<any>)
