@@ -21,6 +21,8 @@ EnvironmentFile=/data/home/.poof-builder.env
 ExecStart=$(command -v bun) builder/server.ts
 Restart=always
 RestartSec=2
+KillMode=mixed
+TimeoutStopSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
