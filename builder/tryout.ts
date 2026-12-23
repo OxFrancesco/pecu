@@ -23,7 +23,7 @@ export const browser = async (): Promise<Browser> => {
 
 const HOST_PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100dvh;display:block}</style><body></body>`
 const WORDS = ["Pizza", "Alex", "Sunday", "Blue team", "Tent"]
-const RISKY = /remove|delete|clear|reset|end|start over|finish|close|cancel/i
+const RISKY = /\b(remove|delete|clear|reset|end|start over|finish|close|cancel)\b/i
 
 const LIMIT_SECONDS = Number(process.env.TRYOUT_SECONDS ?? 45)
 const MAX_WRITES = 200

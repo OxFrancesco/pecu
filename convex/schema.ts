@@ -11,8 +11,8 @@ export default defineSchema({
     paying: v.optional(v.boolean()),
     /** Set once they cancel: when the paid time runs out. */
     endsAt: v.optional(v.union(v.number(), v.null())),
-    /** Until when one job has their plan on Stripe to itself. */
-    busyUntil: v.optional(v.number())
+    /** The one job that may touch their plan on Stripe right now, and until when. */
+    busy: v.optional(v.object({ holder: v.string(), until: v.number() }))
   }).index("by_customer", ["customer"]),
 
   apps: defineTable({
@@ -34,6 +34,8 @@ export default defineSchema({
     expireJob: v.optional(v.id("_scheduled_functions")),
     /** True for an app with no end date. Its maker's plan pays for it. */
     kept: v.optional(v.boolean()),
+    /** When it was last kept, so a failed attempt can only undo itself. */
+    keptAt: v.optional(v.number()),
     /** People sign in before they join. On for every new app; its maker can turn it off. */
     guarded: v.optional(v.boolean()),
     /** The name of its card's picture, from shared/art.ts. */

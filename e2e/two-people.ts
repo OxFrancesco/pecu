@@ -46,6 +46,8 @@ try {
 
   // Whatever the app is, Marta fills in its first form and Luca must see her words.
   const fill = async (word: string, amount: string) => {
+    // A tab in the background gets no animation frames, and every tap waits for one.
+    await maker.page.bringToFront()
     for (const input of await marta.locator("input:visible, textarea:visible").all()) {
       const mode = await input.getAttribute("inputmode")
       await input.fill(mode === "decimal" || mode === "numeric" ? amount : word)

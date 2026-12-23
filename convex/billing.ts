@@ -73,29 +73,36 @@ export const setPlan = internalMutation({
   }
 })
 
-const readPlan = async (ctx: Pick<ActionCtx, "runMutation" | "runQuery">, client: Stripe, id: string) => {
-  // The event may be old or out of order, so this asks Stripe for how things are now.
-  const plan = await client.subscriptions.retrieve(id)
-  if (plan.metadata.app !== TAG || plan.metadata.user === undefined) return
-  const who = await ctx.runQuery(internal.billing.user, { user: plan.metadata.user as Id<"users"> }) as Doc<"users"> | null
-  if (PAYING.has(plan.status) && who?.paying === true && who.subscription !== undefined && who.subscription !== plan.id) {
-    const first = await client.subscriptions.retrieve(who.subscription)
-    if (PAYING.has(first.status)) {
-      // Paid twice, from two tabs. The first plan stays, and someone has to give the second payment back.
-      await client.subscriptions.cancel(plan.id)
-      await report("PaidTwice", { where: "billing" })
-      return
+/** `held` when the caller already has this person's plan to itself. */
+const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false): Promise<void> => {
+  const named = await client.subscriptions.retrieve(id)
+  if (named.metadata.app !== TAG || named.metadata.user === undefined) return
+  const user = named.metadata.user as Id<"users">
+  const read = async () => {
+    // The event may be old or out of order, so this asks Stripe for how things are now.
+    const plan = await client.subscriptions.retrieve(id)
+    const who = await ctx.runQuery(internal.billing.user, { user }) as Doc<"users"> | null
+    if (who === null) return
+    if (PAYING.has(plan.status) && who.paying === true && who.subscription !== undefined && who.subscription !== plan.id) {
+      const first = await client.subscriptions.retrieve(who.subscription)
+      if (PAYING.has(first.status)) {
+        // Paid twice, from two tabs. The first plan stays, and someone has to give the second payment back.
+        await client.subscriptions.cancel(plan.id)
+        await report("PaidTwice", { where: "billing" })
+        return
+      }
     }
+    const ends = plan.cancel_at ?? (plan.cancel_at_period_end ? plan.items.data[0]?.current_period_end ?? null : null)
+    await ctx.runMutation(internal.billing.setPlan, {
+      user,
+      customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id,
+      subscription: plan.id,
+      paying: PAYING.has(plan.status),
+      endsAt: ends === null ? null : ends * 1000,
+      slug: plan.metadata.slug ?? null
+    })
   }
-  const ends = plan.cancel_at ?? (plan.cancel_at_period_end ? plan.items.data[0]?.current_period_end ?? null : null)
-  await ctx.runMutation(internal.billing.setPlan, {
-    user: plan.metadata.user as Id<"users">,
-    customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id,
-    subscription: plan.id,
-    paying: PAYING.has(plan.status),
-    endsAt: ends === null ? null : ends * 1000,
-    slug: plan.metadata.slug ?? null
-  })
+  await (held ? read() : alone(ctx, user, read))
 }
 
 const signedIn = async (ctx: ActionCtx) => {
@@ -106,55 +113,62 @@ const signedIn = async (ctx: ActionCtx) => {
 
 /** Opens Stripe's page to pay for the plan. Gives its address. */
 export const checkout = action({
-  args: { slug: v.union(v.string(), v.null()) },
+  args: { slug: v.union(v.string(), v.null()), key: v.string() },
   returns: v.string(),
-  handler: async (ctx, { slug }): Promise<string> => {
+  handler: async (ctx, { slug, key }): Promise<string> => {
     const id = await signedIn(ctx)
     if (slug !== null && !/^[a-z0-9]{10}$/.test(slug)) throw sorry("Reload the page and try again.")
     if (!await ctx.runMutation(internal.billing.mayCheckout, { user: id })) throw sorry("Slow down a little.")
+    // The app they are paying for has to be theirs before the plan looks for what to keep.
+    if (slug !== null) await ctx.runMutation(internal.apps.claimOne, { slug, key })
     const client = stripe()
-    const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
-    if (who?.paying === true) throw sorry("You're already on the plan.")
-    if (who?.customer !== undefined) {
-      // Stripe may know about a payment we haven't heard of yet, and a page left open in another tab could be paid too.
-      const plans = await client.subscriptions.list({ customer: who.customer, status: "all", limit: 20 })
-      const paid = plans.data.find((plan) => plan.metadata.app === TAG && PAYING.has(plan.status))
-      if (paid !== undefined) {
-        await readPlan(ctx, client, paid.id)
-        throw sorry("You're already on the plan.")
-      }
-      const open = await client.checkout.sessions.list({ customer: who.customer, status: "open", limit: 20 })
-      for (const one of open.data) if (one.metadata?.app === TAG) await client.checkout.sessions.expire(one.id).catch(() => undefined)
+    try {
+      return await alone(ctx, id, async () => {
+        const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
+        if (who?.paying === true) throw sorry("You're already on the plan.")
+        let customer = who?.customer
+        if (customer === undefined) {
+          const email = await ctx.runQuery(components.authEmail.verifiedEmails.getPrimaryEmail, { userId: id }) as { email?: string } | string | null
+          const address = typeof email === "string" ? email : email?.email
+          customer = (await client.customers.create(
+            { ...(address === undefined ? {} : { email: address }), metadata: { app: TAG, user: id } },
+            { idempotencyKey: `pecu-customer-${id}` }
+          )).id
+          await ctx.runMutation(internal.billing.setCustomer, { user: id, customer })
+        }
+        // Stripe may know about a payment we haven't heard of yet, and a page left open in another tab could be paid too.
+        const plans = await client.subscriptions.list({ customer, status: "all", limit: 20 })
+        const paid = plans.data.find((plan) => plan.metadata.app === TAG && PAYING.has(plan.status))
+        if (paid !== undefined) {
+          await readPlan(ctx, client, paid.id, true)
+          throw sorry("You're already on the plan.")
+        }
+        const open = await client.checkout.sessions.list({ customer, status: "open", limit: 20 })
+        for (const one of open.data) if (one.metadata?.app === TAG) await client.checkout.sessions.expire(one.id).catch(() => undefined)
+        const back = slug === null ? site() : `${site()}/a/${slug}`
+        const metadata = { app: TAG, user: id, ...(slug === null ? {} : { slug }) }
+        const session = await client.checkout.sessions.create({
+          mode: "subscription",
+          customer,
+          client_reference_id: id,
+          line_items: [{ price: process.env.STRIPE_PRICE_PLAN!, quantity: 1 }],
+          automatic_tax: { enabled: true },
+          billing_address_collection: "required",
+          customer_update: { address: "auto", name: "auto" },
+          tax_id_collection: { enabled: true },
+          allow_promotion_codes: true,
+          subscription_data: { metadata },
+          metadata,
+          success_url: `${back}?paid={CHECKOUT_SESSION_ID}`,
+          cancel_url: back
+        })
+        if (session.url === null) throw sorry("The payment page didn't open. Try again.")
+        return session.url
+      })
+    } catch (error) {
+      if (error instanceof Busy) throw sorry("Something else is changing your plan. Try again in a moment.")
+      throw error
     }
-    let customer = who?.customer
-    if (customer === undefined) {
-      const email = await ctx.runQuery(components.authEmail.verifiedEmails.getPrimaryEmail, { userId: id }) as { email?: string } | string | null
-      const address = typeof email === "string" ? email : email?.email
-      customer = (await client.customers.create(
-        { ...(address === undefined ? {} : { email: address }), metadata: { app: TAG, user: id } },
-        { idempotencyKey: `pecu-customer-${id}` }
-      )).id
-      await ctx.runMutation(internal.billing.setCustomer, { user: id, customer })
-    }
-    const back = slug === null ? site() : `${site()}/a/${slug}`
-    const metadata = { app: TAG, user: id, ...(slug === null ? {} : { slug }) }
-    const session = await client.checkout.sessions.create({
-      mode: "subscription",
-      customer,
-      client_reference_id: id,
-      line_items: [{ price: process.env.STRIPE_PRICE_PLAN!, quantity: 1 }],
-      automatic_tax: { enabled: true },
-      billing_address_collection: "required",
-      customer_update: { address: "auto", name: "auto" },
-      tax_id_collection: { enabled: true },
-      allow_promotion_codes: true,
-      subscription_data: { metadata },
-      metadata,
-      success_url: `${back}?paid={CHECKOUT_SESSION_ID}`,
-      cancel_url: back
-    })
-    if (session.url === null) throw sorry("The payment page didn't open. Try again.")
-    return session.url
   }
 })
 
@@ -190,58 +204,75 @@ export const manage = action({
   }
 })
 
-/** How long one job may hold someone's plan before the next one stops waiting for it. */
-const HOLD = 30_000
+/** How long a job may hold someone's plan without saying it is still at it. Every step on Stripe renews this. */
+const HOLD = 45_000
 
+/** Takes the plan, or keeps it when this holder has it already. */
 export const hold = internalMutation({
-  args: { user: v.id("users") },
+  args: { user: v.id("users"), holder: v.string() },
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const user = await ctx.db.get(args.user)
-    if (user === null || (user.busyUntil ?? 0) > Date.now()) return false
-    await ctx.db.patch(user._id, { busyUntil: Date.now() + HOLD })
+    if (user === null || (user.busy !== undefined && user.busy.holder !== args.holder && user.busy.until > Date.now())) return false
+    await ctx.db.patch(user._id, { busy: { holder: args.holder, until: Date.now() + HOLD } })
     return true
   }
 })
 export const release = internalMutation({
-  args: { user: v.id("users") },
+  args: { user: v.id("users"), holder: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (await ctx.db.get(args.user) !== null) await ctx.db.patch(args.user, { busyUntil: 0 })
+    if ((await ctx.db.get(args.user))?.busy?.holder === args.holder) await ctx.db.patch(args.user, { busy: undefined })
     return null
   }
 })
 
+class Busy extends Error {}
+
 /**
- * Makes the plan's extras match the apps kept beyond the included ones. Every change to those apps ends in a call of this,
- * and only one runs at a time for each person, so the last one always sees how things are. Safe to run again.
+ * Runs `work` as the only one touching this person's plan on Stripe. `still` renews the hold and stops the work if someone
+ * else took over. Throws `Busy` when others hold it for too long.
  */
-const matchExtras = async (ctx: ActionCtx, id: Id<"users">): Promise<void> => {
-  for (let at = 0; !await ctx.runMutation(internal.billing.hold, { user: id }); at++) {
-    if (at > 60) throw new Error("Someone else holds this plan")
-    await new Promise((resolve) => setTimeout(resolve, 500))
+const alone = async <A>(ctx: ActionCtx, id: Id<"users">, work: (still: () => Promise<void>) => Promise<A>): Promise<A> => {
+  const holder = crypto.randomUUID()
+  const take = () => ctx.runMutation(internal.billing.hold, { user: id, holder })
+  for (let at = 0; !await take(); at++) {
+    if (at > 50) throw new Busy()
+    await new Promise((resolve) => setTimeout(resolve, 400))
   }
   try {
+    return await work(async () => { if (!await take()) throw new Busy() })
+  } finally {
+    await ctx.runMutation(internal.billing.release, { user: id, holder })
+  }
+}
+
+/**
+ * Makes the plan's extras match the apps kept beyond the included ones. Every change to those apps ends in a call of this,
+ * so the last one always sees how things are. False when they were still changing at the end.
+ */
+const matchExtras = (ctx: ActionCtx, id: Id<"users">): Promise<boolean> =>
+  alone(ctx, id, async (still) => {
     const client = stripe()
     const price = process.env.STRIPE_PRICE_EXTRA!
     // Again until nothing moved while Stripe was being told.
     for (let round = 0; round < 5; round++) {
+      await still()
       const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
-      if (who?.subscription === undefined || who.paying !== true) return
+      if (who?.subscription === undefined || who.paying !== true) return true
       const wanted = Math.max(0, await ctx.runMutation(internal.billing.keptCount, { user: id }) - INCLUDED_APPS)
       const plan = await client.subscriptions.retrieve(who.subscription)
       const [item, ...spare] = plan.items.data.filter((one) => one.price.id === price)
-      if ((item?.quantity ?? 0) === wanted && spare.length === 0) return
+      if ((item?.quantity ?? 0) === wanted && spare.length === 0) return true
       for (const one of spare) await client.subscriptionItems.del(one.id, { proration_behavior: "create_prorations" })
+      await still()
       if (item === undefined) {
         if (wanted > 0) await client.subscriptionItems.create({ subscription: plan.id, price, quantity: wanted, proration_behavior: "create_prorations" })
       } else if (wanted === 0) await client.subscriptionItems.del(item.id, { proration_behavior: "create_prorations" })
       else if (item.quantity !== wanted) await client.subscriptionItems.update(item.id, { quantity: wanted, proration_behavior: "create_prorations" })
     }
-  } finally {
-    await ctx.runMutation(internal.billing.release, { user: id })
-  }
-}
+    return false
+  })
 
 /** Takes away an app's end date. `extra` is their yes to the price of one more than the plan includes. */
 export const keep = action({
@@ -254,11 +285,14 @@ export const keep = action({
       return "kept"
     }
     if (answer.kind !== "kept") return answer.kind
+    const settleSoon = () => ctx.scheduler.runAfter(5000, internal.billing.settle, { user: answer.user })
     try {
-      await matchExtras(ctx, answer.user)
-    } catch {
-      await ctx.runMutation(internal.apps.unkeep, { appId: answer.appId, was: answer.was })
-      await ctx.scheduler.runAfter(5000, internal.billing.settle, { user: answer.user })
+      if (!await matchExtras(ctx, answer.user)) await settleSoon()
+    } catch (error) {
+      await settleSoon()
+      // Another change to the same plan is under way. This one is noted, and the next look at the plan takes it in.
+      if (error instanceof Busy) return "kept"
+      await ctx.runMutation(internal.apps.unkeep, { appId: answer.appId, was: answer.was, keptAt: answer.keptAt })
       await report("ExtraFailed", { where: "billing" })
       throw sorry("That couldn't be added to your plan. Try again.")
     }
@@ -271,7 +305,7 @@ export const settle = internalAction({
   returns: v.null(),
   handler: async (ctx, { user: id, attempt = 0 }) => {
     try {
-      await matchExtras(ctx, id)
+      if (!await matchExtras(ctx, id)) await ctx.scheduler.runAfter(5000, internal.billing.settle, { user: id })
     } catch {
       // Someone must never go on paying for an app they let go.
       if (attempt < 6) await ctx.scheduler.runAfter(30_000 * 4 ** attempt, internal.billing.settle, { user: id, attempt: attempt + 1 })

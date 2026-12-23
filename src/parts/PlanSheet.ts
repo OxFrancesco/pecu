@@ -40,7 +40,7 @@ class OpenStripe extends Command.Service<OpenStripe>()("plan/OpenStripe", { args
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
     return ({ page, slug }) =>
-      (page === "pay" ? backend.act(api.billing.checkout, { slug }) : backend.act(api.billing.manage, {})).pipe(
+      (page === "pay" ? backend.act(api.billing.checkout, { slug, key: deviceKey }) : backend.act(api.billing.manage, {})).pipe(
         Effect.tap((url) => Effect.sync(() => globalThis.location.assign(url))),
         Effect.match({ onSuccess: () => PlanMessage.OpenedPage(), onFailure: failed })
       )

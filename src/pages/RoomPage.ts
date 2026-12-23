@@ -28,6 +28,7 @@ const Room = Schema.Struct({
   art: Schema.NullOr(Schema.String),
   guarded: Schema.Boolean,
   signedIn: Schema.Boolean,
+  signedOut: Schema.Boolean,
   people: Schema.Struct({ names: Schema.Array(Schema.String), count: Schema.Number }),
   owner: Schema.Boolean,
   request: Schema.NullOr(Schema.String),
@@ -72,6 +73,7 @@ const RoomMessage = UiSchema.TaggedEnum({
   PassedSheetExit: {},
   ToggledGuard: { checked: Schema.Boolean },
   ClickedKeep: {},
+  ClickedSignIn: {},
   ClickedLetGo: {},
   RequestedClosePlan: {},
   ClickedDelete: {},
@@ -163,7 +165,7 @@ const RoomDef = Html.component({
     change: Schema.String,
     /** How many changes the sheet listed when it was last sent off. */
     listed: Schema.Number,
-    sheet: Schema.NullOr(Schema.Literals(["share", "edit", "plan"])),
+    sheet: Schema.NullOr(Schema.Literals(["share", "edit", "plan", "account"])),
     /** The card shows its QR code. */
     code: Schema.Boolean,
     busy: Schema.Boolean,
@@ -195,6 +197,7 @@ const topBar = RoomDef.fragment((h, room: Room, now: number) =>
       h.h1.class("truncate text-base font-semibold").children(room.title),
       h.span.class("shrink-0 text-xs text-muted-foreground").children(timeLeft(room.expiresAt, now))
     ),
+    room.signedOut && IconButton(h, { icon: "user", label: COPY.signIn.title, onPress: RoomMessage.ClickedSignIn() }),
     IconButton(h, { icon: "share", label: COPY.site.share, onPress: RoomMessage.ClickedOpenShare() }),
     room.owner && room.status === "ready" && IconButton(h, { icon: "edit", label: COPY.site.edit, onPress: RoomMessage.ClickedEdit() })
   )
@@ -204,6 +207,7 @@ const topBar = RoomDef.fragment((h, room: Room, now: number) =>
 const lobbyBar = RoomDef.fragment((h, room: Room, code: boolean, copied: boolean) =>
   h.header.key("before").class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-1 pr-2 pl-4").children(
     h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Mark(h, { walking: room.version === 0 && room.status === "building" })),
+    room.signedOut && !(room.guarded && room.version > 0) && IconButton(h, { icon: "user", label: COPY.signIn.title, onPress: RoomMessage.ClickedSignIn() }),
     room.version > 0 && room.me === null && h.div.class("rise flex items-center gap-1").children(
       IconButton(h, { icon: "save", label: COPY.site.saveCard, onPress: RoomMessage.ClickedSaveCard() }),
       IconButton(h, { icon: code ? "close" : "code", label: code ? COPY.site.showCard : COPY.site.showCode, onPress: RoomMessage.ToggledCode() }),
@@ -421,6 +425,7 @@ export const RoomPage = RoomDef.make({
     SucceededAskChange: ($) => $.evolve({ busy: false, crashed: false }).run(WaitForSheetExit.make()),
     PassedSheetExit: ($) => $.evolve({ change: "" }),
     ToggledGuard: ($, { checked }) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: checked ? "guard" : "unguard" })),
+    ClickedSignIn: ($) => $.evolve({ sheet: "account" }),
     ClickedKeep: ($) => $.evolve({ sheet: "plan", listed: changesOf($.queries.room) }),
     ClickedLetGo: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "letGo" })),
     RequestedClosePlan: ($) => $.evolve({ sheet: null }),
@@ -474,6 +479,9 @@ export const RoomPage = RoomDef.make({
         .children(model.notice),
       open && shareSheet(h, model.sheet === "share", room, model),
       open && room.owner && editSheet(h, model.sheet === "edit", room, model),
+      (room.signedOut || model.sheet === "account") && PlanSheet(h, {
+        key: "account", props: { open: model.sheet === "account", slug: null }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }
+      }),
       room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }

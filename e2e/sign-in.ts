@@ -72,6 +72,11 @@ try {
   await marta.page.getByRole("button", { name: COPY.plan.signOut }).tap()
   await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 })
   check("after signing out her apps are off this device", await marta.page.getByText("Dinner bill").count() === 0)
+  // Her app no longer asks people to sign in, so it needs its own way back for its maker.
+  await marta.page.goto(app)
+  await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 }).then(() => check("signed out, her own app offers to sign in", true), () => check("signed out, her own app offers to sign in", false))
+  check("and she can't change it until then", await marta.page.getByRole("button", { name: COPY.site.edit, exact: true }).count() === 0)
+  await marta.page.goto(site)
   await marta.page.getByRole("button", { name: COPY.signIn.title }).tap()
   await marta.page.getByRole("button", { name: COPY.signIn.havePasskey }).tap()
   await sees("her passkey brings them back", marta.page, "Dinner bill")

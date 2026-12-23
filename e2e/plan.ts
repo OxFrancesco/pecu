@@ -11,7 +11,7 @@ const stripe = new Stripe(key)
 const out = "test-output/plan"
 await mkdir(out, { recursive: true })
 const compiled = JSON.parse(await Bun.file("test-output/bill.json").text()) as { js: string; css: string }
-const { page } = await phone("Marta")
+const { context, page } = await phone("Marta")
 const shot = (name: string) => page.screenshot({ path: `${out}/${name}.png` })
 const quantities = async (user: { subscription?: string }) =>
   (await stripe.subscriptions.retrieve(user.subscription!)).items.data.map((item) => `${item.price.lookup_key} x${item.quantity}`).sort().join(", ")
@@ -33,8 +33,23 @@ try {
   await page.getByText("7 days left").waitFor()
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
-  await page.getByRole("button", { name: COPY.plan.pay }).tap()
-  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 15_000 })
+  // The same in a second tab, at the same moment: only one of the two pages may stay open to pay.
+  const other = await context.newPage()
+  await other.goto(`${site}/a/${slug}`)
+  await appOf(other).locator("main").waitFor({ timeout: 12_000 })
+  await other.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await other.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await page.bringToFront()
+  const pay = (one: typeof page) => one.getByRole("button", { name: COPY.plan.pay }).dispatchEvent("click").then(() => one.waitForURL(/checkout\.stripe\.com/, { timeout: 30_000 }))
+  await Promise.all([pay(page), pay(other)])
+  const { customer } = await run("testing:owner", { slug })
+  const sessions = await stripe.checkout.sessions.list({ customer, status: "open" })
+  check(`two tabs leave one page that can be paid (${sessions.data.length})`, sessions.data.length === 1)
+  // Whichever tab has the live one pays. The other is closed.
+  const live = [page, other].find((one) => one.url().includes(sessions.data[0]!.id))!
+  if (live !== page) await page.goto(sessions.data[0]!.url!)
+  await other.close()
+  await page.bringToFront()
   log("on Stripe's page")
   // Stripe keeps its fields in a frame of its own.
   const frame = await (async () => {

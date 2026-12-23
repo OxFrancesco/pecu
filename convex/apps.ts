@@ -189,7 +189,7 @@ export const mayKeep = internalMutation({
     v.object({ kind: v.literal("plan") }),
     v.object({ kind: v.literal("extra") }),
     v.object({ kind: v.literal("already"), user: v.id("users") }),
-    v.object({ kind: v.literal("kept"), appId: v.id("apps"), user: v.id("users"), was: v.number() })
+    v.object({ kind: v.literal("kept"), appId: v.id("apps"), user: v.id("users"), was: v.number(), keptAt: v.number() })
   ),
   handler: async (ctx, { slug, key, extra }) => {
     const app = await ownedApp(ctx, slug, key)
@@ -200,20 +200,33 @@ export const mayKeep = internalMutation({
     if (app.kept === true) return { kind: "already" as const, user }
     // Nothing that costs more happens before its maker has seen the price and said yes.
     if (await keptBy(ctx, user) >= INCLUDED_APPS && !extra) return { kind: "extra" as const }
-    await ctx.db.patch(app._id, { ownerId: user })
+    const keptAt = Math.max(Date.now(), (app.keptAt ?? 0) + 1)
+    await ctx.db.patch(app._id, { ownerId: user, keptAt })
     await expireAt(ctx, app, NEVER)
-    return { kind: "kept" as const, appId: app._id, user, was: app.expiresAt }
+    return { kind: "kept" as const, appId: app._id, user, was: app.expiresAt, keptAt }
+  }
+})
+
+/** Someone signed in who made this app on this device takes it into their account. Anyone else changes nothing. */
+export const claimOne = internalMutation({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug, key }) => {
+    const app = await liveApp(ctx, slug)
+    const who = await whoIs(ctx, key)
+    if (app !== null && who.user !== null && app.ownerId === undefined && app.ownerHash === who.device) await ctx.db.patch(app._id, { ownerId: who.user })
+    return null
   }
 })
 
 /** The extra couldn't be added to the plan, so the app goes back to the end date it had. */
 export const unkeep = internalMutation({
-  args: { appId: v.id("apps"), was: v.number() },
+  args: { appId: v.id("apps"), was: v.number(), keptAt: v.number() },
   returns: v.null(),
-  handler: async (ctx, { appId, was }) => {
+  handler: async (ctx, { appId, was, keptAt }) => {
     const app = await ctx.db.get(appId)
-    // Deleted or let go in the meantime: that stands.
-    if (app !== null && app.kept === true) await expireAt(ctx, app, was)
+    // Deleted, let go or kept again in the meantime: that stands.
+    if (app !== null && app.kept === true && app.keptAt === keptAt) await expireAt(ctx, app, was)
     return null
   }
 })

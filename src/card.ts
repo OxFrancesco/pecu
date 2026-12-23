@@ -173,6 +173,11 @@ export const liveCard = (node: HTMLElement, options: {
       ? value + Math.round((chance(at) - 0.3) * width * 0.9)
       : value - Math.round(height * (0.55 + chance(at) * 0.7)))
 
+  const goUp = () => {
+    const cells = cellsNow(clock())
+    send(cells, leaving(cells), "nothing", { travel: 1.1, spread: 0.6, bend: 14 })
+  }
+
   const draw = (now: number) => {
     const { pixels } = board
     const passed = Math.min(0.1, now - last)
@@ -265,7 +270,7 @@ export const liveCard = (node: HTMLElement, options: {
       }
       picture = loaded
       scene.setPicture(loaded)
-      if (still || options.still === true || (look.phase === "ready" && options.enter === true)) {
+      if (still || options.still === true || (look.phase !== "writing" && options.enter === true)) {
         formed = 1
         printed = 1
       }
@@ -274,6 +279,8 @@ export const liveCard = (node: HTMLElement, options: {
         const scattered = cells.map((_, at) => at % 2 === 0 ? Math.round(chance(at) * width) : Math.round(chance(at) * height * 1.2 - height * 0.1))
         send(scattered, cells, "scene", { travel: 0.6, spread: 0.3, bend: 10 })
       }
+      // An app that was gone before anyone looked: its card stands there for a moment, then goes the same way.
+      if (look.phase === "gone" && !still) setTimeout(() => { if (!stopped && face !== "nothing") goUp() }, 1500)
       run()
     })
   }
@@ -314,11 +321,10 @@ export const liveCard = (node: HTMLElement, options: {
         taps = []
       }
       if (next.phase === "gone" && before.phase !== "gone") {
-        const cells = cellsNow(clock())
         if (still) {
           face = "nothing"
           draw(clock())
-        } else send(cells, leaving(cells), "nothing", { travel: 1.1, spread: 0.6, bend: 14 })
+        } else goUp()
       }
       if (next.code !== before.code) {
         if (next.code !== null) {

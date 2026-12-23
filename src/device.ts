@@ -26,8 +26,11 @@ const random = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Arr
 const known = read("pecu.key")
 export const deviceKey: string = known ?? random(32)
 if (known === null) save("pecu.key", deviceKey)
-/** The next person to use this device is not its last one. Takes hold when the page loads again. */
-export const forgetDevice = () => ["pecu.key", "pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures"].forEach(forget)
+/**
+ * The next person to use this device is not its last one. The key stays: it opens nothing that belongs to an account, and
+ * an app nobody has claimed yet would be lost with it.
+ */
+export const forgetDevice = () => ["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures"].forEach(forget)
 
 export const rememberedName = (): string => read("pecu.name") ?? ""
 export const rememberName = (name: string) => save("pecu.name", name)

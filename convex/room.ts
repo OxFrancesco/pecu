@@ -30,6 +30,8 @@ export const open = query({
       art: v.union(v.string(), v.null()),
       guarded: v.boolean(),
       signedIn: v.boolean(),
+      /** Made on this device, but it belongs to an account that isn't signed in here. */
+      signedOut: v.boolean(),
       /** The first few who joined, and how many there are. */
       people: v.object({ names: v.array(v.string()), count: v.number() }),
       owner: v.boolean(),
@@ -59,6 +61,7 @@ export const open = query({
       art: app.art ?? null,
       guarded: app.guarded === true,
       signedIn: who.user !== null,
+      signedOut: who.user === null && app.ownerId !== undefined && app.ownerHash === who.device,
       people: { names: first.map((member) => member.name), count: counts?.members ?? 0 },
       owner,
       request: owner ? app.request : null,

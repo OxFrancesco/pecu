@@ -39,8 +39,13 @@
 /* It gets ready: the card comes up a little as the light passes over it. */
 @keyframes lift { 35% { transform: translateY(-6px) scale(1.015); } }
 .pass[data-phase="ready"] { animation: lift 700ms var(--ease-in-out); }
-.pass[data-phase="gone"] { animation: leave 500ms var(--ease-out) 2100ms forwards; }
+/* A card whose app is gone empties, and only the place where it was is left. */
+@keyframes empty { to { background-color: transparent; box-shadow: none; } }
+@keyframes outline { to { border-color: var(--input); } }
 @keyframes leave { to { opacity: 0; } }
+.pass[data-phase="gone"] { animation: empty 600ms var(--ease-out) 2700ms forwards; }
+.pass[data-phase="gone"]::after { border-style: dashed; animation: outline 600ms var(--ease-out) 2700ms forwards; }
+.pass[data-phase="gone"] > .pass-art { animation: leave 600ms var(--ease-out) 2700ms forwards; }
 
 .pass-small {
   position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 0.625rem; corner-shape: squircle;

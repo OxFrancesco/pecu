@@ -54,10 +54,13 @@ const memberNamed = (ctx: QueryCtx | MutationCtx, appId: Id<"apps">, guestHash: 
 export const userHash = (user: Id<"users">) => `user:${user}`
 export const deviceMember = (ctx: QueryCtx | MutationCtx, app: Doc<"apps">, who: Who) => memberNamed(ctx, app._id, who.device)
 
-/** This person in an app. In a guarded one a device key alone is nobody: they have to be signed in. */
+/**
+ * This person in an app. A device key alone is enough only where nobody has to sign in, and only while nobody has: once
+ * someone is signed in, what a guest did here before belongs to them only if they join under the same name.
+ */
 export const memberOf = async (ctx: QueryCtx | MutationCtx, app: Doc<"apps">, who: Who): Promise<Doc<"members"> | null> => {
   const signedIn = who.user === null ? null : await memberNamed(ctx, app._id, userHash(who.user))
-  return signedIn ?? (app.guarded === true ? null : await deviceMember(ctx, app, who))
+  return signedIn ?? (app.guarded === true || who.user !== null ? null : await deviceMember(ctx, app, who))
 }
 
 const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
