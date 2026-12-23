@@ -32,13 +32,13 @@ export const ask = (messages: ReadonlyArray<ChatMessage>, options: { readonly ma
       const text = body.choices?.[0]?.message?.content
       if (!response.ok || text === undefined || text === "") {
         throw new ModelFailed({
-          reason: `${response.status} ${body.error?.message ?? "empty reply"}`,
+          reason: response.ok ? "empty reply" : `status ${response.status}`,
           again: response.status === 429 || response.status >= 500 || response.ok
         })
       }
       return text
     },
-    catch: (error) => error instanceof ModelFailed ? error : new ModelFailed({ reason: String(error), again: true })
+    catch: (error) => error instanceof ModelFailed ? error : new ModelFailed({ reason: error instanceof Error ? error.name : "unknown", again: true })
   }).pipe(
     Effect.timeoutOrElse({ duration: "150 seconds", orElse: () => Effect.fail(new ModelFailed({ reason: "No reply in 150 seconds", again: false })) }),
     Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2, while: (error) => error.again })

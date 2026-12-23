@@ -79,7 +79,7 @@ try {
   await shot(guest.page, "4-guest-sees")
 
   await maker.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
-  await maker.page.getByLabel(COPY.site.whatChange).fill(change)
+  await maker.page.getByRole("textbox", { name: COPY.site.whatChange }).fill(change)
   await maker.page.waitForTimeout(350)
   await shot(maker.page, "5-change")
   await maker.page.getByRole("button", { name: COPY.site.changeIt }).tap()

@@ -1,9 +1,10 @@
 import * as Sentry from "@sentry/browser"
 import { Router } from "@effect/ui"
 import { BrowserHost, BrowserRouter } from "@effect/ui/html"
-import { Effect, Layer } from "effect"
+import { Cause, Effect, Layer } from "effect"
 import { App } from "./App.ts"
 import { Backend } from "./Backend.ts"
+import { deviceKey } from "./device.ts"
 import { AppRoute } from "./routes.ts"
 import "./styles.css"
 
@@ -20,12 +21,15 @@ Sentry.init({
     stackFrameVariables: false,
     genAI: { inputs: false, outputs: false }
   },
-  // An app's address is its key, so it never goes to Sentry.
+  // An app's address is its key, and so is this device's. Neither goes to Sentry, nor what was clicked or typed on the way.
+  beforeBreadcrumb: () => null,
   beforeSend: (event) => {
-    if (event.request?.url !== undefined) event.request.url = event.request.url.replace(/\/a\/[^/?#]+/, "/a/:slug")
+    const scrub = (text: string) => text.replace(/\/a\/[^/?#"'\s]+/g, "/a/:slug").replaceAll(deviceKey, ":key").slice(0, 400)
+    if (event.request?.url !== undefined) event.request.url = scrub(event.request.url)
+    if (event.transaction !== undefined) event.transaction = scrub(event.transaction)
+    for (const one of event.exception?.values ?? []) if (one.value !== undefined) one.value = scrub(one.value)
     return event
-  },
-  beforeBreadcrumb: (crumb) => crumb.category === "navigation" ? null : crumb
+  }
 })
 
 const Main = BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("root")!).pipe(
@@ -33,6 +37,6 @@ const Main = BrowserHost.mount(App, Router.props(AppRoute), document.getElementB
 )
 
 Layer.launch(Main).pipe(
-  Effect.tapCause((cause) => Effect.sync(() => Sentry.captureException(cause))),
+  Effect.tapCause((cause) => Effect.sync(() => Sentry.captureException(new Error(`The page stopped: ${Cause.squash(cause) instanceof Error ? (Cause.squash(cause) as Error).name : "unknown"}`)))),
   Effect.runFork
 )

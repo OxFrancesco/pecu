@@ -32,19 +32,19 @@ export type Op =
 let server: RoomState | undefined
 let shown: RoomState | undefined
 let nextWrite = 0
-const inFlight = new Map<number, Op>()
+const inFlight = new Map<number, { readonly op: Op; readonly at: number }>()
 const listeners = new Set<() => void>()
 
 const post = (message: Record<string, unknown>) => globalThis.parent.postMessage({ poof: 1, ...message }, "*")
 
-const applyOp = (rows: ReadonlyArray<RawRow>, op: Op, me: Person): ReadonlyArray<RawRow> => {
+const applyOp = (rows: ReadonlyArray<RawRow>, { at: when, op }: { readonly op: Op; readonly at: number }, me: Person): ReadonlyArray<RawRow> => {
   const index = rows.findIndex((row) => row.id === op.id)
   const current = rows[index]
   if (op.kind === "remove") return index < 0 ? rows : rows.filter((row) => row.id !== op.id)
   if (current === undefined) {
     return op.kind === "patch"
       ? rows
-      : [...rows, { id: op.id, table: op.table, data: op.data, by: me.id, byName: me.name, at: Date.now() }]
+      : [...rows, { id: op.id, table: op.table, data: op.data, by: me.id, byName: me.name, at: when }]
   }
   const next = { ...current, data: op.kind === "set" ? op.data : { ...current.data, ...op.data } }
   return rows.map((row, at) => at === index ? next : row)
@@ -63,6 +63,8 @@ globalThis.addEventListener("message", (event: MessageEvent) => {
   if (message?.poof !== 1) return
   if (message.type === "state") {
     server = message.state as RoomState
+    // Writes that are in these rows already, so this phone's guess at them doesn't cover a newer one from someone else.
+    for (const id of (message.written ?? []) as ReadonlyArray<number>) inFlight.delete(id)
     refresh()
   } else if (message.type === "written") {
     inFlight.delete(message.id as number)
@@ -91,7 +93,7 @@ export const changes = <A>(select: (state: RoomState) => A): Stream.Stream<A> =>
 export const write = (op: Op): Effect.Effect<void> =>
   Effect.sync(() => {
     const id = nextWrite++
-    inFlight.set(id, op)
+    inFlight.set(id, { op, at: Date.now() })
     refresh()
     post({ type: "write", id, op })
   })

@@ -1,4 +1,4 @@
-import { Button as ButtonPart, type ButtonElement, Switch as SwitchPart } from "@effect/ui-kit"
+import { Button as ButtonPart, type ButtonElement, Drawer, Switch as SwitchPart } from "@effect/ui-kit"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Icon, type IconName } from "./icons.ts"
@@ -105,7 +105,7 @@ export const Row = <M, L extends View.Children<M> = readonly [], T extends View.
     h.span.class(cx("font-medium", options.done === true && "text-muted-foreground line-through")).children(options.title),
     options.detail !== undefined && options.detail !== "" && h.span.class("text-xs text-muted-foreground").children(options.detail)
   )
-  return h.li.key(options.key).class(cx("flex min-h-14 items-center gap-3 pr-3", options.selected === true && "bg-accent")).children(
+  return h.li.key(options.key).class(cx("arrive flex min-h-14 items-center gap-3 pr-3", options.selected === true && "bg-accent")).children(
     options.onPress === undefined
       ? h.div.class("flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4").children(...(options.leading ?? []), text)
       : ButtonPart(h, { onPress: options.onPress })
@@ -115,18 +115,20 @@ export const Row = <M, L extends View.Children<M> = readonly [], T extends View.
   )
 }
 
-const FIELD = "w-full rounded-box border border-input bg-background px-3 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-const HEIGHT = "h-9 pointer-coarse:h-11"
+export const FIELD = "w-full rounded-box border border-input bg-background px-3 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
+export const HEIGHT = "h-9 pointer-coarse:h-11"
 type Typed<M> = (payload: { readonly value: string }) => M
 
-const Labelled = <M, C extends View.Children<M>>(h: Html.H<M>, options: {
+export const Labelled = <M, C extends View.Children<M>>(h: Html.H<M>, options: {
   readonly label: string
+  /** Only for screen readers: what is around the field already says it. */
+  readonly hideLabel?: boolean | undefined
   readonly hint?: string | undefined
   readonly error?: string | undefined
   readonly children: C
 }) =>
   h.label.class("flex flex-col gap-1.5").children(
-    h.span.class("text-xs font-medium text-muted-foreground").children(options.label),
+    h.span.class(options.hideLabel === true ? "sr-only" : "text-xs font-medium text-muted-foreground").children(options.label),
     h.span.class("flex flex-col").children(options.children),
     options.error !== undefined && options.error !== ""
       ? h.span.attr("role", "alert").class("text-xs text-destructive-text").children(options.error)
@@ -139,7 +141,7 @@ export const TextField = <M>(h: Html.H<M>, options: {
   readonly value: string
   readonly onInput: Typed<M>
   readonly placeholder?: string | undefined
-  readonly kind?: "text" | "number" | "money" | "date" | "time" | undefined
+  readonly kind?: "text" | "number" | "money" | undefined
   readonly hint?: string | undefined
   readonly error?: string | undefined
 }) =>
@@ -149,7 +151,7 @@ export const TextField = <M>(h: Html.H<M>, options: {
     error: options.error,
     children: [
       h.input.attrs({
-        type: options.kind === "date" || options.kind === "time" ? options.kind : "text",
+        type: "text",
         inputmode: options.kind === "number" ? "numeric" : options.kind === "money" ? "decimal" : "text",
         autocomplete: "off",
         placeholder: options.placeholder ?? ""
@@ -162,9 +164,11 @@ export const TextArea = <M>(h: Html.H<M>, options: {
   readonly value: string
   readonly onInput: Typed<M>
   readonly placeholder?: string | undefined
+  readonly hideLabel?: boolean | undefined
 }) =>
   Labelled(h, {
     label: options.label,
+    hideLabel: options.hideLabel,
     children: [
       h.textarea.attrs({ rows: "3", placeholder: options.placeholder ?? "" })
         .value(options.value).on("input", options.onInput).class(cx(FIELD, "resize-none py-2"))
@@ -198,18 +202,23 @@ interface Segments<M> {
   readonly onPick: (value: string) => M
 }
 
-/** Two to four views to switch between. The label is only for screen readers. */
-export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) =>
-  h.div.attrs({ role: "group", "aria-label": options.label }).class("flex gap-1 rounded-box bg-secondary p-1").children(
+/** Two to four views to switch between. The label is only for screen readers. The highlight slides to the picked one. */
+export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => {
+  const picked = options.options.findIndex((option) => option.value === options.value)
+  const count = Math.max(1, options.options.length)
+  return h.div.attrs({ role: "group", "aria-label": options.label }).class("relative flex rounded-box bg-secondary p-1").children(
+    picked >= 0 && h.span.attr("aria-hidden", "true").class("slide absolute inset-y-1 left-1 rounded-box bg-background shadow-sm")
+      .style({ width: `calc((100% - 0.5rem) / ${count})`, transform: `translateX(${picked * 100}%)` }),
     options.options.map((option) =>
       ButtonPart(h, { onPress: options.onPick(option.value) }).key(option.value)
         .attr("aria-pressed", option.value === options.value ? "true" : "false")
         .class(cx(
-          "press h-7 min-w-0 flex-1 truncate rounded-box px-2 text-sm font-medium pointer-coarse:h-9",
-          option.value === options.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          "relative h-7 min-w-0 flex-1 truncate rounded-box px-2 text-sm font-medium transition-colors duration-(--duration-ui) ease-out pointer-coarse:h-9",
+          option.value === options.value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
         )).children(option.label)
     )
   )
+}
 
 /** One of two to four short options, side by side, under its label. */
 export const Choice = <M>(h: Html.H<M>, options: Segments<M>) =>
@@ -229,21 +238,20 @@ export const Toggle = <M>(h: Html.H<M>, options: {
     view: (parts) =>
       h.label.class("flex min-h-10 items-center justify-between gap-3").children(
         h.span.class("text-sm").children(options.label),
-        parts.root(h.button.class("relative h-6 w-10 shrink-0 rounded-full bg-input transition-colors duration-150 data-checked:bg-primary"))
-          .children(parts.thumb(h.span.class("absolute top-0.5 left-0.5 size-5 rounded-full bg-background shadow-sm transition-[translate] duration-150 data-checked:translate-x-4")))
+        parts.root(h.button.class("relative h-6 w-10 shrink-0 rounded-full bg-input transition-colors duration-(--duration-fast) ease-out data-checked:bg-primary"))
+          .children(parts.thumb(h.span.class("absolute top-0.5 left-0.5 size-5 rounded-full bg-background shadow-sm transition-[translate] duration-(--duration-fast) ease-out data-checked:translate-x-4 motion-reduce:transition-none")))
       )
   })
 
-/** A tick box to use as a `Row`'s leading or trailing part. */
+/** A tick box to use as a `Row`'s leading or trailing part. A real checkbox, so Space and screen readers just work. */
 export const Check = <M>(h: Html.H<M>, options: { readonly label: string; readonly checked: boolean; readonly onToggle: M }) =>
-  ButtonPart(h, { onPress: options.onToggle })
-    .attrs({ role: "checkbox", "aria-checked": options.checked ? "true" : "false", "aria-label": options.label })
-    .class("press -m-2 grid size-10 shrink-0 place-items-center rounded-box").children(
-      h.span.class(cx(
-        "grid size-5 place-items-center rounded-[6px] border",
-        options.checked ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"
-      )).children(options.checked && Icon(h, { name: "check", className: "size-3.5" }))
+  h.label.class("relative -m-2 grid size-10 shrink-0 place-items-center").children(
+    h.input.attrs({ type: "checkbox", "aria-label": options.label }).checked(options.checked).on("change", options.onToggle)
+      .class("peer size-5 appearance-none rounded-box border border-input bg-background transition-colors duration-(--duration-press) ease-out checked:border-primary checked:bg-primary"),
+    h.span.class("tick pointer-events-none absolute scale-90 text-primary-foreground opacity-0 peer-checked:scale-100 peer-checked:opacity-100").children(
+      Icon(h, { name: "check", className: "size-3.5" })
     )
+  )
 
 /** A number with less and more buttons, after its label. `compact` hides the label, for a `Row` whose title already says it. */
 export const Stepper = <M>(h: Html.H<M>, options: {
@@ -293,23 +301,38 @@ export const AddBar = <M>(h: Html.H<M>, options: {
 export const Form = <M, C extends View.Children<M>>(h: Html.H<M>, options: { readonly onSubmit: M; readonly children: C }) =>
   h.form.class("flex flex-col gap-4").on("submit", options.onSubmit).children(options.children)
 
-/** A panel from the bottom on phones, a dialog on wide screens. The Model holds `open`. */
+/**
+ * A panel from the bottom edge. It follows the finger, and a swipe down, Escape or a press outside closes it. The Model
+ * holds `open`. Two sheets in one view each need a `key`.
+ */
 export const Sheet = <M, C extends View.Children<M>>(h: Html.H<M>, options: {
   readonly open: boolean
   readonly title: string
   readonly onClose: M
+  readonly key?: string | undefined
   readonly children: C
 }) =>
-  h.dialog.attr("aria-label", options.title).class("sheet rounded-box bg-popover text-popover-foreground shadow-lg")
-    .modal(options.open).on("cancel", options.onClose).on("close", options.onClose).children(
-      h.div.class("flex flex-col gap-4 p-4 pb-6").children(
-        h.div.class("flex items-center justify-between gap-3").children(
-          h.h2.class("text-base font-semibold").children(options.title),
-          IconButton(h, { icon: "close", label: "Close", onPress: options.onClose })
-        ),
-        h.div.class("flex flex-col gap-4").children(options.children)
+  Drawer(h, {
+    key: options.key,
+    props: { open: options.open, swipeDirection: "down", virtualKeyboard: true },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => options.onClose, Settled: () => undefined, Snapped: () => undefined },
+    view: (drawer) =>
+      h.div.class("contents").children(
+        drawer.portal(h.div)?.children(
+          drawer.backdrop(h.div.class("sheet-shade fixed inset-0 bg-overlay")),
+          drawer.viewport(h.div.class("fixed inset-0 flex items-end justify-center pb-[var(--drawer-keyboard-inset,0px)]")).children(
+            drawer.popup(h.div.class("sheet-panel flex max-h-[88dvh] w-full max-w-xl flex-col rounded-t-box bg-popover text-popover-foreground shadow-lg outline-none")).children(
+              h.div.attr("aria-hidden", "true").class("mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-input"),
+              h.div.class("flex shrink-0 items-center justify-between gap-3 px-4 pt-2").children(
+                drawer.title(h.h2.class("min-w-0 truncate text-base font-semibold")).children(options.title),
+                IconButton(h, { icon: "close", label: "Close", onPress: options.onClose })
+              ),
+              drawer.content(h.div.class("flex flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-6")).children(options.children)
+            )
+          )
+        )
       )
-    )
+  })
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase() ?? "").join("") || "?"
@@ -349,8 +372,8 @@ export const Bar = <M>(h: Html.H<M>, options: { readonly label: string; readonly
     "aria-valuemin": "0",
     "aria-valuemax": String(options.max)
   }).class("h-1.5 w-full overflow-hidden rounded-full bg-secondary").children(
-    h.div.class("h-full rounded-full bg-primary transition-[width] duration-200")
-      .style({ width: `${options.max <= 0 ? 0 : Math.max(0, Math.min(100, (options.value / options.max) * 100))}%` })
+    h.div.class("slide h-full w-full rounded-full bg-primary")
+      .style({ transform: `translateX(${(options.max <= 0 ? 0 : Math.max(0, Math.min(100, (options.value / options.max) * 100))) - 100}%)` })
   )
 
 export const Empty = <M>(h: Html.H<M>, options: { readonly icon: IconName; readonly text: string }) =>

@@ -36,9 +36,14 @@ export const respond = internalAction({
       await photon.completeTurn(ctx, args)
     }
     await photon.markMessageRead(ctx, args)
-    const said = [...args.carried, ...args.messages].map(textOf).filter((text) => text.trim() !== "").join("\n")
+    const said = [...args.carried, ...args.messages].map(textOf).filter((text) => text.trim() !== "").join("\n").slice(0, 4000)
     if (said === "") {
       await reply(COPY.text.onlyText)
+      return null
+    }
+    // Over the limit it stays quiet: an answer to every text would be a cost too.
+    if (!await ctx.runMutation(internal.apps.mayText, { spaceId })) {
+      await photon.completeTurn(ctx, args)
       return null
     }
     try {
@@ -70,7 +75,7 @@ ${latest === null ? "They have no current app, so never answer \"change\"." : `T
     } catch (error) {
       if (error instanceof ConvexError && typeof error.data === "string") await reply(error.data)
       else {
-        await report(error, { where: "texting" })
+        await report("TextingFailed", { where: "texting", reason: error instanceof Error ? error.name : "unknown" })
         await reply(COPY.text.failed)
       }
     }

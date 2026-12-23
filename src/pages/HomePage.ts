@@ -65,7 +65,7 @@ export const HomePage = Html.component({
       h.main.class("flex flex-col gap-8 pt-[8dvh] pb-10").children(
         h.form.class("flex flex-col gap-3").on("submit", HomeMessage.SubmittedRequest()).children(
           h.label.attr("for", "request").class("text-2xl font-semibold tracking-tight").children(COPY.site.ask),
-          h.div.class("flex flex-col rounded-box border border-input bg-card focus-within:border-ring").children(
+          h.div.class("flex flex-col rounded-box border border-input bg-card transition-colors duration-(--duration-fast) ease-out focus-within:border-ring").children(
             h.textarea.attrs({ id: "request", rows: "4", maxlength: "4000", placeholder: COPY.site.placeholder })
               .value(model.request)
               .on("input", ({ value }) => HomeMessage.UpdatedRequest({ value }))
@@ -89,7 +89,7 @@ export const HomePage = Html.component({
               mine.map((app) =>
                 h.li.key(app.slug).children(
                   h.a.attr("href", AppRoute.Room.href({ params: { slug: app.slug } }))
-                    .class("flex min-h-14 items-center gap-3 px-4 py-2.5 hover:bg-accent").children(
+                    .class("flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-accent").children(
                       h.span.class("min-w-0 flex-1 truncate font-medium").children(app.title),
                       app.status === "failed"
                         ? Badge(h, { text: COPY.site.didNotWork, tone: "destructive" })

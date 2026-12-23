@@ -1,0 +1,64 @@
+/* Motion, from our design tokens. Everything here moves only opacity, transform, translate or scale.
+   Reduced motion keeps the fades and drops every slide and scale. */
+:root {
+  --duration-press: 160ms; /* a press, a button's states */
+  --duration-fast: 180ms; /* hover, focus, small controls */
+  --duration-ui: 200ms; /* panels, rows, tabs */
+  --duration-exit: 120ms; /* leaving */
+  --duration-sheet: 300ms; /* a sheet coming in; it leaves in --duration-ui */
+  --duration-loop: 1600ms; /* one turn of something that runs while you wait */
+}
+
+@utility press {
+  transition-property: background-color, color, opacity, scale;
+  transition-duration: var(--duration-press);
+  transition-timing-function: var(--ease-out);
+  &:active:not([disabled]) { scale: 0.97; }
+  @media (prefers-reduced-motion: reduce) { &:active:not([disabled]) { scale: 1; } }
+}
+
+/* Something that appears once: a panel, a result, a winner. Never a list on load. */
+@utility rise {
+  transition: opacity var(--duration-ui) var(--ease-out), translate var(--duration-ui) var(--ease-out);
+  @starting-style { opacity: 0; translate: 0 8px; }
+  @media (prefers-reduced-motion: reduce) { @starting-style { translate: 0 0; } }
+}
+
+/* A row someone just added. The page sets data-settled after it opens, so the rows that were there don't move. */
+@utility arrive {
+  html[data-settled] & {
+    transition: opacity var(--duration-ui) var(--ease-out), translate var(--duration-ui) var(--ease-out);
+    @starting-style { opacity: 0; translate: 0 -6px; }
+    @media (prefers-reduced-motion: reduce) { @starting-style { translate: 0 0; } }
+  }
+}
+
+/* The highlight that slides to the picked tab. */
+@utility slide {
+  transition: transform var(--duration-ui) var(--ease-in-out);
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+}
+
+@utility tick {
+  transition: opacity var(--duration-press) var(--ease-out), scale var(--duration-press) var(--ease-out);
+  @media (prefers-reduced-motion: reduce) { scale: 1 !important; }
+}
+
+@utility sheet-shade {
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity var(--duration-sheet) var(--ease-out);
+  &[data-starting-style], &[data-ending-style] { opacity: 0; }
+  &[data-ending-style] { transition-duration: var(--duration-ui); }
+  &[data-swiping] { transition: none; }
+}
+
+/* A sheet follows the finger, and a faster swipe sends it away sooner. */
+@utility sheet-panel {
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform var(--duration-sheet) var(--ease-drawer), opacity var(--duration-ui) var(--ease-out);
+  &[data-starting-style], &[data-ending-style] { transform: translateY(100%); }
+  &[data-ending-style] { transition-duration: calc(var(--drawer-swipe-strength, 1) * var(--duration-ui)); }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-starting-style], &[data-ending-style] { transform: none; opacity: 0; }
+  }
+}

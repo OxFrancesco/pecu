@@ -18,8 +18,16 @@ export default defineSchema({
     current: v.union(v.id("versions"), v.null()),
     version: v.number(),
     expiresAt: v.number(),
+    expireJob: v.optional(v.id("_scheduled_functions")),
     spaceId: v.optional(v.string())
   }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_space", ["spaceId"]),
+
+  /** How much is in each app. Apart from `apps`, so a new row doesn't send everyone the app's code again. */
+  counts: defineTable({
+    appId: v.id("apps"),
+    rows: v.number(),
+    members: v.number()
+  }).index("by_app", ["appId"]),
 
   versions: defineTable({
     appId: v.id("apps"),

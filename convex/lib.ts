@@ -8,7 +8,9 @@ export const LIFE = DAY
 /** The longest an app can still have ahead of it. */
 export const MAX_LIFE = 14 * DAY
 export const MAX_ROWS = 1000
-export const MAX_ROW_CHARS = 8000
+/** A thousand rows of this size stay well under what one Convex query may read and return. */
+export const MAX_ROW_BYTES = 4000
+export const MAX_MEMBERS = 200
 
 /** An error whose text is for the person using the site. */
 export const sorry = (message: string) => new ConvexError(message)

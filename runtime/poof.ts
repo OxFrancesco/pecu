@@ -8,7 +8,12 @@ import * as Bridge from "./bridge.ts"
 export { Command, Subscription, UiSchema, UiStruct } from "@effect/ui"
 export { Html, HtmlSubscription } from "@effect/ui/html"
 export { Array as Arr, Effect, Option, Schema, Stream } from "effect"
-export * from "./kit.ts"
+export {
+  AddBar, Avatar, Badge, Bar, Button, Card, Check, Choice, Empty, Form, IconButton, List, Num, Page, Row, Section, SelectField, Sheet, Stat, Stepper, Tabs,
+  TextArea, TextField, Toggle
+} from "./kit.ts"
+export type { ButtonOptions, PickOption } from "./kit.ts"
+export { DateField, dayText, TimeField } from "./dates.ts"
 export { Icon, type IconName } from "./icons.ts"
 export type { Person } from "./bridge.ts"
 
@@ -117,7 +122,11 @@ export const start = (app: unknown) => {
     yield* Bridge.ready
     yield* Layer.launch(
       (BrowserHost.mount(app as never, {} as never, container) as Layer.Layer<never, never, any>).pipe(
-        Layer.tap(() => Effect.sync(Bridge.shownNow)),
+        Layer.tap(() => Effect.sync(() => {
+          Bridge.shownNow()
+          // Rows that arrive from now on may move; the ones that were here when it opened never do.
+          setTimeout(() => document.documentElement.dataset.settled = "", 600)
+        })),
         Layer.provide(provided)
       ) as Layer.Layer<never>
     )

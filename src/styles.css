@@ -5,9 +5,51 @@
 @source "../runtime/kit.ts";
 @source "../runtime/icons.ts";
 
-@keyframes sweep { from { translate: -100% 0; } to { translate: 300% 0; } }
-@utility sweep { animation: sweep 1600ms var(--ease-out) infinite; }
+/* An app being changed: a line that runs under the top bar. Constant motion, so linear. */
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@utility run {
+  animation: run var(--duration-loop) linear infinite;
+  @media (prefers-reduced-motion: reduce) { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; width: 100%; }
+}
+
+/* The Poof mark at work: the big puff breathes and the small ones drift off it. When an app is gone, all three leave. */
+@keyframes breathe { to { transform: scale(0.92); } }
+@keyframes drift {
+  0% { opacity: 0; transform: translate(-70%, 70%) scale(0.9); }
+  35%, 60% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translate(45%, -45%) scale(0.9); }
+}
+@keyframes vanish { to { opacity: 0; transform: translate(35%, -70%) scale(1.2); } }
+@keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
+@keyframes leave { to { opacity: 0; } }
+
+.puff { position: relative; width: 4rem; height: 4rem; }
+.puff > span { position: absolute; border-radius: 9999px; background: var(--foreground); }
+.puff > :nth-child(1) { left: 0; bottom: 0; width: 56%; height: 56%; }
+.puff > :nth-child(2) { left: 56%; top: 14%; width: 28%; height: 28%; }
+.puff > :nth-child(3) { right: 0; top: 0; width: 13%; height: 13%; }
+.puff[data-state="working"] > :nth-child(1) { animation: breathe calc(var(--duration-loop) / 2) var(--ease-in-out) infinite alternate; }
+.puff[data-state="working"] > :nth-child(2) { animation: drift var(--duration-loop) var(--ease-in-out) infinite; }
+.puff[data-state="working"] > :nth-child(3) { animation: drift var(--duration-loop) var(--ease-in-out) 240ms infinite backwards; }
+.puff[data-state="gone"] > span { animation: vanish 500ms var(--ease-out) 420ms forwards; }
+.puff[data-state="gone"] > :nth-child(2) { animation-delay: 360ms; }
+.puff[data-state="gone"] > :nth-child(3) { animation-delay: 300ms; }
+@media (prefers-reduced-motion: reduce) {
+  .puff[data-state="working"] > span { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; }
+  .puff[data-state="gone"] > span { animation: leave var(--duration-ui) var(--ease-out) 420ms forwards; }
+}
 
 .app-frame { position: relative; }
-.app-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--background); }
-.app-frame iframe[data-waiting] { visibility: hidden; }
+.app-frame iframe {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--background);
+  transition: opacity var(--duration-ui) var(--ease-out);
+}
+.app-frame iframe[data-waiting] { opacity: 0; pointer-events: none; }
+
+/* One place for every message: under the top bar, never over the buttons at the bottom. */
+.notice {
+  opacity: 0; translate: 0 -8px; pointer-events: none; visibility: hidden;
+  transition: opacity var(--duration-exit) var(--ease-out), translate var(--duration-exit) var(--ease-out), visibility var(--duration-exit);
+}
+.notice[data-shown] { opacity: 1; translate: 0 0; visibility: visible; transition-duration: var(--duration-ui); }
+@media (prefers-reduced-motion: reduce) { .notice { translate: 0 0; } }

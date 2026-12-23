@@ -23,7 +23,7 @@ const Me = Schema.Struct({ id: Schema.String, name: Schema.String, host: Schema.
 
 export type RunResult =
   | { readonly kind: "notSaved"; readonly reason: string }
-  | { readonly kind: "crashed"; readonly message: string }
+  | { readonly kind: "crashed" }
 
 /**
  * Runs a generated app in a sandboxed frame inside `node`. The frame has no network and no access to this page: rows go in
@@ -41,16 +41,27 @@ export const RunApp = Mount.makeStream(
         let shared: { readonly people: ReadonlyArray<unknown>; readonly rows: ReadonlyArray<unknown> } | null = null
         let current: HTMLIFrameElement | undefined
         let loaded = 0
+        let crashes = 0
         const dark = () => document.documentElement.classList.contains("dark")
         const send = (frame: HTMLIFrameElement, message: object) => frame.contentWindow?.postMessage({ poof: 1, ...message }, "*")
+        // Rows and the writes they already hold go together, a moment later, so an app never sees one without the other.
+        const written = new WeakMap<HTMLIFrameElement, Array<number>>()
+        const waiting = new Set<HTMLIFrameElement>()
         const sendState = (frame: HTMLIFrameElement) => {
-          if (shared !== null) send(frame, { type: "state", state: { me: args.me, ...shared } })
+          if (waiting.has(frame)) return
+          waiting.add(frame)
+          setTimeout(() => {
+            waiting.delete(frame)
+            if (shared === null) return
+            send(frame, { type: "state", state: { me: args.me, ...shared }, written: written.get(frame) ?? [] })
+            written.delete(frame)
+          }, 0)
         }
         const frames = () => [...node.querySelectorAll("iframe")]
 
         const load = () => {
           loaded = args.version
-          for (const waiting of frames()) if (waiting !== current) waiting.remove()
+          for (const frame of frames()) if (frame !== current) frame.remove()
           const frame = document.createElement("iframe")
           frame.setAttribute("sandbox", FRAME_SANDBOX)
           frame.title = "App"
@@ -70,21 +81,28 @@ export const RunApp = Mount.makeStream(
           if (frame === undefined || message?.poof !== 1) return
           if (message.type === "ready") sendState(frame)
           else if (message.type === "shown") {
+            // The new version fades in over the old one, which leaves once it is covered.
             delete frame.dataset.waiting
-            if (current !== frame) current?.remove()
+            const old = current
             current = frame
+            if (old !== undefined && old !== frame) setTimeout(() => old.remove(), 260)
           } else if (message.type === "write") {
             Effect.runFork(backend.mutate(api.room.write, { slug: args.slug, key: deviceKey, op: message.op }).pipe(
               Effect.catch(({ reason }) => Effect.sync(() => void Queue.offerUnsafe(queue, { kind: "notSaved", reason }))),
               // The new rows are already here by now, so the app can drop its own guess at them.
-              Effect.andThen(Effect.sync(() => send(frame, { type: "written", id: message.id })))
+              Effect.andThen(Effect.sync(() => {
+                written.set(frame, [...(written.get(frame) ?? []), message.id])
+                sendState(frame)
+              }))
             ))
           } else if (message.type === "crash") {
-            const error = new Error(String(message.message))
+            Queue.offerUnsafe(queue, { kind: "crashed" })
+            // The app is not ours, so what it says is capped, and anything in quotes may be something a person typed.
+            if (++crashes > 3) return
+            const error = new Error(String(message.message).split("\n")[0]!.replace(/(["'`]).*?\1/g, "$1…$1").slice(0, 160))
             error.name = "GeneratedAppCrash"
-            error.stack = String(message.stack)
+            error.stack = String(message.stack).split("\n").filter((line) => /^\s*at /.test(line)).slice(0, 8).join("\n").slice(0, 1200)
             Sentry.captureException(error, { tags: { where: "generated-app", version: String(args.version) } })
-            Queue.offerUnsafe(queue, { kind: "crashed", message: String(message.message) })
           }
         }
 

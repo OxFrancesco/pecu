@@ -6,8 +6,8 @@ export const frameDocument = (options: {
   readonly css: string
   readonly dark: boolean
 }): string => {
-  const script = (code: string) => `<script>${code.replaceAll("</script", "<\\/script").replaceAll("<!--", "<\\!--")}</script>`
-  const style = (code: string) => `<style>${code.replaceAll("</style", "<\\/style")}</style>`
+  const script = (code: string) => `<script>${code.replace(/<\/script/gi, "<\\/script").replaceAll("<!--", "<\\!--")}</script>`
+  const style = (code: string) => `<style>${code.replace(/<\/style/gi, "<\\/style")}</style>`
   // No network at all: the app can only talk to the page around it.
   const policy =
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; form-action 'none'; base-uri 'none'"

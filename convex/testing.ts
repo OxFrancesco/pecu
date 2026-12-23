@@ -14,7 +14,41 @@ export const plant = internalMutation({
     })
     const current = await ctx.db.insert("versions", { appId, number: 1, source: "", js, css, screenshot: null })
     await ctx.db.patch(appId, { current })
+    await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
     return { slug }
+  }
+})
+
+/** Puts out other code as the app's new version. */
+export const replace = internalMutation({
+  args: { slug: v.string(), js: v.string(), css: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug, js, css }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app === null || app.current === null) return null
+    await ctx.db.patch(app.current, { js, css })
+    await ctx.db.patch(app._id, { version: app.version + 1 })
+    return null
+  }
+})
+
+export const row = internalQuery({
+  args: { slug: v.string(), rid: v.string() },
+  returns: v.any(),
+  handler: async (ctx, { slug, rid }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app === null) return null
+    const found = await ctx.db.query("rows").withIndex("by_app_rid", (q) => q.eq("appId", app._id).eq("rid", rid)).unique()
+    return found?.data ?? null
+  }
+})
+
+export const members = internalQuery({
+  args: { slug: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    return app === null ? 0 : (await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(50)).length
   }
 })
 

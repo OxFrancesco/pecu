@@ -28,7 +28,7 @@ You can also text Poof through **Photon** (`convex/texting.ts`). **Sentry** gets
 | `shared/` | The model's guide, the frame and the words on screen |
 | `e2e/` | Two people using the real site, with screenshots and videos |
 
-Colours and fonts are [tweakcn](https://tweakcn.com)'s Vercel theme.
+Colours and fonts are [tweakcn](https://tweakcn.com)'s Vercel theme. Corners, sizes and motion follow our own design rules (`runtime/theme.css`, `runtime/motion.css`).
 
 ## Run it
 
@@ -41,4 +41,15 @@ bun run dev
 
 The deployment needs `OPENROUTER_API_KEY`, `INSTABOX_BUILDER_URL`, `POOF_BUILDER_SECRET`, and for the rest `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`.
 
-`SITE=https://... bun run e2e` makes an app, joins as two people, changes it and deletes it.
+## Tests
+
+They use real browsers, and the ones with `SITE` use a real deployment.
+
+| Command | What it proves |
+|---|---|
+| `SITE=... bun run e2e` | Makes an app, joins as two people, changes it while both are in it, deletes it |
+| `SITE=... bun e2e/hostile.ts` | A bad app can't reach the page, the network or anyone's key |
+| `SITE=... bun e2e/limits.ts` | Someone with only the link can't fill the database or act as the maker |
+| `bun e2e/builder.ts` | Code hidden in an app never runs while it is built |
+| `bun e2e/stuck.ts` | An app that never stops doesn't hold up the others |
+| `bun e2e/parts.ts` | The parts that move, a swipe on a sheet, and reduced motion |

@@ -2,9 +2,15 @@ import { v } from "convex/values"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query } from "./_generated/server"
+import { jsonBytes } from "../shared/plain"
 import { DAY, hash, LIFE, MAX_LIFE, newSlug, ownedApp, sorry } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
+
+/** How long a build may take before the app stops waiting for it. Convex ends an action after ten minutes. */
+const BUILD_LIMIT = 11 * 60 * 1000
+
+const changeOrNone = v.union(v.id("changes"), v.null())
 
 const cleanRequest = (text: string): string => {
   const request = text.trim()
@@ -20,15 +26,19 @@ const spend = async (ctx: MutationCtx, who: string) => {
   if (!all.ok) throw sorry("Poof has made all it can today. Come back tomorrow.")
 }
 
-/** How long a build may take before the app stops waiting for it. Convex ends an action after ten minutes. */
-const BUILD_LIMIT = 11 * 60 * 1000
-
 const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"changes"> | null) => {
   const app = await ctx.db.get(appId)
   const build = (app?.build ?? 0) + 1
   await ctx.db.patch(appId, { build, step: "writing" })
   await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
   await ctx.scheduler.runAfter(BUILD_LIMIT, internal.apps.giveUp, { appId, changeId, build })
+}
+
+/** Moves the moment an app disappears. Each app has one such job, never a pile of them. */
+const expireAt = async (ctx: MutationCtx, app: Pick<Doc<"apps">, "_id" | "expireJob">, expiresAt: number) => {
+  if (app.expireJob !== undefined) await ctx.scheduler.cancel(app.expireJob)
+  const expireJob = await ctx.scheduler.runAt(Math.max(expiresAt, Date.now()), internal.apps.expire, { appId: app._id })
+  await ctx.db.patch(app._id, { expiresAt, expireJob })
 }
 
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; spaceId?: string }) => {
@@ -48,8 +58,9 @@ const create = async (ctx: MutationCtx, options: { request: string; ownerHash: s
     expiresAt,
     ...(options.spaceId === undefined ? {} : { spaceId: options.spaceId })
   })
+  await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
   await startBuild(ctx, appId, null)
-  await ctx.scheduler.runAt(expiresAt, internal.apps.expire, { appId })
+  await expireAt(ctx, { _id: appId }, expiresAt)
   return { appId, slug }
 }
 
@@ -98,9 +109,11 @@ export const extend = mutation({
   returns: v.number(),
   handler: async (ctx, { slug, key, days }) => {
     const app = await ownedApp(ctx, slug, key)
+    if (!(await limits.limit(ctx, "manage", { key: app._id })).ok) throw sorry("Slow down a little.")
     const expiresAt = Math.min(app.expiresAt + days * DAY, Date.now() + MAX_LIFE)
-    await ctx.db.patch(app._id, { expiresAt })
-    await ctx.scheduler.runAt(expiresAt, internal.apps.expire, { appId: app._id })
+    // At the two-week limit already: nothing to move.
+    if (expiresAt - app.expiresAt < 60_000) return app.expiresAt
+    await expireAt(ctx, app, expiresAt)
     return expiresAt
   }
 })
@@ -109,9 +122,7 @@ export const poof = mutation({
   args: { slug: v.string(), key: v.string() },
   returns: v.null(),
   handler: async (ctx, { slug, key }) => {
-    const app = await ownedApp(ctx, slug, key)
-    await ctx.db.patch(app._id, { expiresAt: 0 })
-    await ctx.scheduler.runAfter(0, internal.apps.expire, { appId: app._id })
+    await expireAt(ctx, await ownedApp(ctx, slug, key), 0)
     return null
   }
 })
@@ -123,15 +134,19 @@ export const expire = internalMutation({
   handler: async (ctx, { appId }) => {
     const app = await ctx.db.get(appId)
     if (app === null || app.expiresAt > Date.now()) return null
-    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(400)
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(200)
     const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", appId)).take(200)
-    const changes = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", appId)).take(200)
-    const versions = await ctx.db.query("versions").withIndex("by_app", (q) => q.eq("appId", appId)).take(10)
+    const changes = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", appId)).take(100)
+    const versions = await ctx.db.query("versions").withIndex("by_app", (q) => q.eq("appId", appId)).take(5)
     for (const version of versions) if (version.screenshot !== null) await ctx.storage.delete(version.screenshot)
     for (const { _id } of [...rows, ...members, ...changes, ...versions]) await ctx.db.delete(_id)
-    if (rows.length === 400 || members.length === 200 || changes.length === 200 || versions.length === 10) {
+    if (rows.length === 200 || members.length === 200 || changes.length === 100 || versions.length === 5) {
       await ctx.scheduler.runAfter(0, internal.apps.expire, { appId })
-    } else await ctx.db.delete(appId)
+      return null
+    }
+    const counts = await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
+    if (counts !== null) await ctx.db.delete(counts._id)
+    await ctx.db.delete(appId)
     return null
   }
 })
@@ -156,6 +171,14 @@ export const changeFromText = internalMutation({
   }
 })
 
+/** Counts one text against the limits, before the model reads it. */
+export const mayText = internalMutation({
+  args: { spaceId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { spaceId }) =>
+    (await limits.limit(ctx, "textPerSpace", { key: spaceId })).ok && (await limits.limit(ctx, "textEveryone")).ok
+})
+
 export const latestInSpace = internalQuery({
   args: { spaceId: v.string() },
   returns: v.union(v.null(), v.object({ appId: v.id("apps"), title: v.string(), request: v.string(), slug: v.string(), busy: v.boolean() })),
@@ -166,20 +189,26 @@ export const latestInSpace = internalQuery({
   }
 })
 
+/** The most that goes to the tester with a change: enough to see the new version with real entries in it. */
+const SAMPLE_ROWS = 60
+const SAMPLE_BYTES = 200_000
+
 export const forBuild = internalQuery({
-  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()) },
+  args: { appId: v.id("apps"), changeId: changeOrNone },
   returns: v.any(),
   handler: async (ctx, { appId, changeId }) => {
     const app = await ctx.db.get(appId)
     if (app === null) return null
     const current = app.current === null ? null : await ctx.db.get(app.current)
     const change = changeId === null ? null : await ctx.db.get(changeId)
-    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(300)
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(SAMPLE_ROWS)
+    let bytes = 0
+    const sample = rows.filter((row) => (bytes += jsonBytes(row.data) ?? SAMPLE_BYTES) <= SAMPLE_BYTES)
     return {
       app,
       source: current?.source ?? null,
       change: change?.text ?? null,
-      rows: rows.map((row) => ({ id: row.rid, table: row.table, data: row.data, by: row.by, byName: row.byName, at: row.at }))
+      rows: sample.map((row) => ({ id: row.rid, table: row.table, data: row.data, by: row.by, byName: row.byName, at: row.at }))
     }
   }
 })
@@ -193,8 +222,10 @@ export const setStep = internalMutation({
   args: { appId: v.id("apps"), build: v.number(), step: buildStep, title: v.union(v.string(), v.null()) },
   returns: v.boolean(),
   handler: async (ctx, { appId, build, step, title }) => {
-    if (!isCurrent(await ctx.db.get(appId), build)) return false
-    await ctx.db.patch(appId, { step, ...(title === null ? {} : { title }) })
+    const app = await ctx.db.get(appId)
+    if (!isCurrent(app, build)) return false
+    // A working app keeps its name until the change works.
+    await ctx.db.patch(appId, { step, ...(title === null || app.current !== null ? {} : { title }) })
     return true
   }
 })
@@ -202,7 +233,7 @@ export const setStep = internalMutation({
 export const publish = internalMutation({
   args: {
     appId: v.id("apps"),
-    changeId: v.union(v.id("changes"), v.null()),
+    changeId: changeOrNone,
     build: v.number(),
     title: v.union(v.string(), v.null()),
     source: v.string(),
@@ -220,20 +251,20 @@ export const publish = internalMutation({
     const number = app.version + 1
     const current = await ctx.db.insert("versions", { appId, number, ...built })
     await ctx.db.patch(appId, { current, version: number, status: "ready", step: null, ...(title === null ? {} : { title }) })
-    if (changeId !== null) await ctx.db.patch(changeId, { status: "done" })
+    if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "done" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.announce, { appId, first: number === 1 })
     return null
   }
 })
 
 export const giveUp = internalMutation({
-  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
+  args: { appId: v.id("apps"), changeId: changeOrNone, build: v.number() },
   returns: v.null(),
   handler: async (ctx, { appId, changeId, build }) => {
     const app = await ctx.db.get(appId)
     if (!isCurrent(app, build)) return null
     await ctx.db.patch(appId, { step: null, status: app.current === null ? "failed" : "ready" })
-    if (changeId !== null) await ctx.db.patch(changeId, { status: "failed" })
+    if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "failed" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.apologize, { spaceId: app.spaceId })
     return null
   }
@@ -244,7 +275,6 @@ export const publicApp = internalQuery({
   returns: v.union(v.null(), v.object({ slug: v.string(), title: v.string(), spaceId: v.union(v.string(), v.null()) })),
   handler: async (ctx, { appId }) => {
     const app = await ctx.db.get(appId)
-    return app === null ? null : { slug: app.slug, title: app.title, spaceId: app.spaceId ?? null }
+    return app === null || app.expiresAt <= Date.now() ? null : { slug: app.slug, title: app.title, spaceId: app.spaceId ?? null }
   }
 })
-

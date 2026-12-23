@@ -24,8 +24,33 @@ const HOST_PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" con
 const WORDS = ["Pizza", "Alex", "Sunday", "Blue team", "Tent"]
 const RISKY = /remove|delete|clear|reset|end|start over|finish|close|cancel/i
 
-/** Opens the app as two people, uses it as the first, and checks that the second sees it and nothing crashes. */
+const LIMIT_SECONDS = Number(process.env.TRYOUT_SECONDS ?? 45)
+const MAX_WRITES = 200
+
+const isOp = (op: unknown): op is Op => {
+  const one = op as { kind?: unknown; table?: unknown; id?: unknown; data?: unknown } | null
+  return typeof one === "object" && one !== null && typeof one.table === "string" && typeof one.id === "string" &&
+    (one.kind === "remove" || ((one.kind === "set" || one.kind === "patch") && typeof one.data === "object" && one.data !== null && JSON.stringify(one.data).length < 8000))
+}
+
+/** An app stuck in a loop never answers, so the whole try-out has a time limit, and running out of it closes the browser. */
 export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<TryoutResult>((resolve) => {
+    timer = setTimeout(() => {
+      const stuck = shared
+      shared = undefined
+      void stuck?.then((one) => one.close()).catch(() => undefined)
+      resolve({ ok: false, errors: ["The app stopped answering. Look for a loop that never ends, or an update that keeps causing itself."], writes: 0, screenshot: null })
+    }, LIMIT_SECONDS * 1000)
+  })
+  const tried = useIt(compiled, seed)
+  tried.catch(() => undefined)
+  return Promise.race([tried, late]).finally(() => clearTimeout(timer))
+}
+
+/** Opens the app as two people, uses it as the first, and checks that the second sees it and nothing crashes. */
+const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<TryoutResult> => {
   const [runtimeJs, runtimeCss] = await Promise.all([
     Bun.file(join(root, "public/runtime/runtime.js")).text(),
     Bun.file(join(root, "public/runtime/runtime.css")).text()
@@ -63,6 +88,11 @@ export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): P
         if (message.type === "ready") await push()
         else if (message.type === "crash") errors.push(`It crashed for ${person.name}: ${message.message}\n${String(message.stack).split("\n").slice(0, 4).join("\n")}`)
         else if (message.type === "write") {
+          if (!isOp(message.op)) return
+          if (writes >= MAX_WRITES) {
+            if (writes++ === MAX_WRITES) errors.push(`It saved ${MAX_WRITES} times in a few seconds. Save only when a person does something.`)
+            return
+          }
           apply(message.op, person)
           await push()
           await page.evaluate((id) => (globalThis as any).written(id), message.id).catch(() => undefined)
@@ -122,7 +152,7 @@ export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): P
       await target.tap({ timeout: 700 }).then(() => { landed++ }, () => undefined)
     }
     for (let round = 0; round < 3 && errors.length === 0; round++) {
-      const inputs = await ada!.locator("input:visible, textarea:visible").all()
+      const inputs = await ada!.locator("input:visible:not([type=checkbox]), textarea:visible").all()
       for (const input of inputs.slice(0, 8)) {
         if (await input.inputValue().catch(() => "x") !== "") continue
         const [type, mode] = await Promise.all([input.getAttribute("type"), input.getAttribute("inputmode")])
@@ -132,7 +162,7 @@ export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): P
       const submit = ada!.locator("form button[type=submit]:visible:enabled")
       for (let at = 0; at < Math.min(await submit.count(), 3); at++) await tap(submit.nth(at))
       await settle()
-      const buttons = await ada!.locator("button:visible:enabled:not([type=submit])").all()
+      const buttons = await ada!.locator("button:visible:enabled:not([type=submit]), input[type=checkbox]:visible:enabled").all()
       for (const button of buttons.slice(0, 7)) {
         const name = `${await button.getAttribute("aria-label", { timeout: 300 }).catch(() => "") ?? ""} ${await button.innerText({ timeout: 300 }).catch(() => "")}`
         if (RISKY.test(name)) continue
@@ -140,7 +170,7 @@ export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): P
         await settle()
         if (errors.length > 0) break
       }
-      const close = ada!.locator("dialog[open] button[aria-label=Close]").first()
+      const close = ada!.locator("[role=dialog] button[aria-label=Close]").first()
       if (await close.isVisible().catch(() => false)) await tap(close)
     }
     if (tried > 0 && landed === 0 && errors.length === 0) errors.push("None of the buttons could be pressed. Something may be covering them.")
@@ -154,6 +184,6 @@ export const tryout = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): P
     const shot = await guests.find(({ person }) => person.id === "ada")!.page.screenshot({ type: "jpeg", quality: 78 }).catch(() => undefined)
     return { ok: errors.length === 0, errors: [...new Set(errors)].slice(0, 8), writes, screenshot: shot === undefined ? null : shot.toString("base64") }
   } finally {
-    await context.close()
+    await context.close().catch(() => undefined)
   }
 }

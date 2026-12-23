@@ -9,7 +9,8 @@ export class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: 
 
 const refusal = (error: unknown): Refused => {
   if (error instanceof ConvexError && typeof error.data === "string") return new Refused({ reason: error.data })
-  Sentry.captureException(error)
+  // Convex quotes the arguments it refused, which are what someone typed: only the kind of failure is reported.
+  Sentry.captureException(new Error(`Convex: ${/\b[A-Z]\w*Error\b/.exec(String(error))?.[0] ?? "request failed"}`))
   return new Refused({ reason: "That didn't go through. Try again." })
 }
 
@@ -24,7 +25,7 @@ export class Backend extends Context.Service<Backend, {
   static readonly layer = Layer.sync(this, () => {
     const client = new ConvexClient(import.meta.env.VITE_CONVEX_URL as string)
     const onUpdate = (query: Query, args: any, use: (value: any) => void) =>
-      client.onUpdate(query, args, use, (error) => Sentry.captureException(error))
+      client.onUpdate(query, args, use, () => Sentry.captureException(new Error("Convex: a query failed")))
     return Backend.of({
       onUpdate: onUpdate as never,
       watch: ((query: Query, args: any) =>

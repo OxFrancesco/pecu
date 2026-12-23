@@ -60,12 +60,13 @@ Use these before drawing anything yourself. A \`label\` is shown to people, so n
 - \`IconButton(h, { icon, label, onPress, variant?, disabled? })\`
 - \`AddBar(h, { label, value, onInput: ({ value }) => message, onSubmit: message, button: "Add", placeholder? })\`: one field and its button. It is a form already.
 - \`Form(h, { onSubmit: message, children: [fields, Button(h, { type: "submit" }).children("Save")] })\`
-- \`TextField(h, { label, value, onInput, kind?: "text" | "number" | "money" | "date" | "time", placeholder?, hint?, error? })\`, \`TextArea(h, { label, value, onInput, placeholder? })\`. Values are strings: keep the draft as a string and use \`toNumber(text)\` when saving.
+- \`TextField(h, { label, value, onInput, kind?: "text" | "number" | "money", placeholder?, hint?, error? })\`, \`TextArea(h, { label, value, onInput, placeholder? })\`. Values are strings: keep the draft as a string and use \`toNumber(text)\` when saving.
+- \`DateField(h, { label, value, onPick: ({ value }) => message })\` with \`value\` as "2027-01-02" or "", and \`TimeField\`, the same with "19:30". \`dayText(value)\` writes a day for people.
 - \`SelectField(h, { label, value, options: [{ value, label }], onPick: ({ value }) => message })\`
 - \`Choice(h, { label, value, options: [{ value, label }], onPick: (value) => message })\`: two to four short options side by side, under a visible label.
 - \`Tabs(h, { label, value, options, onPick })\`: the same without a visible label, for switching between parts of the page.
 - \`Toggle(h, { label, checked, onToggle: ({ checked }) => message })\`, \`Check(h, { label, checked, onToggle: message })\`, \`Stepper(h, { label, value, min?, max?, compact?, onChange: (value) => message })\`. \`compact\` hides a Stepper's label, for a Row whose title already says it
-- \`Sheet(h, { open, title, onClose: message, children: [...] })\`: a panel over the page. Keep \`open\` in the Model.
+- \`Sheet(h, { open, title, onClose: message, children: [...], key? })\`: a panel from the bottom, closed by a swipe. Keep \`open\` in the Model as its own boolean, apart from what the sheet shows, and leave that in place on close: the sheet still shows it while it leaves. Two sheets in one view each need a \`key\`.
 - \`Avatar(h, { name })\`, \`Badge(h, { text, tone?: "neutral" | "success" | "warning" | "destructive" })\`, \`Num(h, { value })\`, \`Stat(h, { label, value })\`, \`Bar(h, { label, value, max })\`, \`Empty(h, { icon, text })\`, \`Icon(h, { name, className? })\` (20 px unless \`className\` has a size)
 - \`money(amount, currency?)\` formats an amount. The default is "EUR".
 - Icons: plus minus check close trash edit share copy clock users user trophy star heart music food car home gift calendar pin money list play pause shuffle chat up down back forward sparkle
@@ -74,14 +75,14 @@ Use these before drawing anything yourself. A \`label\` is shown to people, so n
 The parts carry the style: black, white and grey, with Geist. For your own elements use Tailwind classes and only these colours: background foreground card muted muted-foreground secondary accent primary primary-foreground destructive destructive-text success warning border, and chart-1 to chart-5 for charts, teams or players (as \`bg-\`, \`text-\`, \`border-\`). No other colour exists. No hex values, no gradients, no emoji as icons.
 - Made for a phone held in one hand, 390 px wide. Nothing may be wider than the screen. Long names wrap or truncate.
 - One default (black) button per view. The others are secondary or ghost. Something that deletes for everyone is destructive.
-- One corner: \`rounded-box\`. Only avatars and dots are \`rounded-full\`.
+- One corner: \`rounded-box\`. Only avatars and pills are \`rounded-full\`. No status dots: say a state with a word, a tick or a \`Badge\`.
 - Numbers, times and scores use \`Num\`, \`Stat\` or \`font-mono tabular-nums\`.
 - The app's name is already shown above your page. Don't repeat it, and don't add a tagline, an introduction or an explanation of how the app works.
 - Sentence case. Say things once. No small label above a heading, no counts nobody needs, no "live" badges.
 - Every empty state says what to do first, and the control for it is right there.
 - Show the thing people came for at the top: the score, whose turn it is, what you owe.
 - Colour is never the only sign: pair it with a word or an icon.
-- Motion only on what the user touches: \`transition-colors duration-150\`. Never animate everything.
+- The parts already move as they should, so most apps need no motion of their own. Put \`rise\` on something that appears once and matters, such as a revealed answer or the winner. Never move numbers, scores or text people are reading, never animate a whole list, and never write your own durations, curves, keyframes or \`transition-all\`.
 
 # What makes a good one
 - It works the second it opens. If the request gives names, dates or numbers, put them in: when the table is empty, offer one button that adds them.

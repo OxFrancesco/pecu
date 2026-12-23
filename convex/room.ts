@@ -1,9 +1,17 @@
 import { v } from "convex/values"
-import { mutation, query } from "./_generated/server"
-import { hash, liveApp, MAX_ROW_CHARS, MAX_ROWS, memberOf, sorry } from "./lib"
+import type { Id } from "./_generated/dataModel"
+import { mutation, type MutationCtx, query } from "./_generated/server"
+import { jsonBytes } from "../shared/plain"
+import { hash, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, sorry } from "./lib"
 import { limits } from "./limits"
 
 const person = v.object({ id: v.string(), name: v.string() })
+
+const countsOf = async (ctx: MutationCtx, appId: Id<"apps">) => {
+  const counts = await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
+  if (counts === null) throw sorry("This one is gone.")
+  return counts
+}
 
 /** The app itself: everything but what people put in it. Changes when a new version is out. */
 export const open = query({
@@ -61,7 +69,7 @@ export const state = query({
   handler: async (ctx, { slug, key }) => {
     const app = await liveApp(ctx, slug)
     if (app === null || await memberOf(ctx, app._id, await hash(key)) === null) return null
-    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
+    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(MAX_MEMBERS)
     const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
     return {
       people: members.map((member) => ({ id: member._id, name: member.name })),
@@ -85,9 +93,10 @@ export const join = mutation({
       return null
     }
     if (!(await limits.limit(ctx, "join", { key: app._id })).ok) throw sorry("Lots of people are joining. Try again in a moment.")
-    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
-    if (members.length >= 200) throw sorry("This one is full.")
+    const counts = await countsOf(ctx, app._id)
+    if (counts.members >= MAX_MEMBERS) throw sorry("This one is full.")
     await ctx.db.insert("members", { appId: app._id, guestHash, name })
+    await ctx.db.patch(counts._id, { members: counts.members + 1 })
     return null
   }
 })
@@ -112,19 +121,24 @@ export const write = mutation({
     if (op.id.length > 200 || op.table.length > 60) throw sorry("That couldn't be saved.")
     const row = await ctx.db.query("rows").withIndex("by_app_rid", (q) => q.eq("appId", app._id).eq("rid", op.id)).unique()
     if (op.kind === "remove") {
-      if (row !== null) await ctx.db.delete(row._id)
+      if (row !== null) {
+        const counts = await countsOf(ctx, app._id)
+        await ctx.db.delete(row._id)
+        await ctx.db.patch(counts._id, { rows: Math.max(0, counts.rows - 1) })
+      }
       return null
     }
-    if (typeof op.data !== "object" || op.data === null || Array.isArray(op.data)) throw sorry("That couldn't be saved.")
+    if (typeof op.data !== "object" || op.data === null || Array.isArray(op.data) || jsonBytes(op.data) === null) throw sorry("That couldn't be saved.")
     const data = op.kind === "patch" && row !== null ? { ...row.data, ...op.data } : op.data
-    if (JSON.stringify(data).length > MAX_ROW_CHARS) throw sorry("That's too long to save.")
+    if ((jsonBytes(data) ?? Infinity) > MAX_ROW_BYTES) throw sorry("That's too long to save.")
     if (row !== null) {
       await ctx.db.patch(row._id, { data })
       return null
     }
     if (op.kind === "patch") return null
-    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
-    if (rows.length >= MAX_ROWS) throw sorry("This one is full. Remove something first.")
+    const counts = await countsOf(ctx, app._id)
+    if (counts.rows >= MAX_ROWS) throw sorry("This one is full. Remove something first.")
+    await ctx.db.patch(counts._id, { rows: counts.rows + 1 })
     await ctx.db.insert("rows", { appId: app._id, rid: op.id, table: op.table, data, by: me._id, byName: me.name, at: Date.now() })
     return null
   }

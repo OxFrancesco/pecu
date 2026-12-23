@@ -4,14 +4,15 @@ import { applyReply } from "../shared/edits"
 import { EXAMPLE } from "../shared/example.gen"
 import { CHANGE_FORMAT, GUIDE, NEW_APP_FORMAT } from "../shared/guide"
 import { internal } from "./_generated/api"
-import type { Doc } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
-import { ask, type ChatMessage } from "./model"
+import { ask, type ChatMessage, ModelFailed } from "./model"
 import { report } from "./report"
 
 class BuilderFailed extends Data.TaggedError("BuilderFailed")<{ readonly reason: string }> {}
 class NoLongerWanted extends Data.TaggedError("NoLongerWanted")<{}> {}
-class NeverWorked extends Data.TaggedError("NeverWorked")<{ readonly problems: ReadonlyArray<string> }> {}
+/** Only how many problems and where: their text can quote what people typed. */
+class NeverWorked extends Data.TaggedError("NeverWorked")<{ readonly problems: number; readonly stage: string }> {}
 
 type Built =
   | { readonly ok: true; readonly js: string; readonly css: string; readonly screenshot: string | null }
@@ -34,11 +35,10 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
         headers: { authorization: `Bearer ${process.env.POOF_BUILDER_SECRET}`, "content-type": "application/json" },
         body: JSON.stringify({ source, rows })
       })
-      const built = await response.json() as Built
-      if (!response.ok) throw new Error(`${response.status} ${JSON.stringify(built).slice(0, 300)}`)
-      return built
+      if (!response.ok) throw new BuilderFailed({ reason: `status ${response.status}` })
+      return await response.json() as Built
     },
-    catch: (error) => new BuilderFailed({ reason: String(error) })
+    catch: (error) => error instanceof BuilderFailed ? error : new BuilderFailed({ reason: error instanceof Error ? error.name : "unknown" })
   }).pipe(
     Effect.timeoutOrElse({ duration: "90 seconds", orElse: () => Effect.fail(new BuilderFailed({ reason: "No answer in 90 seconds" })) }),
     Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 3 })
@@ -71,6 +71,7 @@ export const run = internalAction({
       let source = job.source
       let title: string | null = null
       let problems: ReadonlyArray<string> = []
+      let stage = "reply"
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         const reply = yield* ask(messages, { maxTokens: 30000 })
         messages.push({ role: "assistant", content: reply })
@@ -82,24 +83,35 @@ export const run = internalAction({
           const built = yield* tryOut(source, job.rows)
           if (built.ok) return { source, title, js: built.js, css: built.css, screenshot: built.screenshot }
           problems = built.errors
-        } else problems = [applied.error]
+          stage = built.stage
+        } else {
+          problems = [applied.error]
+          stage = "reply"
+        }
         yield* step("fixing", title)
         messages.push({ role: "user", content: `That did not work:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${CHANGE_FORMAT}` })
       }
-      return yield* new NeverWorked({ problems })
-    })
+      return yield* new NeverWorked({ problems: problems.length, stage })
+    }).pipe(
+      // Convex ends an action at ten minutes without a word, so stop before that and say so.
+      Effect.timeoutOrElse({ duration: "9 minutes", orElse: () => Effect.fail(new NeverWorked({ problems: 0, stage: "time" })) })
+    )
 
+    let stored: Id<"_storage"> | null = null
     try {
       const { screenshot, ...built } = await Effect.runPromise(program)
-      const stored = screenshot === null
-        ? null
-        : await ctx.storage.store(new Blob([Uint8Array.from(atob(screenshot), (char) => char.charCodeAt(0))], { type: "image/jpeg" }))
+      if (screenshot !== null) {
+        stored = await ctx.storage.store(new Blob([Uint8Array.from(atob(screenshot), (char) => char.charCodeAt(0))], { type: "image/jpeg" }))
+      }
       await ctx.runMutation(internal.apps.publish, { appId, changeId, build, ...built, screenshot: stored })
     } catch (error) {
       if (error instanceof NoLongerWanted) return null
-      const detail = error instanceof NeverWorked ? new Error(`The app never worked: ${error.problems.join(" | ").slice(0, 1500)}`) : error
-      await report(detail, { where: "build", kind: changeId === null ? "new" : "change" })
       await ctx.runMutation(internal.apps.giveUp, { appId, changeId, build })
+      if (stored !== null) await ctx.storage.delete(stored).catch(() => undefined)
+      const kind = changeId === null ? "new" : "change"
+      if (error instanceof NeverWorked) await report("NeverWorked", { where: "build", kind, stage: error.stage, problems: String(error.problems) })
+      else if (error instanceof ModelFailed || error instanceof BuilderFailed) await report(error._tag, { where: "build", kind, reason: error.reason })
+      else await report("BuildFailed", { where: "build", kind, reason: error instanceof Error ? error.name : "unknown" })
     }
     return null
   }

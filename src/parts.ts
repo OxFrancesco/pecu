@@ -3,9 +3,14 @@ import qrcode from "qrcode-generator"
 import { buttonClass } from "../runtime/kit.ts"
 import { AppRoute } from "./routes.ts"
 
+/** The mark while something is being made, or as it goes. */
+export const Puff = <M>(h: Html.H<M>, options: { readonly state: "working" | "gone" }) =>
+  h.div.class("puff").attrs({ "data-state": options.state, "aria-hidden": "true" }).children(h.span(), h.span(), h.span())
+
 /** Where an app isn't: gone, or never there. */
-export const Nothing = <M>(h: Html.H<M>, options: { readonly text: string; readonly action: string }) =>
-  h.main.class("mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-5 px-6 text-center").children(
+export const Nothing = <M>(h: Html.H<M>, options: { readonly text: string; readonly action: string; readonly puff?: boolean }) =>
+  h.main.class("rise mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-5 px-6 text-center").children(
+    options.puff === true && Puff(h, { state: "gone" }),
     h.p.class("text-lg font-medium text-balance").children(options.text),
     h.a.attr("href", AppRoute.Home.href()).class(buttonClass({})).children(options.action)
   )
