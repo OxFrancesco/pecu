@@ -26,6 +26,6 @@ export const {
 export const { sendEmailMagicLink, signInWithEmailMagicLink } = setupEmailMagicLink(auth, {
   component: components.authEmail,
   // Our own sender takes the place of the Resend component: same call, sent from pecu.app through Cloudflare.
-  emailSender: { kind: "resend", sendEmail: makeFunctionReference("mail:queue") as never, apiKey: "unused", from: "Pecu <hello@mail.pecu.app>" },
+  emailSender: { kind: "resend", sendEmail: makeFunctionReference("mail:queue") as never, apiKey: "unused", from: "Pecu <hello@pecu.app>" },
   url: `${SITE}/in`
 }).attachUserCallbacks({ createUser: internal.users.createUser })

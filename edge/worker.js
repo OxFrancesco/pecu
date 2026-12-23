@@ -19,7 +19,7 @@ const mail = async (request, env) => {
   const { to, subject, html, text } = await request.json()
   if (![to, subject, html, text].every((one) => typeof one === "string" && one !== "")) return new Response("Bad request", { status: 400 })
   try {
-    await env.MAIL.send({ to, from: { email: "hello@mail.pecu.app", name: "Pecu" }, subject, html, text })
+    await env.MAIL.send({ to, from: { email: "hello@pecu.app", name: "Pecu" }, subject, html, text })
     return new Response(null, { status: 204 })
   } catch (error) {
     console.error("mail", error?.code ?? error?.name)
@@ -64,7 +64,7 @@ export default {
     if (forChat) headers.delete("if-none-match")
     // Convex answers GET only, so a HEAD asks for the page and drops it.
     // Pictures never change, and the runtime's address does when it does: both can wait close to the people who ask.
-    const lasting = url.pathname.startsWith("/art/") || (url.pathname.startsWith("/runtime/") && url.searchParams.has("v"))
+    const lasting = url.pathname.startsWith("/art/") || url.pathname.startsWith("/mail/") || (url.pathname.startsWith("/runtime/") && url.searchParams.has("v"))
     const answer = await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), {
       headers, redirect: "manual", ...(lasting ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 604800, "400-599": 0 } } } : {})
     })

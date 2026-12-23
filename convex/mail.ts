@@ -1,5 +1,6 @@
 import { v } from "convex/values"
 import { COPY } from "../shared/copy"
+import { emailHtml, emailText } from "../shared/email"
 import { internal } from "./_generated/api"
 import { internalAction, internalMutation } from "./_generated/server"
 import { sorry } from "./lib"
@@ -27,25 +28,20 @@ export const queue = internalMutation({
   }
 })
 
-const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;")
-
 export const send = internalAction({
   args: { to: v.string(), link: v.string() },
   returns: v.null(),
   handler: async (_ctx, { to, link }) => {
     // Set aside for examples and tests. Nobody reads mail there, and a bounce would count against us.
     if (/@example\.(com|org|net)$/i.test(to)) return null
-    const { subject, open, small } = COPY.mail
-    const html = `<!doctype html><html><body style="margin:0;padding:40px 24px;background:#fff;color:#000;font:16px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif">
-<p style="margin:0 0 24px;font-weight:600">Pecu</p>
-<p style="margin:0 0 24px"><a href="${escape(link)}" style="display:inline-block;background:#000;color:#fff;text-decoration:none;font-weight:500;padding:12px 20px;border-radius:10px">${escape(open)}</a></p>
-<p style="margin:0;color:#666;font-size:14px">${escape(small)}</p></body></html>`
-    // The worker in front of pecu.app may send from mail.pecu.app. It takes only what carries this secret.
+    const site = process.env.PECU_EDGE_URL ?? "https://pecu.app"
+    const html = emailHtml(COPY.mail, { link, site })
+    // The worker in front of pecu.app may send as hello@pecu.app. It takes only what carries this secret.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const answer = await fetch(`${process.env.PECU_EDGE_URL ?? "https://pecu.app"}/_mail`, {
+      const answer = await fetch(`${site}/_mail`, {
         method: "POST",
         headers: { authorization: `Bearer ${process.env.PECU_EDGE_SECRET}`, "content-type": "application/json" },
-        body: JSON.stringify({ to, subject, html, text: `${open}: ${link}\n\n${small}` })
+        body: JSON.stringify({ to, subject: COPY.mail.subject, html, text: emailText(COPY.mail, link) })
       }).catch(() => null)
       if (answer?.ok === true) return null
       if (answer !== null && answer.status < 500 && answer.status !== 429) {

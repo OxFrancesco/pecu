@@ -95,9 +95,13 @@ export const COPY = {
     signOut: "Sign out"
   },
   mail: {
-    subject: "Your link to Pecu",
-    open: "Sign in to Pecu",
-    small: "It works once, for 10 minutes, in the browser where you asked for it. If you didn't ask, ignore this email."
+    subject: "Your sign-in link",
+    preview: "Expires in 10 minutes. Use the browser you started in.",
+    title: "Confirm it's you",
+    button: "Continue to Pecu",
+    note: "This link works once, for 10 minutes, and only in the browser where you asked for it.",
+    copy: "If the button opened the wrong browser, copy this link into the right one:",
+    footer: "If you didn't ask for this email, you can ignore it and nothing will happen."
   },
   text: {
     started: "On it. I'll send the link in under a minute.",

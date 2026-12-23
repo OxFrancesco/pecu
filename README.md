@@ -20,7 +20,7 @@ Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak
 
 Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license.
 
-Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` from `mail.pecu.app` (`convex/mail.ts`). The monthly plan runs on **Stripe** (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products, the billing portal and the webhook in a Stripe account.
+Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` as `hello@pecu.app` (`convex/mail.ts`, `shared/email.ts`). The monthly plan runs on **Stripe** (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products, the billing portal and the webhook in a Stripe account.
 
 You can also text Pecu through **Photon** (`convex/texting.ts`). **Sentry** gets crashes from the site, the generated apps and the builds, without what people typed (`src/main.ts`, `convex/report.ts`).
 

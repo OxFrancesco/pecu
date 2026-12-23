@@ -54,7 +54,12 @@ try {
   // Stripe keeps its fields in a frame of its own.
   const frame = await (async () => {
     for (let at = 0; at < 40; at++) {
-      for (const one of page.frames()) if (await one.locator("input[name=number]").count().catch(() => 0) > 0) return one
+      for (const one of page.frames()) {
+        if (await one.locator("input[name=number]").count().catch(() => 0) > 0) return one
+        // Some days the ways to pay come closed, and the card's fields with them.
+        const card = one.locator('[role=button][data-value=card][aria-expanded=false]')
+        if (await card.count().catch(() => 0) > 0) await card.click({ timeout: 1500 }).catch(() => undefined)
+      }
       await Bun.sleep(300)
     }
     throw new Error("Stripe's card field never came")
