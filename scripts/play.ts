@@ -35,7 +35,7 @@ await Promise.all(pages.map(async (page, at) => {
   await page.evaluate(({ srcdoc, sandbox }) => {
     const frame = document.createElement("iframe")
     frame.setAttribute("sandbox", sandbox)
-    const send = (message: object) => frame.contentWindow!.postMessage({ poof: 1, ...message }, "*")
+    const send = (message: object) => frame.contentWindow!.postMessage({ pecu: 1, ...message }, "*")
     Object.assign(globalThis, { push: (state: unknown) => send({ type: "state", state }), written: (id: number) => send({ type: "written", id }) })
     addEventListener("message", (event: MessageEvent) => (globalThis as any).fromApp(event.data))
     frame.srcdoc = srcdoc

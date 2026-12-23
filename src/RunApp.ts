@@ -43,7 +43,7 @@ export const RunApp = Mount.makeStream(
         let loaded = 0
         let crashes = 0
         const dark = () => document.documentElement.classList.contains("dark")
-        const send = (frame: HTMLIFrameElement, message: object) => frame.contentWindow?.postMessage({ poof: 1, ...message }, "*")
+        const send = (frame: HTMLIFrameElement, message: object) => frame.contentWindow?.postMessage({ pecu: 1, ...message }, "*")
         // Rows and the writes they already hold go together, a moment later, so an app never sees one without the other.
         const written = new WeakMap<HTMLIFrameElement, Array<number>>()
         const waiting = new Set<HTMLIFrameElement>()
@@ -78,7 +78,7 @@ export const RunApp = Mount.makeStream(
         const onMessage = (event: MessageEvent) => {
           const frame = frames().find((candidate) => candidate.contentWindow === event.source)
           const message = event.data
-          if (frame === undefined || message?.poof !== 1) return
+          if (frame === undefined || message?.pecu !== 1) return
           if (message.type === "ready") sendState(frame)
           else if (message.type === "shown") {
             // The new version fades in over the old one, which leaves once it is covered.

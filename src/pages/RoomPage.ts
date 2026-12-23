@@ -91,7 +91,7 @@ class Keep extends Command.Service<Keep>()("room/Keep", { args: { slug: Schema.S
 class Delete extends Command.Service<Delete>()("room/Delete", { args: { slug: Schema.String }, success: RoomMessage }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return ({ slug }) => act(backend.mutate(api.apps.poof, { slug, key: deviceKey }), RoomMessage.CompletedAction())
+    return ({ slug }) => act(backend.mutate(api.apps.remove, { slug, key: deviceKey }), RoomMessage.CompletedAction())
   }))
 }
 
@@ -132,7 +132,7 @@ const RoomDef = Html.component({
 
 const topBar = RoomDef.fragment((h, room: Room, now: number) =>
   h.header.class("mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
-    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Poof" }).class("press rounded-box").children(Mark(h)),
+    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press rounded-box").children(Mark(h)),
     h.div.class("flex min-w-0 flex-1 items-baseline gap-2 pl-1").children(
       h.h1.class("truncate text-base font-semibold").children(room.title),
       h.span.class("shrink-0 text-xs text-muted-foreground").children(timeLeft(room.expiresAt, now))
@@ -302,7 +302,7 @@ export const RoomPage = RoomDef.make({
     Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep("5 seconds"), RoomMessage.PassedNotice())))
   ],
   head: ({ queries }) => [
-    Head.title(AsyncResult.isSuccess(queries.room) && queries.room.value !== null ? `${queries.room.value.title} · Poof` : "Poof")
+    Head.title(AsyncResult.isSuccess(queries.room) && queries.room.value !== null ? `${queries.room.value.title} · Pecu` : "Pecu")
   ],
   view: (h, model) => {
     if (!AsyncResult.isSuccess(h.queries.room)) return h.div.class("min-h-dvh")

@@ -23,7 +23,7 @@ const spend = async (ctx: MutationCtx, who: string) => {
   const mine = await limits.limit(ctx, "buildPerPerson", { key: who })
   if (!mine.ok) throw sorry(`You've made a lot in the last hour. Try again in ${Math.ceil(mine.retryAfter / 60000)} minutes.`)
   const all = await limits.limit(ctx, "buildEveryone")
-  if (!all.ok) throw sorry("Poof has made all it can today. Come back tomorrow.")
+  if (!all.ok) throw sorry("Pecu has made all it can today. Come back tomorrow.")
 }
 
 const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"changes"> | null) => {
@@ -118,7 +118,7 @@ export const extend = mutation({
   }
 })
 
-export const poof = mutation({
+export const remove = mutation({
   args: { slug: v.string(), key: v.string() },
   returns: v.null(),
   handler: async (ctx, { slug, key }) => {

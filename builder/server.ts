@@ -1,10 +1,10 @@
-// Runs on the InstaBox machine `poof-builder`. Generated code is only ever compiled and opened here, never on Convex.
+// Runs on the InstaBox machine `pecu-builder`. Generated code is only ever compiled and opened here, never on Convex.
 import { timingSafeEqual } from "node:crypto"
 import { compile } from "./compile.ts"
 import { tryout } from "./tryout.ts"
 
-const secret = process.env.POOF_BUILDER_SECRET
-if (secret === undefined || secret.length < 32) throw new Error("POOF_BUILDER_SECRET is missing")
+const secret = process.env.PECU_BUILDER_SECRET
+if (secret === undefined || secret.length < 32) throw new Error("PECU_BUILDER_SECRET is missing")
 const expected = Buffer.from(`Bearer ${secret}`)
 
 const allowed = (request: Request) => {

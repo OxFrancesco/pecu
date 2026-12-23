@@ -13,7 +13,7 @@ export const report = async (what: string, tags: Record<string, string>): Promis
       event_id: eventId,
       timestamp: Date.now() / 1000,
       platform: "javascript",
-      environment: process.env.POOF_ENV ?? "development",
+      environment: process.env.PECU_ENV ?? "development",
       server_name: "convex",
       tags,
       exception: { values: [{ type: what, value: Object.entries(tags).map(([name, value]) => `${name}: ${value}`).join(", ") }] }

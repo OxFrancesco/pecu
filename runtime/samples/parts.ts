@@ -1,5 +1,5 @@
 // Every part that moves, on one page, for looking at: bun scripts/play.ts runtime/samples/parts.ts ...
-import { AddBar, Bar, Button, Card, Check, Choice, DateField, dayText, Html, IconButton, List, Page, Row, Schema, Section, Sheet, Stepper, table, Tabs, TextField, TimeField, Toggle, UiSchema } from "poof"
+import { AddBar, Bar, Button, Card, Check, Choice, DateField, dayText, Html, IconButton, List, Page, Row, Schema, Section, Sheet, Stepper, table, Tabs, TextField, TimeField, Toggle, UiSchema } from "pecu"
 
 const Things = table("things", { name: Schema.String, done: Schema.Boolean })
 const Msg = UiSchema.TaggedEnum({

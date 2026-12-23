@@ -74,8 +74,8 @@ export interface Me extends Bridge.Person {
   readonly host: boolean
 }
 
-class MeQuery extends Query.StreamService<MeQuery>()("poof/Me", { success: Schema.Any }) {}
-class PeopleQuery extends Query.StreamService<PeopleQuery>()("poof/People", { success: Schema.Any }) {}
+class MeQuery extends Query.StreamService<MeQuery>()("pecu/Me", { success: Schema.Any }) {}
+class PeopleQuery extends Query.StreamService<PeopleQuery>()("pecu/People", { success: Schema.Any }) {}
 layers.push(
   MeQuery.toLayer(() => Bridge.changes((state) => state.me)) as Layer.Layer<any>,
   PeopleQuery.toLayer(() => Bridge.changes((state) => state.people)) as Layer.Layer<any>

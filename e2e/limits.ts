@@ -36,7 +36,7 @@ check("someone who hasn't joined reads nothing", await client.query(api.room.sta
 check("a guest can't change, extend or delete it", (await Promise.all([
   refused(client.mutation(api.apps.askChange, { slug, key, text: "make it red" })),
   refused(client.mutation(api.apps.extend, { slug, key, days: 7 })),
-  refused(client.mutation(api.apps.poof, { slug, key }))
+  refused(client.mutation(api.apps.remove, { slug, key }))
 ])).every(Boolean))
 await run("testing:expireNow", { slug })
 await Bun.sleep(1200)

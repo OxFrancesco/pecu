@@ -57,9 +57,9 @@ const refused = (source: string): ReadonlyArray<string> => {
     switch (node.type) {
       case "ImportDeclaration": {
         const from = nameOf(node.source)
-        if (from !== "poof") found.add(`Import only from "poof", not "${from}".`)
+        if (from !== "pecu") found.add(`Import only from "pecu", not "${from}".`)
         if ((node.attributes as ReadonlyArray<unknown> | undefined ?? []).length > 0) found.add("Import attributes are not allowed.")
-        if ((node.specifiers as ReadonlyArray<Node>).some((one) => one.type === "ImportDefaultSpecifier")) found.add(`"poof" has no default export. Import names from it.`)
+        if ((node.specifiers as ReadonlyArray<Node>).some((one) => one.type === "ImportDefaultSpecifier")) found.add(`"pecu" has no default export. Import names from it.`)
         break
       }
       case "ExportDefaultDeclaration":
@@ -76,7 +76,7 @@ const refused = (source: string): ReadonlyArray<string> => {
       case "TSImportType":
       case "TSImportEqualsDeclaration":
       case "TSExternalModuleReference":
-        found.add("Import only at the top of the file, from \"poof\".")
+        found.add("Import only at the top of the file, from \"pecu\".")
         break
       case "TSModuleDeclaration":
         found.add("Do not declare modules or namespaces.")
@@ -105,10 +105,10 @@ const toScript = (source: string): string => {
   let from = 0
   for (const node of (program as unknown as { body: ReadonlyArray<Node> }).body) {
     if (node.type === "ImportDeclaration") {
-      if (nameOf(node.source) !== "poof") throw new Error("An import appeared that the app did not have")
+      if (nameOf(node.source) !== "pecu") throw new Error("An import appeared that the app did not have")
       const names = (node.specifiers as ReadonlyArray<Node>).map((one) =>
         one.type === "ImportNamespaceSpecifier" ? `...${nameOf(one.local)}` : `${JSON.stringify(nameOf(one.imported))}: ${nameOf(one.local)}`)
-      script += `${code.slice(from, node.start)}const { ${names.join(", ")} } = globalThis.__poof;`
+      script += `${code.slice(from, node.start)}const { ${names.join(", ")} } = globalThis.__pecu;`
       from = node.end
     } else if (node.type === "ExportDefaultDeclaration") {
       const app = node.declaration as Node
@@ -116,7 +116,7 @@ const toScript = (source: string): string => {
       from = node.end
     }
   }
-  return `(() => {"use strict";\n${script}${code.slice(from)}\nglobalThis.__poof.start(__app)})()`
+  return `(() => {"use strict";\n${script}${code.slice(from)}\nglobalThis.__pecu.start(__app)})()`
 }
 
 export const compile = async (source: string): Promise<CompileResult> => {
@@ -130,7 +130,7 @@ export const compile = async (source: string): Promise<CompileResult> => {
       Bun.write(join(dir, "app.css"), `@import "../../runtime/theme.css";\n@source "./app.ts";\n@source "../../runtime/*.ts";\n`),
       Bun.write(join(dir, "tsconfig.json"), JSON.stringify({
         extends: "../../tsconfig.json",
-        compilerOptions: { paths: { poof: ["../../runtime/poof.ts"] }, types: [], resolveJsonModule: false },
+        compilerOptions: { paths: { pecu: ["../../runtime/pecu.ts"] }, types: [], resolveJsonModule: false },
         include: ["app.ts"]
       }))
     ])

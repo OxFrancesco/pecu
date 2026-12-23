@@ -21,7 +21,7 @@ const open = async (options: BrowserContextOptions) => {
     const frame = document.createElement("iframe")
     frame.setAttribute("sandbox", sandbox)
     let rows: Array<any> = [1, 2].map((n) => ({ id: `things:${n}`, table: "things", data: { name: `Thing ${n}`, done: false }, by: "a", byName: "Ada", at: n }))
-    const send = (written: Array<number>) => frame.contentWindow!.postMessage({ poof: 1, type: "state", written, state: { me: { id: "a", name: "Ada", host: true }, people: [{ id: "a", name: "Ada" }], rows } }, "*")
+    const send = (written: Array<number>) => frame.contentWindow!.postMessage({ pecu: 1, type: "state", written, state: { me: { id: "a", name: "Ada", host: true }, people: [{ id: "a", name: "Ada" }], rows } }, "*")
     addEventListener("message", ({ data }) => {
       if (data.type === "crash") document.title = `crash: ${data.message}`
       if (data.type === "ready") send([])

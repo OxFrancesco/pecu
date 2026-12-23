@@ -21,7 +21,7 @@ export class Backend extends Context.Service<Backend, {
   readonly watch: <Q extends Query>(query: Q, args: FunctionArgs<Q>) => Stream.Stream<FunctionReturnType<Q>>
   readonly onUpdate: <Q extends Query>(query: Q, args: FunctionArgs<Q>, use: (value: FunctionReturnType<Q>) => void) => () => void
   readonly mutate: <M extends Mutation>(mutation: M, args: FunctionArgs<M>) => Effect.Effect<FunctionReturnType<M>, Refused>
-}>()("poof/Backend") {
+}>()("pecu/Backend") {
   static readonly layer = Layer.sync(this, () => {
     const client = new ConvexClient(import.meta.env.VITE_CONVEX_URL as string)
     const onUpdate = (query: Query, args: any, use: (value: any) => void) =>

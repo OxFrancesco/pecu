@@ -10,7 +10,7 @@ import "./styles.css"
 
 Sentry.init({
   dsn: import.meta.env.VITE_SENTRY_DSN as string | undefined,
-  environment: import.meta.env.PROD ? "production" : "development",
+  environment: (import.meta.env.VITE_PECU_ENV as string | undefined) ?? "development",
   // Requests carry what people typed and this device's key. None of that goes to Sentry.
   dataCollection: {
     userInfo: false,

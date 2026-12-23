@@ -61,7 +61,7 @@ export const HomePage = Html.component({
   view: (h, model) => {
     const mine = AsyncResult.isSuccess(h.queries.mine) ? h.queries.mine.value : []
     return h.div.class("mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
-      h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(Mark(h), "Poof"),
+      h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(Mark(h), "Pecu"),
       h.main.class("flex flex-col gap-8 pt-[8dvh] pb-10").children(
         h.form.class("flex flex-col gap-3").on("submit", HomeMessage.SubmittedRequest()).children(
           h.label.attr("for", "request").class("text-2xl font-semibold tracking-tight").children(COPY.site.ask),

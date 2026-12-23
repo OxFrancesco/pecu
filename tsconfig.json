@@ -13,7 +13,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "paths": { "poof": ["./runtime/poof.ts"] }
+    "paths": { "pecu": ["./runtime/pecu.ts"] }
   },
   "include": ["builder", "scripts", "src", "runtime", "convex", "shared", "vite.config.ts"]
 }

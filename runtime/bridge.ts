@@ -35,7 +35,7 @@ let nextWrite = 0
 const inFlight = new Map<number, { readonly op: Op; readonly at: number }>()
 const listeners = new Set<() => void>()
 
-const post = (message: Record<string, unknown>) => globalThis.parent.postMessage({ poof: 1, ...message }, "*")
+const post = (message: Record<string, unknown>) => globalThis.parent.postMessage({ pecu: 1, ...message }, "*")
 
 const applyOp = (rows: ReadonlyArray<RawRow>, { at: when, op }: { readonly op: Op; readonly at: number }, me: Person): ReadonlyArray<RawRow> => {
   const index = rows.findIndex((row) => row.id === op.id)
@@ -60,7 +60,7 @@ const refresh = () => {
 globalThis.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== globalThis.parent) return
   const message = event.data
-  if (message?.poof !== 1) return
+  if (message?.pecu !== 1) return
   if (message.type === "state") {
     server = message.state as RoomState
     // Writes that are in these rows already, so this phone's guess at them doesn't cover a newer one from someone else.

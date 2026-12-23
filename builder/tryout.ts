@@ -102,13 +102,13 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       await page.evaluate(({ srcdoc, sandbox }) => {
         const frame = document.createElement("iframe")
         frame.setAttribute("sandbox", sandbox)
-        const send = (message: object) => frame.contentWindow!.postMessage({ poof: 1, ...message }, "*")
+        const send = (message: object) => frame.contentWindow!.postMessage({ pecu: 1, ...message }, "*")
         Object.assign(globalThis, {
           push: (state: unknown) => send({ type: "state", state }),
           written: (id: number) => send({ type: "written", id })
         })
         globalThis.addEventListener("message", (event: MessageEvent) => {
-          if (event.source !== frame.contentWindow || event.data?.poof !== 1) return
+          if (event.source !== frame.contentWindow || event.data?.pecu !== 1) return
           if (event.data.type === "shown") document.body.dataset.shown = "yes"
           ;(globalThis as any).fromApp(event.data)
         })

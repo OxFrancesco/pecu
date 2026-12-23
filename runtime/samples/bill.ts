@@ -1,4 +1,4 @@
-import { AddBar, Arr, Avatar, Card, Check, Empty, Html, IconButton, List, Me, money, Num, Page, People, Row, Schema, Section, Stat, table, TextField, toNumber, UiSchema } from "poof"
+import { AddBar, Arr, Avatar, Card, Check, Empty, Html, IconButton, List, Me, money, Num, Page, People, Row, Schema, Section, Stat, table, TextField, toNumber, UiSchema } from "pecu"
 
 const Items = table("items", { name: Schema.String, price: Schema.Number })
 // One row per person per item, so two people can share a dish.

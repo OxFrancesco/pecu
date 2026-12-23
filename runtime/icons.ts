@@ -1,6 +1,6 @@
 import type { Html } from "@effect/ui/html"
 
-// Drawn for Poof on a 24 grid with a 1.75 stroke and round ends.
+// Drawn for Pecu on a 24 grid with a 1.75 stroke and round ends.
 const PATHS = {
   plus: "M12 5v14M5 12h14",
   minus: "M5 12h14",

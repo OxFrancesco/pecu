@@ -32,7 +32,7 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
       const response = await fetch(`${process.env.INSTABOX_BUILDER_URL}/build`, {
         method: "POST",
         signal,
-        headers: { authorization: `Bearer ${process.env.POOF_BUILDER_SECRET}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${process.env.PECU_BUILDER_SECRET}`, "content-type": "application/json" },
         body: JSON.stringify({ source, rows })
       })
       if (!response.ok) throw new BuilderFailed({ reason: `status ${response.status}` })

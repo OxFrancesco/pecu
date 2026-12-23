@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "poof",
+      "name": "pecu",
       "dependencies": {
         "@convex-dev/rate-limiter": "^0.5.0",
         "@convex-dev/static-hosting": "^0.2.2",

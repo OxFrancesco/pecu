@@ -12,7 +12,7 @@
   @media (prefers-reduced-motion: reduce) { animation: pulse var(--duration-loop) var(--ease-in-out) infinite alternate; width: 100%; }
 }
 
-/* The Poof mark at work: the big puff breathes and the small ones drift off it. When an app is gone, all three leave. */
+/* The Pecu mark at work: the big puff breathes and the small ones drift off it. When an app is gone, all three leave. */
 @keyframes breathe { to { transform: scale(0.92); } }
 @keyframes drift {
   0% { opacity: 0; transform: translate(-70%, 70%) scale(0.9); }

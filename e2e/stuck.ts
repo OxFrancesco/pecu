@@ -2,7 +2,7 @@
 import { compile } from "../builder/compile.ts"
 import { tryout } from "../builder/tryout.ts"
 
-const app = (body: string) => `import { Button, Html, Page, Schema, table, UiSchema } from "poof"
+const app = (body: string) => `import { Button, Html, Page, Schema, table, UiSchema } from "pecu"
 const Rows = table("rows", { n: Schema.Number })
 const Msg = UiSchema.TaggedEnum({ ClickedGo: {} })
 export default Html.component({ name: "Stuck", model: Schema.Struct({ n: Schema.Number }), message: Msg, queries: { rows: Rows.live } }).make({

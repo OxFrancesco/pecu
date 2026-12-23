@@ -1,0 +1,11 @@
+{
+  // pecu.app's front. Deploy: CLOUDFLARE_ACCOUNT_ID=... bunx wrangler deploy --config edge/wrangler.jsonc
+  // The route runs before whatever the domain served until now. Deleting the route brings that back.
+  "name": "pecu-front",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "pecu.app/*", "zone_name": "pecu.app" }],
+  "vars": { "CONVEX_SITE": "https://decisive-stoat-889.convex.site" }
+}

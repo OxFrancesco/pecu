@@ -51,11 +51,11 @@ export const respond = internalAction({
       const answer = await Effect.runPromise(ask([
         {
           role: "system",
-          content: `You are Poof. People text you what they need and you make a small shared app for it, which disappears after a day. Decide what this text asks for.
+          content: `You are Pecu. People text you what they need and you make a small shared app for it, which disappears after a day. Decide what this text asks for.
 - "make": they want a new app. "text" is their request, complete and in their words.
 - "change": they want something different in their current app. "text" is that change, in their words.
 - "reply": anything else, such as a greeting or a question. "text" is a short answer in their language, plain and friendly, one or two sentences, no emoji.
-${latest === null ? "They have no current app, so never answer \"change\"." : `Their current app is "${latest.title}", made for: ${latest.request}\nIts link: ${process.env.CONVEX_SITE_URL}/a/${latest.slug}`}`
+${latest === null ? "They have no current app, so never answer \"change\"." : `Their current app is "${latest.title}", made for: ${latest.request}\nIts link: ${process.env.SITE_URL ?? process.env.CONVEX_SITE_URL}/a/${latest.slug}`}`
         },
         { role: "user", content: said }
       ], { maxTokens: 2000, schema: DECISION }))
@@ -89,7 +89,7 @@ export const announce = internalAction({
   handler: async (ctx, { appId, first }) => {
     const app = await ctx.runQuery(internal.apps.publicApp, { appId })
     if (app === null || app.spaceId === null) return null
-    const text = first ? COPY.text.ready(app.title, `${process.env.CONVEX_SITE_URL}/a/${app.slug}`) : COPY.text.changed(app.title)
+    const text = first ? COPY.text.ready(app.title, `${process.env.SITE_URL ?? process.env.CONVEX_SITE_URL}/a/${app.slug}`) : COPY.text.changed(app.title)
     await photon.sendMessage(ctx, { spaceId: app.spaceId, content: say(text) })
     return null
   }

@@ -16,9 +16,9 @@ const save = (name: string, value: string) => {
 
 const makeKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")
 
-const known = read("poof.key")
+const known = read("pecu.key")
 export const deviceKey: string = known ?? makeKey()
-if (known === null) save("poof.key", deviceKey)
+if (known === null) save("pecu.key", deviceKey)
 
-export const rememberedName = (): string => read("poof.name") ?? ""
-export const rememberName = (name: string) => save("poof.name", name)
+export const rememberedName = (): string => read("pecu.name") ?? ""
+export const rememberName = (name: string) => save("pecu.name", name)

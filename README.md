@@ -1,8 +1,6 @@
-# Poof
+# Pecu
 
-Describe a small app you need with other people, get a link, share it. A day later it's gone.
-
-Someone says "padel tournament, 8 of us, random pairs, live ranking". A minute later there's a working app on everyone's phone, with shared live data. The maker can change it by saying what should change, while people are using it, and nobody loses what they added.
+Pecu builds temporary live web apps for groups to split a dinner bill or run a padel tournament. After you describe the app on [pecu.app](https://pecu.app) or by text, an AI writes it, two simulated guests test it in a real browser, and you get a link in 30 to 70 seconds. Guests open the link with a name and no account to use it together live, and Pecu deletes the app and everything in it after 24 hours unless the maker keeps it longer, up to 14 days.
 
 Built for [Build Break](https://buildbreak.sh).
 
@@ -15,7 +13,7 @@ Built for [Build Break](https://buildbreak.sh).
 5. A change makes a new version of the code. The rows stay, so everyone carries on where they were.
 6. After a day a scheduled function deletes the app and everything in it.
 
-You can also text Poof through **Photon** (`convex/texting.ts`). **Sentry** gets crashes from the site, the generated apps and the builds, without what people typed (`src/main.ts`, `convex/report.ts`).
+You can also text Pecu through **Photon** (`convex/texting.ts`). **Sentry** gets crashes from the site, the generated apps and the builds, without what people typed (`src/main.ts`, `convex/report.ts`).
 
 ## Folders
 
@@ -25,6 +23,7 @@ You can also text Poof through **Photon** (`convex/texting.ts`). **Sentry** gets
 | `convex/` | The backend |
 | `runtime/` | What every generated app is built on: the kit, the theme and the bridge to the page |
 | `builder/` | The service on the InstaBox machine |
+| `edge/` | The worker in front of pecu.app |
 | `shared/` | The model's guide, the frame and the words on screen |
 | `e2e/` | Two people using the real site, with screenshots and videos |
 
@@ -39,7 +38,7 @@ builder/setup.sh           # see the comment at its top
 bun run dev
 ```
 
-The deployment needs `OPENROUTER_API_KEY`, `INSTABOX_BUILDER_URL`, `POOF_BUILDER_SECRET`, and for the rest `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`.
+The deployment needs `OPENROUTER_API_KEY`, `INSTABOX_BUILDER_URL`, `PECU_BUILDER_SECRET`, and for the rest `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`. `SITE_URL` is the address in the links it texts. pecu.app is `edge/worker.js` on Cloudflare, in front of the Convex site.
 
 ## Tests
 

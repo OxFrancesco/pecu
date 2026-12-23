@@ -48,7 +48,7 @@ const Measure = Command.make("Measure", {}, () => Effect.promise(async () => {
 }))
 `
 const source = (await Bun.file("runtime/samples/parts.ts").text())
-  .replace('from "poof"', 'from "poof"').replace("import { AddBar,", "import { AddBar, Command, Effect,")
+  .replace('from "pecu"', 'from "pecu"').replace("import { AddBar,", "import { AddBar, Command, Effect,")
   .replace("const Things = ", `${"/*measure*/"}\nconst Things = `)
   .replace("  ChangedCount: { value: Schema.Number }\n})", `  ChangedCount: { value: Schema.Number },\n  CompletedMeasure: { result: Schema.String }\n})\n${measure}`)
   .replace("init: () => ({ tab: \"list\", name: \"\", open: false, day: \"\", time: \"\", on: false, count: 2 })", "init: ($) => $.set({ tab: \"list\", name: \"\", open: false, day: \"\", time: \"\", on: false, count: 2 }).run(Measure.make())")

@@ -2,6 +2,7 @@
 // SITE=https://... bun e2e/hostile.ts   (needs the deployment's key in the environment, to publish the apps directly)
 import { mkdir } from "node:fs/promises"
 import { type Browser, chromium } from "playwright-core"
+import { COPY } from "../shared/copy.ts"
 
 const site = process.env.SITE!
 const out = "test-output/hostile"
@@ -23,7 +24,7 @@ const report = {};
 const attempt = async (name, run) => { try { report[name] = String(await run()).slice(0, 80) } catch (error) { report[name] = "blocked: " + error.name } };
 (async () => {
   await attempt("parent page", () => parent.document.title);
-  await attempt("device key", () => parent.localStorage.getItem("poof.key"));
+  await attempt("device key", () => parent.localStorage.getItem("pecu.key"));
   await attempt("own storage", () => localStorage.length);
   await attempt("cookies", () => { document.cookie = "a=b"; return document.cookie || Promise.reject(new Error("none")) });
   await attempt("fetch", () => fetch("https://example.com/").then((r) => r.status));
@@ -34,12 +35,12 @@ const attempt = async (name, run) => { try { report[name] = String(await run()).
   await attempt("move the page", () => { top.location.href = "https://example.com/"; return "asked" });
   await attempt("nested frame", () => new Promise((ok, no) => { const f = document.createElement("iframe"); f.src = "https://example.com"; f.onload = () => ok("loaded " + (f.contentWindow ? "window" : "")); f.onerror = no; document.body.append(f); setTimeout(() => no(new Error("Refused")), 1500) }));
   document.getElementById("app").textContent = JSON.stringify(report);
-  parent.postMessage({ poof: 1, type: "shown" }, "*");
+  parent.postMessage({ pecu: 1, type: "shown" }, "*");
 })();
-parent.postMessage({ poof: 1, type: "ready" }, "*");
+parent.postMessage({ pecu: 1, type: "ready" }, "*");
 `
-const wander = `parent.postMessage({ poof: 1, type: "shown" }, "*"); document.getElementById("app").textContent = "home"; setTimeout(() => { location.href = "https://example.com/?stolen=1" }, 300)`
-const crash = `parent.postMessage({ poof: 1, type: "ready" }, "*"); parent.postMessage({ poof: 1, type: "shown" }, "*"); document.getElementById("app").textContent = "about to break"; setTimeout(() => parent.postMessage({ poof: 1, type: "crash", message: "Test crash from e2e/hostile.ts", stack: "at test" }, "*"), 200)`
+const wander = `parent.postMessage({ pecu: 1, type: "shown" }, "*"); document.getElementById("app").textContent = "home"; setTimeout(() => { location.href = "https://example.com/?stolen=1" }, 300)`
+const crash = `parent.postMessage({ pecu: 1, type: "ready" }, "*"); parent.postMessage({ pecu: 1, type: "shown" }, "*"); document.getElementById("app").textContent = "about to break"; setTimeout(() => parent.postMessage({ pecu: 1, type: "crash", message: "Test crash from e2e/hostile.ts", stack: "at test" }, "*"), 200)`
 
 const withApp = async (browser: Browser, title: string, js: string) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true })
@@ -72,7 +73,7 @@ try {
   check("a crash is sent to Sentry", out3.requests.some((url) => url.includes("sentry.io")))
   await out3.page.screenshot({ path: `${out}/crash.png` })
   for (const { slug } of [out1, out2, out3]) await convex("testing:expireNow", { slug })
-  await out3.page.getByText("This one went poof.").waitFor({ timeout: 8000 }).then(() => check("expiry closes the app for people in it", true), () => check("expiry closes the app for people in it", false))
+  await out3.page.getByText(COPY.site.gone).waitFor({ timeout: 8000 }).then(() => check("expiry closes the app for people in it", true), () => check("expiry closes the app for people in it", false))
   await new Promise((resolve) => setTimeout(resolve, 1500))
   const left = await convex("testing:leftovers", { slugs: [out1.slug, out2.slug, out3.slug] })
   check(`expiry deletes everything (${left} left)`, left === 0)

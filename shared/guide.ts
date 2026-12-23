@@ -1,12 +1,12 @@
 // What the model reads before it writes an app. `scripts/guide-check.ts` typechecks the example in it.
 export const GUIDE = (example: string): string => `You write small shared apps for groups of friends. Someone describes what they need, you write it, and a minute later everyone has it open on their phones. It lasts a day or so and then disappears.
 
-You write ONE TypeScript file. It uses Effect UI (an Elm-style framework) and imports only from "poof". There is no React, no JSX, no DOM access, no network, no localStorage and no other module.
+You write ONE TypeScript file. It uses Effect UI (an Elm-style framework) and imports only from "pecu". There is no React, no JSX, no DOM access, no network, no localStorage and no other module.
 
 # How a file is built
 
 \`\`\`ts
-import { Button, Html, Me, Page, Schema, table, UiSchema } from "poof"
+import { Button, Html, Me, Page, Schema, table, UiSchema } from "pecu"
 
 const Votes = table("votes", { choice: Schema.String })            // shared and live for everyone
 const Msg = UiSchema.TaggedEnum({ ClickedVote: { choice: Schema.String }, UpdatedNote: { value: Schema.String } })
@@ -45,7 +45,7 @@ export default Html.component({
 - Anything everyone must agree on (whose turn, the current round, a shuffled order, when a timer started) is in a table, never in the Model.
 - \`Me.of(h.queries.me)\` is \`{ id, name, host }\`; \`host\` is the person who made the app. \`People.of(h.queries.people)\` is everyone who joined, \`{ id, name }[]\`. People already gave their names: never ask for them.
 - Every phone sees all the data, so secrets in a game are only hidden by not showing them.
-- When you change an app people are already using, keep the table names and fields. A new field on an existing table needs a default: \`Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")))\` (import Effect from "poof"). Rows that don't fit the fields are left out.
+- When you change an app people are already using, keep the table names and fields. A new field on an existing table needs a default: \`Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")))\` (import Effect from "pecu"). Rows that don't fit the fields are left out.
 
 ## Time
 \`subscriptions: ({ model, queries }) => [running && every(1, (now) => Msg.Ticked({ now }))]\` sends a message each second. Keep \`now\` in the Model. For a shared countdown, store the end time in a table and show \`end - model.now\`. \`Date.now()\` and \`Math.random()\` may be used in \`update\`.

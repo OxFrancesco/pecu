@@ -7,3 +7,4 @@ node_modules
 public/runtime
 shared/example.gen.ts
 test-output
+.local

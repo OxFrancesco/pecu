@@ -38,7 +38,7 @@ export const COPY = {
     deleteSure: "Delete for everyone",
     crashedOwner: "Something broke. Open Change and say what you were doing.",
     crashedGuest: "Something broke. Reload the page to carry on.",
-    gone: "This one went poof.",
+    gone: "This app is gone.",
     notFound: "There's nothing here.",
     makeNew: "Make a new one"
   },
