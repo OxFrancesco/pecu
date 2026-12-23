@@ -63,7 +63,7 @@ Auth with passkeys and email links, on by default, and a Stripe plan for keeping
 apps past one week. We fixed a bug where deleted apps showed for a moment after
 a refresh because the page restored an old list from the browser's history.
 
-### 2026-12-23 - COMMIT
+### 2026-12-23 - c5f440e
 We added a runtime for live games that run at 60 steps a second on each phone
 (`runtime/game.ts`). One phone runs the match and others follow over a WebSocket
 through a Cloudflare Durable Object in `edge/`, using tickets that Convex signs
