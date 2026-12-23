@@ -55,7 +55,7 @@ Renamed to Pecu and moved to production on pecu.app. A small worker in front of
 the domain sends pages to Convex static hosting and leaves older paths on the
 domain alone (`edge/worker.js`).
 
-### 2026-12-23 - COMMIT
+### 2026-12-23 - 5e65a81
 DeepSeek's newest Flash model now writes each app in about 15 seconds. Every app
 is a dithered card on the prompt screen, the share sheet, and chat link
 previews. Generated apps include empty states with pictures. We added Convex
