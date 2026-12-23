@@ -12,6 +12,11 @@ export interface Compiled {
 }
 export type CompileResult = { readonly ok: true; readonly value: Compiled } | { readonly ok: false; readonly errors: ReadonlyArray<string> }
 
+/** Our own kit doesn't pass an app's type check. No change to the app can fix that, so it is never an answer for the model. */
+export class KitBroken extends Error {
+  override readonly name = "KitBroken"
+}
+
 interface Node {
   readonly type: string
   readonly start: number
@@ -139,8 +144,10 @@ export const compile = async (source: string): Promise<CompileResult> => {
       run([join(root, "node_modules/.bin/tailwindcss"), "-i", join(dir, "app.css"), "-o", join(dir, "out.css"), "--minify"], 40)
     ])
     if (types.code !== 0) {
-      const lines = types.out.split("\n").filter((line) => line.trim() !== "")
-        .map((line) => line.replace(/^.*?app\.ts\((\d+),(\d+)\): error TS\d+: /, "Line $1: ").slice(0, 600))
+      const printed = types.out.split("\n").filter((line) => line.trim() !== "")
+      const ours = printed.filter((line) => /^\S.*error TS\d+: /.test(line) && !/^\S*app\.ts\(\d+,\d+\): /.test(line))
+      if (ours.length > 0) throw new KitBroken(ours.slice(0, 10).join("\n").slice(0, 2000))
+      const lines = printed.map((line) => line.replace(/^.*?app\.ts\((\d+),(\d+)\): error TS\d+: /, "Line $1: ").slice(0, 600))
       return { ok: false, errors: lines.length > 0 ? lines.slice(0, 40) : ["The type check did not finish."] }
     }
     if (css.code !== 0) return { ok: false, errors: [`The styles did not build: ${css.err.slice(0, 600)}`] }

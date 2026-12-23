@@ -50,5 +50,6 @@ They use real browsers, and the ones with `SITE` use a real deployment.
 | `SITE=... bun e2e/hostile.ts` | A bad app can't reach the page, the network or anyone's key |
 | `SITE=... bun e2e/limits.ts` | Someone with only the link can't fill the database or act as the maker |
 | `bun e2e/builder.ts` | Code hidden in an app never runs while it is built |
+| `bun e2e/kit.ts` | A kit that apps can't be built on is stopped before it reaches the builder, and never blamed on an app |
 | `bun e2e/stuck.ts` | An app that never stops doesn't hold up the others |
 | `bun e2e/parts.ts` | The parts that move, a swipe on a sheet, and reduced motion |

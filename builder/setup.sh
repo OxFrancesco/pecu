@@ -6,10 +6,17 @@
 # The machine holds no other key: generated code runs there, in Chromium's sandbox, with the network off.
 set -euo pipefail
 home=/data/home/pecu
-mkdir -p "$home"
-cd "$home"
+# The test site and pecu.app share this machine, so new code only takes over once it builds the samples.
+rm -rf "$home.next"
+mkdir -p "$home.next"
+cd "$home.next"
 base64 -d | tar xz
 bun install --frozen-lockfile 2>&1 | tail -1
+bun builder/check.ts
+rm -rf "$home.before"
+if [ -d "$home" ]; then mv "$home" "$home.before"; fi
+mv "$home.next" "$home"
+cd "$home"
 sudo tee /etc/systemd/system/pecu-builder.service >/dev/null <<UNIT
 [Unit]
 Description=Compiles and tries out Pecu apps

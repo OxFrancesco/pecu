@@ -7,7 +7,7 @@
     "runtime": "bun runtime/build.ts",
     "dev": "bun run runtime && vite",
     "build": "bun run runtime && vite build",
-    "check": "bun run runtime && tsc --noEmit -p tsconfig.json",
+    "check": "bun run runtime && tsc --noEmit -p tsconfig.json && bun builder/check.ts",
     "try": "bun scripts/try.ts",
     "e2e": "bun e2e/two-people.ts",
     "deploy": "static-hosting deploy --build-command 'bun run build'"
