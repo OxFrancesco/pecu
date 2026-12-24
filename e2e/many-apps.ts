@@ -20,7 +20,7 @@ const make = async (one: string) => {
   let last = ""
   for (;;) {
     await Bun.sleep(700)
-    const room = await client.query(api.room.open, { slug, key }).catch(() => undefined)
+    const room = await client.query(api.room.open, { slug, key, apart: true }).catch(() => undefined)
     if (room == null) continue
     const now = room.status === "building" ? room.step ?? "" : room.status
     if (now !== last) steps.push(`${now} ${((Date.now() - began) / 1000).toFixed(0)}s`)

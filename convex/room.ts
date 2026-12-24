@@ -15,7 +15,8 @@ const countsOf = async (ctx: MutationCtx, appId: Id<"apps">) => {
 
 /** The app itself: everything but its code and what people put in it. */
 export const open = query({
-  args: { slug: v.string(), key: v.string() },
+  // `apart`: this page asks for the code with `code`. One that was opened before that existed still gets it here.
+  args: { slug: v.string(), key: v.string(), apart: v.optional(v.boolean()) },
   returns: v.union(
     v.null(),
     v.object({
@@ -25,6 +26,8 @@ export const open = query({
       version: v.number(),
       /** Which code it runs now. `code` has it. */
       current: v.union(v.id("versions"), v.null()),
+      js: v.optional(v.string()),
+      css: v.optional(v.string()),
       /** Null for an app with no end date. */
       expiresAt: v.union(v.number(), v.null()),
       art: v.union(v.string(), v.null()),
@@ -40,11 +43,12 @@ export const open = query({
       changes: v.array(v.object({ id: v.string(), text: v.string(), status: v.string() }))
     })
   ),
-  handler: async (ctx, { slug, key }) => {
+  handler: async (ctx, { slug, key, apart }) => {
     const app = await liveApp(ctx, slug)
     if (app === null) return null
     const who = await whoIs(ctx, key)
     const owner = isOwner(app, who)
+    const version = apart === true || app.current === null ? null : await ctx.db.get(app.current)
     const me = await memberOf(ctx, app, who)
     const first = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(3)
     // Only the card says how many there are, before someone goes in. The counter changes with every row, so for the people inside
@@ -57,6 +61,7 @@ export const open = query({
       step: app.step,
       version: app.version,
       current: app.current,
+      ...(apart === true ? {} : { js: version?.js ?? "", css: version?.css ?? "" }),
       expiresAt: app.expiresAt === NEVER ? null : app.expiresAt,
       art: app.art ?? null,
       guarded: app.guarded === true,

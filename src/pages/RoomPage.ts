@@ -48,7 +48,7 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
     return ({ slug }) => {
       let code: { readonly version: number; readonly js: string; readonly css: string } = { version: 0, js: "", css: "" }
       // The code is most of what an app is, so it comes once for each version and not with every change around it.
-      return backend.watch(api.room.open, { slug, key: deviceKey }).pipe(
+      return backend.watch(api.room.open, { slug, key: deviceKey, apart: true }).pipe(
         Stream.mapEffect((room) =>
           Effect.gen(function*() {
             if (room === null) return null
@@ -56,8 +56,7 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
               const found = yield* backend.watch(api.room.code, { version: room.current }).pipe(Stream.runHead)
               if (found._tag === "Some" && found.value !== null) code = { version: room.version, ...found.value }
             }
-            const { current: _, ...rest } = room
-            return { ...rest, js: code.js, css: code.css }
+            return { ...room, js: code.js, css: code.css }
           })
         )
       ) as Stream.Stream<Room | null>
