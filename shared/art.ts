@@ -39,6 +39,9 @@ export const artFile = (name: string): string => `/art/${name.replaceAll(" ", "-
 /** Width and height of a picture. Two to a byte: 0 is nothing there, 1 to 15 is black to white. */
 export const ART_SIZE = 112
 
+/** Exactly this many bytes, or it isn't a picture. */
+export const ART_BYTES = (ART_SIZE * ART_SIZE) / 2
+
 export interface Picture {
   readonly size: number
   /** 0 to 1, black to white. Only means something where `there` is above 0. */

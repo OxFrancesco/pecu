@@ -7,7 +7,7 @@ import { ConvexError } from "convex/values"
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
 import { COPY } from "../shared/copy.ts"
-import { deviceKey, keepLinkSecret, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
+import { deviceKey, forgetApps, keepLinkSecret, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
 
 /** A failed request, with words for the person using the site. */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: Schema.String }) {}
@@ -91,17 +91,22 @@ export class Backend extends Context.Service<Backend, {
       }
     }
     let token: string | null = null
+    /** The session this browser came with is known. A change after that is someone coming or going. */
+    let started = false
     auth.subscribe(() => {
       const next = auth.getSnapshot()
       if (next.isLoading || next.token === token) return
       const changed = holder(next.token) !== holder(token)
       token = next.token
       // Convex refreshes by itself. It only has to hear about someone coming or going.
-      if (changed) useSession()
+      if (!changed) return
+      if (started) forgetApps()
+      useSession()
     })
     const known = auth.init().then(() => {
+      started = true
       if (auth.getSnapshot().isAuthenticated) useSession()
-    }, () => undefined)
+    }, () => void (started = true))
 
     const begin = async (tokens: Parameters<AuthClient["setSession"]>[0]) => {
       // This tells the listener above, which tells Convex, so whatever comes next already comes from the account.

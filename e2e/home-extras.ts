@@ -144,6 +144,36 @@ const again = async () => {
   await context.close()
 }
 
+/** What the device keeps is damaged, or there is no room for more. The page and signing in go on. */
+const damaged = async () => {
+  const { page } = await phone("damaged", { passkeys: false })
+  await page.addInitScript(() => {
+    if (localStorage.getItem("broken") !== null) return
+    localStorage.setItem("broken", "yes")
+    localStorage.setItem("pecu.mine", "[null, 3, {}, {\"slug\": 1, \"expiresAt\": 9999999999999}]")
+    localStorage.setItem("pecu.pictures", "[null, 7, [\"receipt\", 1], [\"tennis\", \"%%%\"]]")
+  })
+  await page.goto(site)
+  await page.getByLabel(COPY.site.ask, { exact: true }).waitFor({ timeout: 8000 }).then(() => check("damaged storage doesn't stop the page", true), () => check("damaged storage doesn't stop the page", false))
+  await page.evaluate(() => {
+    localStorage.setItem("pecu.pictures", JSON.stringify([["receipt", "A".repeat(200_000)]]))
+    localStorage.removeItem("pecu.mine")
+    let room = 5_000_000
+    let at = 0
+    while (room > 0) {
+      try {
+        localStorage.setItem(`fill${at++}`, "x".repeat(room))
+      } catch {
+        room = Math.floor(room / 2)
+      }
+    }
+  })
+  await page.reload()
+  await page.getByLabel(COPY.site.ask, { exact: true }).waitFor()
+  await page.waitForTimeout(1200)
+  check("with storage full the pictures make room", await page.evaluate("localStorage.getItem('pecu.mine')") === "[]" && await page.evaluate("localStorage.getItem('pecu.pictures')") === null)
+}
+
 const prompts = async () => {
   const { page } = await phone("prompts", { passkeys: false })
   await page.goto(site)
@@ -170,5 +200,5 @@ const prompts = async () => {
   await wide.screenshot({ path: `${out}/computer-prompts.png` })
 }
 
-await Promise.all([onPhone(), onComputer(), calmly(), midway(), again(), prompts()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
+await Promise.all([onPhone(), onComputer(), calmly(), midway(), again(), damaged(), prompts()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
 await finish()

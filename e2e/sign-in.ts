@@ -71,15 +71,24 @@ try {
   await marta.page.getByRole("button", { name: COPY.plan.account }).tap()
   await marta.page.getByRole("button", { name: COPY.plan.signOut }).tap()
   await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 })
-  check("after signing out her apps are off this device", await marta.page.getByText("Dinner bill").count() === 0)
+  await marta.page.waitForTimeout(800)
+  const cards = await marta.page.locator(".cards").allInnerTexts()
+  const stored = String(await marta.page.evaluate("localStorage.getItem('pecu.mine')"))
+  check("after signing out her apps are off this device", cards.length === 0 && !stored.includes("Dinner"), `${cards.join()} ${stored.slice(0, 80)}`)
+  // Left behind by someone whose session ended without signing out: the next one to sign in must not see it, not for a moment.
+  await marta.page.evaluate(() => {
+    localStorage.setItem("pecu.mine", JSON.stringify([{ slug: "someoneels", title: "Not hers", status: "ready", expiresAt: Date.now() + 9e7, art: null, changing: false, guarded: false, kept: false }]))
+  })
   // Her app no longer asks people to sign in, so it needs its own way back for its maker.
   await marta.page.goto(app)
   await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 }).then(() => check("signed out, her own app offers to sign in", true), () => check("signed out, her own app offers to sign in", false))
   check("and she can't change it until then", await marta.page.getByRole("button", { name: COPY.site.edit, exact: true }).count() === 0)
-  await marta.page.goto(site)
   await marta.page.getByRole("button", { name: COPY.signIn.title }).tap()
   await marta.page.getByRole("button", { name: COPY.signIn.havePasskey }).tap()
-  await sees("her passkey brings them back", marta.page, "Dinner bill")
+  await marta.page.getByRole("button", { name: COPY.site.edit, exact: true }).waitFor({ timeout: 8000 }).then(() => check("signed in there, it is hers again", true), () => check("signed in there, it is hers again", false))
+  check("someone else's list is gone from this device", await marta.page.evaluate("localStorage.getItem('pecu.mine')") === null)
+  await marta.page.goto(site)
+  await marta.page.locator(".cards").getByText("Dinner bill").waitFor({ timeout: 8000 }).then(() => check("her passkey brings them back", true), () => check("her passkey brings them back", false))
   await marta.page.screenshot({ path: `${out}/back-home.png` })
 } catch (error) {
   problems.push(String(error).slice(0, 500))

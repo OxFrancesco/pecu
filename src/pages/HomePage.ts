@@ -27,12 +27,11 @@ type Mine = typeof Mine.Type
 class MyApps extends Query.StreamService<MyApps>()("home/MyApps", { success: Schema.Array(Mine) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    const known = Schema.decodeUnknownOption(Schema.Array(Mine))
-    return () => {
-      const live = (backend.watch(api.apps.mine, { key: deviceKey }) as Stream.Stream<ReadonlyArray<Mine>>).pipe(Stream.tap((apps) => Effect.sync(() => rememberApps(apps))))
-      const before = known(keptApps())
-      return Option.isSome(before) && before.value.length > 0 ? Stream.concat(Stream.make(before.value), live) : live
-    }
+    return () =>
+      (backend.watch(api.apps.mine, { key: deviceKey }) as Stream.Stream<ReadonlyArray<Mine>>).pipe(Stream.map((apps) => {
+        rememberApps(apps)
+        return apps
+      }))
   }))
 }
 
@@ -162,7 +161,12 @@ const GetReady = Command.make("GetReady", {}, () => Effect.sync(warmUp))
 
 const Go = Router.navigable(AppRoute)
 
-const mineOf = (result: AsyncResult.AsyncResult<ReadonlyArray<Mine>, unknown>) => AsyncResult.isSuccess(result) ? result.value : null
+/** The apps as they are. Until the server says, as this device last saw them. */
+const mineOf = (result: AsyncResult.AsyncResult<ReadonlyArray<Mine>, unknown>, before: ReadonlyArray<Mine> | null) => AsyncResult.isSuccess(result) ? result.value : before
+const lastSeen = () => {
+  const apps = Schema.decodeUnknownOption(Schema.Array(Mine))(keptApps())
+  return Option.isSome(apps) && apps.value.length > 0 ? apps.value : null
+}
 
 /** What was just dragged is there at once. Anything newer than that order comes first. */
 const inOrder = (listed: ReadonlyArray<Mine>, order: ReadonlyArray<string>): ReadonlyArray<Mine> =>
@@ -229,6 +233,8 @@ export const HomePage = Html.component({
     code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
     /** The app the plan is opened to keep, or null for the account. */
     keeping: Schema.NullOr(Schema.String),
+    /** The apps this device last saw, for the time before the server answers. */
+    before: Schema.NullOr(Schema.Array(Mine)),
     /** Whose settings are open. The card stays when they close, because they still show it on their way out. */
     card: Schema.String,
     held: Schema.Boolean,
@@ -253,7 +259,7 @@ export const HomePage = Html.component({
 }).make({
   init: ($) => {
     const start = $.set({
-      request: "", sending: false, error: "", plan: false, whatsapp: false, code: null, keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
@@ -280,21 +286,21 @@ export const HomePage = Html.component({
     HeldCard: ($, { slug, how }) => $.evolve({ card: slug, held: true, how, copied: false, deleting: false }),
     ClosedCard: ($) => $.model.held ? $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)) : $.model,
     Arranged: ($, { slugs, slug }) =>
-      $.evolve({ order: slugs, moves: $.model.moves + 1, said: COPY.site.moved(nameOf(mineOf($.queries.mine)?.find((app) => app.slug === slug)), slugs.indexOf(slug) + 1, slugs.length) })
+      $.evolve({ order: slugs, moves: $.model.moves + 1, said: COPY.site.moved(nameOf(mineOf($.queries.mine, $.model.before)?.find((app) => app.slug === slug)), slugs.indexOf(slug) + 1, slugs.length) })
         .run(Arrange.make({ slugs, move: $.model.moves + 1 })),
     ClickedMove: ($, { by }) => {
-      const slugs = inOrder(mineOf($.queries.mine) ?? [], $.model.order).map((app) => app.slug)
+      const slugs = inOrder(mineOf($.queries.mine, $.model.before) ?? [], $.model.order).map((app) => app.slug)
       const slug = $.model.card
       const at = slugs.indexOf(slug)
       const to = at + by
       if (at < 0 || to < 0 || to >= slugs.length) return $.model
       slugs.splice(to, 0, ...slugs.splice(at, 1))
-      return $.evolve({ held: false, order: slugs, moves: $.model.moves + 1, said: COPY.site.moved(nameOf(mineOf($.queries.mine)?.find((app) => app.slug === slug)), to + 1, slugs.length) })
+      return $.evolve({ held: false, order: slugs, moves: $.model.moves + 1, said: COPY.site.moved(nameOf(mineOf($.queries.mine, $.model.before)?.find((app) => app.slug === slug)), to + 1, slugs.length) })
         .run(Arrange.make({ slugs, move: $.model.moves + 1 })).run(FocusCard.make({ slug }).pipe(Command.asNoop))
     },
     // A newer order may already be on its way.
     CompletedArrange: ($, { move }) => move === $.model.moves ? $.evolve({ order: [] }) : $.model,
-    ClickedShare: ($) => $.evolve({}).run(Share.make({ slug: $.model.card, title: mineOf($.queries.mine)?.find((app) => app.slug === $.model.card)?.title ?? "" })),
+    ClickedShare: ($) => $.evolve({}).run(Share.make({ slug: $.model.card, title: mineOf($.queries.mine, $.model.before)?.find((app) => app.slug === $.model.card)?.title ?? "" })),
     CompletedShare: ($, { copied }) => copied ? $.evolve({ copied: true }) : $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     ClickedChange: ($) => $.evolve({ held: false, changing: true, change: "" }),
     ClosedChange: ($) => $.evolve({ changing: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
@@ -306,7 +312,7 @@ export const HomePage = Html.component({
     ClickedLetGo: ($) => $.evolve({ held: false }).run(Manage.make({ slug: $.model.card, title: "", what: "letGo" })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     ClickedDelete: ($) => $.evolve({ deleting: true, copied: false }),
     ClickedConfirmDelete: ($) => {
-      const mine = inOrder(mineOf($.queries.mine) ?? [], $.model.order)
+      const mine = inOrder(mineOf($.queries.mine, $.model.before) ?? [], $.model.order)
       const at = mine.findIndex((app) => app.slug === $.model.card)
       return $.evolve({ held: false })
         .run(Manage.make({ slug: $.model.card, title: nameOf(mine[at]), what: "remove" }))
@@ -322,7 +328,7 @@ export const HomePage = Html.component({
     model.copied && Subscription.make("copied", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("1200 millis"), HomeMessage.ClosedCard())))
   ],
   view: (h, model) => {
-    const listed = mineOf(h.queries.mine)
+    const listed = mineOf(h.queries.mine, model.before)
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
     const signedIn = AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null

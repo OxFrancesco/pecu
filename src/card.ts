@@ -1,5 +1,5 @@
 import qrcode from "qrcode-generator"
-import { artFile, type Picture, readArt } from "../shared/art.ts"
+import { ART_BYTES, artFile, type Picture, readArt } from "../shared/art.ts"
 import { chance, clamp, type Look, makeScene, smooth, type Tap, threshold } from "../shared/scene.ts"
 import { keptPicture, rememberPicture } from "./device.ts"
 import { type Board, calm, CELL, clock, lightness, makeBoard, makeSwarm, packed, type Swarm } from "./dots.ts"
@@ -22,7 +22,7 @@ const pictureNow = (name: string): Picture | null => {
   const known = here.get(name)
   if (known !== undefined) return known
   const bytes = keptPicture(name)
-  if (bytes === null) return null
+  if (bytes?.length !== ART_BYTES) return null
   const picture = readArt(bytes)
   here.set(name, picture)
   return picture
@@ -34,6 +34,8 @@ export const loadPicture = (name: string): Promise<Picture | null> => {
   const loading = now !== null ? Promise.resolve(now) : fetch(artFile(name)).then(async (response) => {
     if (!response.ok) return null
     const bytes = new Uint8Array(await response.arrayBuffer())
+    // An error page with a good status is no picture.
+    if (bytes.length !== ART_BYTES) return null
     const picture = readArt(bytes)
     here.set(name, picture)
     rememberPicture(name, bytes)
@@ -318,8 +320,7 @@ export const liveCard = (node: HTMLElement, options: {
     scene.setPicture(ready)
     formed = 1
     printed = 1
-  }
-  usePicture(look.art)
+  } else usePicture(look.art)
   draw(clock())
   run()
 

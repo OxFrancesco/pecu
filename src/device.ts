@@ -6,12 +6,25 @@ const read = (name: string): string | null => {
     return null
   }
 }
-const save = (name: string, value: string) => {
+/** The last pictures shown here, newest first, so the next visit draws them without asking for them. About 8 KB each. */
+let kept: ReadonlyArray<readonly [name: string, bytes: string]> | null = null
+/** They signed out and the page is about to load again. What still comes in for them is not kept. */
+let left = false
+const put = (name: string, value: string): boolean => {
   try {
     localStorage.setItem(name, value)
+    return true
   } catch {
-    // A private window without storage: the key lasts as long as the page.
+    // A private window without storage: the key lasts as long as the page. Or it is full.
+    return false
   }
+}
+const save = (name: string, value: string) => {
+  if (put(name, value)) return
+  // The pictures are the only big thing in there, and they can be fetched again.
+  kept = []
+  forget("pecu.pictures")
+  put(name, value)
 }
 const forget = (name: string) => {
   try {
@@ -30,7 +43,11 @@ if (known === null) save("pecu.key", deviceKey)
  * The next person to use this device is not its last one. The key stays: it opens nothing that belongs to an account, and
  * an app nobody has claimed yet would be lost with it.
  */
-export const forgetDevice = () => ["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine"].forEach(forget)
+export const forgetDevice = () => {
+  left = true
+  kept = []
+  ;["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine"].forEach(forget)
+}
 
 export const rememberedName = (): string => read("pecu.name") ?? ""
 export const rememberName = (name: string) => save("pecu.name", name)
@@ -53,12 +70,10 @@ const parse = <A>(name: string, or: A): A => {
   }
 }
 
-/** The last pictures shown here, newest first, so the next visit draws them without asking for them. About 8 KB each. */
-let kept: ReadonlyArray<readonly [name: string, bytes: string]> | null = null
 const keptPictures = () => {
   if (kept === null) {
     const read = parse<unknown>("pecu.pictures", [])
-    kept = Array.isArray(read) ? read : []
+    kept = Array.isArray(read) ? read.filter((one) => Array.isArray(one) && typeof one[0] === "string" && typeof one[1] === "string") : []
   }
   return kept
 }
@@ -71,18 +86,23 @@ export const keptPicture = (name: string): Uint8Array | null => {
   }
 }
 export const rememberPicture = (name: string, bytes: Uint8Array) => {
+  if (left) return
   kept = [[name, btoa(String.fromCharCode(...bytes))] as const, ...keptPictures().filter(([one]) => one !== name)].slice(0, 24)
-  save("pecu.pictures", JSON.stringify(kept))
+  while (kept.length > 0 && !put("pecu.pictures", JSON.stringify(kept))) kept = kept.slice(0, -4)
 }
 
 /** Someone's apps as they last were, so their cards are there before the server answers. It always has the last word. */
 interface KeptApp { readonly slug: string; readonly expiresAt: number }
-export const rememberApps = (apps: ReadonlyArray<KeptApp>) => save("pecu.mine", JSON.stringify(apps))
+export const rememberApps = (apps: ReadonlyArray<KeptApp>) => {
+  if (!left) save("pecu.mine", JSON.stringify(apps))
+}
 /** Without the ones that ended since. Null on a device that never had a list. */
 export const keptApps = (): ReadonlyArray<KeptApp> | null => {
   const apps = parse<unknown>("pecu.mine", null)
-  return Array.isArray(apps) ? (apps as ReadonlyArray<KeptApp>).filter((app) => app.expiresAt > Date.now()) : null
+  return Array.isArray(apps) ? (apps as ReadonlyArray<KeptApp | null>).filter((app): app is KeptApp => typeof app?.expiresAt === "number" && app.expiresAt > Date.now()) : null
 }
+/** Someone else is here now, or nobody. */
+export const forgetApps = () => forget("pecu.mine")
 /** An app that is gone must not show up again for the moment before the server answers. */
 export const forgetApp = (slug: string) => {
   const apps = keptApps()
