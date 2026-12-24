@@ -76,6 +76,13 @@ export const passOf = async (app: Doc<"apps">): Promise<string | null> => {
   return Array.from(new Uint8Array(mark), (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+/** Takes as long for a wrong one as for the right one. */
+export const isPass = (given: string, real: string): boolean => {
+  let wrong = given.length ^ real.length
+  for (let at = 0; at < real.length; at++) wrong |= (given.charCodeAt(at) || 0) ^ real.charCodeAt(at)
+  return wrong === 0
+}
+
 const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 /** Ten random characters: about 49 bits, so a link can't be guessed. */
 export const newSlug = (): string =>

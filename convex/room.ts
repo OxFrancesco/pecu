@@ -2,7 +2,7 @@ import { v } from "convex/values"
 import type { Doc, Id } from "./_generated/dataModel"
 import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
 import { jsonBytes } from "../shared/plain"
-import { deviceMember, isOwner, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
+import { deviceMember, isOwner, isPass, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
 import { limits } from "./limits"
 
 const person = v.object({ id: v.string(), name: v.string() })
@@ -127,7 +127,7 @@ export const shared = query({
   handler: async (ctx, { slug, pass }) => {
     const app = await liveApp(ctx, slug)
     const real = app === null ? null : await passOf(app)
-    return app === null || real === null || pass !== real ? null : await insideOf(ctx, app)
+    return app === null || real === null || !isPass(pass, real) ? null : await insideOf(ctx, app)
   }
 })
 

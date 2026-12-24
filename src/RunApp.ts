@@ -58,14 +58,16 @@ export const RunApp = Mount.makeStream(
         // Rows and the writes they already hold go together, a moment later, so an app never sees one without the other.
         const written = new WeakMap<HTMLIFrameElement, Array<number>>()
         const waiting = new Set<HTMLIFrameElement>()
+        let fresh = false
         const sendState = (frame: HTMLIFrameElement) => {
           if (waiting.has(frame)) return
           waiting.add(frame)
           setTimeout(() => {
             waiting.delete(frame)
             if (shared === null) return
-            send(frame, { type: "state", state: { me: args.me, ...shared }, written: written.get(frame) ?? [] })
-            written.delete(frame)
+            // Right after asking anew these are still the rows from before, so a write isn't in them yet.
+            send(frame, { type: "state", state: { me: args.me, ...shared }, written: fresh ? written.get(frame) ?? [] : [] })
+            if (fresh) written.delete(frame)
           }, 0)
         }
         const frames = () => [...node.querySelectorAll("iframe")]
@@ -73,17 +75,26 @@ export const RunApp = Mount.makeStream(
         let stopHearing = () => {}
         const hear = (pass: string | null) => {
           stopHearing()
+          fresh = false
           let on = true
+          let alone: ReturnType<typeof setTimeout> | undefined
           const use = (state: typeof shared) => {
             if (!on) return
+            fresh = true
             shared = state
             frames().forEach(sendState)
           }
           const stop = pass === null
             ? backend.onUpdate(api.room.state, { slug: args.slug, key: deviceKey }, use)
-            : backend.onUpdate(api.room.shared, { slug: args.slug, pass }, (state) => state === null ? queueMicrotask(() => { if (on) hear(null) }) : use(state))
+            : backend.onUpdate(api.room.shared, { slug: args.slug, pass }, (state) => {
+              clearTimeout(alone)
+              // Mostly the app is gone, or a new pass is a moment behind.
+              if (state === null) alone = setTimeout(() => { if (on) hear(null) }, 150)
+              else use(state)
+            })
           stopHearing = () => {
             on = false
+            clearTimeout(alone)
             stop()
           }
         }
