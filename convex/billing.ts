@@ -61,23 +61,25 @@ export const mayCheckout = internalMutation({
   handler: async (ctx, args) => (await limits.limit(ctx, "checkout", { key: args.user })).ok
 })
 
-/** What Stripe says about someone's plan, and what follows from it for their apps. "nothing" when they paid for an app that is gone. */
+/**
+ * What Stripe says about someone's plan, and what follows from it for their apps. `covers` is how many apps it pays for.
+ * "nothing" when they just paid for an app that is gone.
+ */
 export const setPlan = internalMutation({
-  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), slug: v.union(v.string(), v.null()) },
+  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), covers: v.number(), fresh: v.boolean(), slug: v.union(v.string(), v.null()) },
   returns: v.union(v.literal("set"), v.literal("nothing")),
-  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, late, slug }) => {
+  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, late, covers, fresh, slug }) => {
     const known = await ctx.db.get(user)
     if (known === null) return "set" as const
     // An older plan that ended says nothing about the one they have now.
     if (!paying && known.subscription !== undefined && known.subscription !== subscription) return "set" as const
     const apps = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user)).order("desc").take(300)
     const live = apps.filter((app) => app.expiresAt > Date.now())
-    if (paying && known.paying !== true && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
+    if (paying && known.paying !== true && fresh && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
     await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late })
     if (paying && known.paying !== true) {
-      // The app they were in when they paid comes first, then the newest. Paying by the app, it is only that one.
-      const asked = live.filter((app) => app.slug === slug)
-      const first = plan === "each" ? asked : [...asked, ...live.filter((app) => app.slug !== slug)].slice(0, planOf(plan).included)
+      // The app they were in when they paid comes first, then the newest.
+      const first = [...live.filter((app) => app.slug === slug), ...live.filter((app) => app.slug !== slug)].slice(0, covers)
       for (const app of first) if (app.kept !== true) await expireAt(ctx, app, NEVER)
     }
     if (!paying) for (const app of live) if (app.kept === true) await expireAt(ctx, app, Date.now() + LIFE)
@@ -97,13 +99,31 @@ export const expectPlan = internalMutation({
   }
 })
 
-/** Gives back what someone paid to start a plan. Pecu's live key may not read bills, so this looks at the customer's payments. */
+/**
+ * Ends a plan that was just paid for and has nothing to keep. A payment goes back to where it came from, and what was paid from
+ * credit becomes credit again. Pecu's live key may not read bills, but every payment names the bill it was for.
+ */
 const giveBack = async (client: Stripe, plan: Stripe.Subscription) => {
-  const paid = await client.paymentIntents.list({ customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id, created: { gte: plan.created - 300 }, limit: 10 })
-  const first = paid.data.find((one) => one.status === "succeeded")
-  // Nothing was paid when a code made it free.
-  if (first !== undefined) await client.refunds.create({ payment_intent: first.id, metadata: { app: TAG } }, { idempotencyKey: `pecu-back-${first.id}` })
+  const customer = typeof plan.customer === "string" ? plan.customer : plan.customer.id
+  const bill = typeof plan.latest_invoice === "string" ? plan.latest_invoice : plan.latest_invoice?.id
+  const payments = await client.paymentIntents.list({ customer, limit: 20 })
+  const payment = payments.data.find((one) => one.status === "succeeded" && bill !== undefined && one.payment_details?.order_reference === bill)
+  if (payment === undefined) {
+    await client.subscriptions.cancel(plan.id, { prorate: true, invoice_now: true })
+    return
+  }
+  // When this fails the plan stays, so that Stripe's next message tries again.
+  await client.refunds.create({ payment_intent: payment.id, metadata: { app: TAG } }, { idempotencyKey: `pecu-back-${payment.id}` }).catch((error) => {
+    if (!(error instanceof Stripe.errors.StripeError) || error.code !== "charge_already_refunded") throw error
+  })
+  await client.subscriptions.cancel(plan.id)
 }
+
+/** How many apps a plan pays for on Stripe. */
+const coveredBy = (plan: Stripe.Subscription) =>
+  planOf(planIn(plan)).included + (plan.items.data.find((item) => item.price.id === prices().extra)?.quantity ?? 0)
+/** A first payment is made within a day of starting. One that comes later is for a plan that was already theirs. */
+const JUST = 25 * 60 * 60 * 1000
 
 /** `held` when the caller already has this person's plan to itself. */
 const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false): Promise<void> => {
@@ -133,13 +153,12 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
       plan: planIn(plan),
       endsAt: ends === null ? null : ends * 1000,
       late: plan.status === "past_due",
+      covers: coveredBy(plan),
+      fresh: Date.now() - plan.created * 1000 < JUST,
       slug: plan.metadata.slug ?? null
     })
-    if (told === "nothing") {
-      // The one app they paid for was deleted while Stripe's page was open. The money goes back and there is no plan.
-      await giveBack(client, plan).catch(() => report("RefundFailed", { where: "billing" }))
-      await client.subscriptions.cancel(plan.id)
-    }
+    // The one app they paid for was deleted while Stripe's page was open.
+    if (told === "nothing") await giveBack(client, plan)
   }
   await (held ? read() : alone(ctx, user, read))
 }
@@ -346,9 +365,10 @@ const matchExtras = (ctx: ActionCtx, id: Id<"users">, asked = false): Promise<"d
         await readPlan(ctx, client, now.id, true)
         return "over"
       }
+      // Also when another job has told Stripe already: the app goes back, and the next look takes its price off again.
+      if (asked && now.status === "past_due" && kept > planOf(planIn(now)).included) throw sorry(COPY.plan.lateBlocked)
       const items = changesTo(now, wanted)
       if (items === null) return "done"
-      if (asked && now.status === "past_due") throw sorry(COPY.plan.lateBlocked)
       await still()
       await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
     }

@@ -172,9 +172,25 @@ try {
   check("an ending plan offers no switch", await page.getByRole("radio").count() === 0)
   await shot("5-ending")
   // An unpaid bill, as Stripe would tell it.
-  await run("billing:setPlan", { user: user._id, customer, subscription, paying: true, plan: "each", endsAt: null, late: true, slug: eighth })
+  await run("billing:setPlan", { user: user._id, customer, subscription, paying: true, plan: "each", endsAt: null, late: true, covers: 1, fresh: false, slug: eighth })
   await sees("a failed payment is shown", page, COPY.plan.late)
   await shot("6-late")
+
+  await page.goto(`${site}/a/${slug}`)
+  await appOf(page).locator("main").waitFor({ timeout: 12_000 })
+  await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.plan.keepExtra }).tap()
+  await sees("nobody keeps one more while a bill is unpaid", page, COPY.plan.lateBlocked)
+  check("and nothing was added", await run("billing:keptCount", { user: user._id }) === 1)
+  await shot("7-late-keep")
+
+  // A plan that stopped for an unpaid bill, and the bill is paid at last. The app it started with is long gone.
+  const told = { user: user._id, customer, subscription, plan: "each", endsAt: null, late: false, covers: 1, fresh: false, slug: "aaaaaaaaaa" }
+  await run("billing:setPlan", { ...told, paying: false })
+  check("a plan that comes back is not a new one", await run("billing:setPlan", { ...told, paying: true }) === "set")
+  await Bun.sleep(3000)
+  check("so it stays, with an app", (await stripe.subscriptions.retrieve(subscription!)).status === "active" && await run("billing:keptCount", { user: user._id }) === 1)
 
   await stripe.subscriptions.cancel(subscription!)
   await until("when the plan ends, kept apps get a week", async () => {
@@ -193,6 +209,15 @@ try {
     const charges = await stripe.charges.list({ customer, limit: 1 })
     return charges.data[0]!.refunded && back.data.some((one) => one.charge === charges.data[0]!.id)
   })
+  const refunds = async () => (await stripe.charges.list({ customer, limit: 20 })).data.filter((one) => one.refunded).length
+  check("and no other payment went back", await refunds() === 1)
+  // The same, paid from credit: that becomes credit again, and no card payment goes back.
+  await stripe.customers.update(customer, { balance: -5000 })
+  const credit = await stripe.subscriptions.create({ customer, items: [{ price: again.items.data[0]!.price.id, quantity: 1 }], metadata: { app: "pecu", user: user._id, slug: "aaaaaaaaaa" } })
+  subscription = credit.id
+  await until("paid from credit it ends too", async () => (await stripe.subscriptions.retrieve(credit.id)).status === "canceled", 20)
+  await until("and the credit comes back", async () => (await stripe.invoices.list({ customer, subscription: credit.id })).data.some((one) => one.total <= -390))
+  check("without a refund to the card", await refunds() === 1)
   check("and Pecu has no plan for them", (await run("testing:owner", { slug: eighth })).paying === false)
 } catch (error) {
   problems.push(String(error).slice(0, 500))

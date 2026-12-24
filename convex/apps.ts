@@ -1,4 +1,5 @@
 import { v } from "convex/values"
+import { COPY } from "../shared/copy"
 import { planOf } from "../shared/plan"
 import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
@@ -239,7 +240,10 @@ export const mayKeep = internalMutation({
     if (!(await isPaying(ctx, user))) return { kind: "plan" as const }
     if (app.kept === true) return { kind: "already" as const, user }
     // Nothing that costs more happens before its maker has seen the price and said yes.
-    if (await keptBy(ctx, user) >= await includedFor(ctx, user) && !extra) return { kind: "extra" as const }
+    if (await keptBy(ctx, user) >= await includedFor(ctx, user)) {
+      if (!extra) return { kind: "extra" as const }
+      if ((await ctx.db.get(user))?.late === true) throw sorry(COPY.plan.lateBlocked)
+    }
     const keptAt = Math.max(Date.now(), (app.keptAt ?? 0) + 1)
     await ctx.db.patch(app._id, { ownerId: user, keptAt })
     await expireAt(ctx, app, NEVER)
