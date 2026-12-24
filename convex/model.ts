@@ -18,7 +18,7 @@ export const MODEL = process.env.PECU_MODEL ?? "~deepseek/deepseek-flash-latest:
 const THINKING = (process.env.PECU_THINKING ?? "low") as Thinking
 
 interface Chunk {
-  readonly choices?: ReadonlyArray<{ readonly delta?: { readonly content?: string | null; readonly reasoning?: string | null } }>
+  readonly choices?: ReadonlyArray<{ readonly delta?: { readonly content?: string | null; readonly reasoning?: string | null }; readonly finish_reason?: string | null }>
   readonly error?: { readonly message?: string }
   readonly usage?: { readonly cost?: number; readonly completion_tokens?: number }
 }
@@ -32,11 +32,12 @@ export interface AskOptions {
   readonly onUsage?: (usage: NonNullable<Chunk["usage"]>) => void
 }
 
-/** Reads a reply sent as server-sent events, a line at a time. */
-const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Promise<string> => {
+/** Reads a reply sent as server-sent events, a line at a time, and why it ended: null when the line just went quiet. */
+const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Promise<{ readonly text: string; readonly finish: string | null }> => {
   const decoder = new TextDecoder()
   const reader = body.getReader()
   let text = ""
+  let finish: string | null = null
   let thought = 0
   let rest = ""
   for (;;) {
@@ -52,12 +53,24 @@ const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Prom
       const delta = chunk.choices?.[0]?.delta
       thought += delta?.reasoning?.length ?? 0
       text += delta?.content ?? ""
+      finish = chunk.choices?.[0]?.finish_reason ?? finish
       options.onProgress?.(thought + text.length, text !== "")
     }
-    if (done) return text
+    if (done) return { text, finish }
   }
 }
 
+/** What is wrong with a reply that had to be JSON, or null. Never the reply itself: it can quote what people typed. */
+const notJson = (text: string, finish: string | null): string | null => {
+  try {
+    JSON.parse(text)
+    return null
+  } catch {
+    return finish === "length" ? "JSON cut off at the limit" : finish === null ? "JSON broke off" : "not JSON"
+  }
+}
+
+/** With a schema, a reply that isn't JSON counts as no reply and is asked for again. */
 export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =>
   Effect.tryPromise({
     try: async (signal) => {
@@ -83,8 +96,10 @@ export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =
       if (!response.ok || response.body === null) {
         throw new ModelFailed({ reason: `status ${response.status}`, again: response.status === 429 || response.status >= 500 })
       }
-      const text = await read(response.body, options)
+      const { text, finish } = await read(response.body, options)
       if (text.trim() === "") throw new ModelFailed({ reason: "empty reply", again: true })
+      const wrong = options.schema === undefined ? null : notJson(text, finish)
+      if (wrong !== null) throw new ModelFailed({ reason: wrong, again: true })
       return text
     },
     catch: (error) => error instanceof ModelFailed ? error : new ModelFailed({ reason: error instanceof Error ? error.name : "unknown", again: true })
