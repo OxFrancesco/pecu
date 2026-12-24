@@ -79,7 +79,8 @@ const windows = async () => {
       const cell = box.height / canvas.height
       let clear = true
       for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
-        if (data[(y * canvas.width + x) * 4 + 3]! === 0) continue
+        // The first pixel is bare paper.
+        if (Math.abs(data[(y * canvas.width + x) * 4]! - data[0]!) < 40) continue
         const px = box.left + x * cell
         const py = box.top + y * cell
         if (py < bar.bottom - 8 && (px < bar.right || px > nav.left)) clear = false
@@ -96,7 +97,8 @@ const windows = async () => {
     note.empty = 0
     const look = () => {
       const canvas = document.querySelector<HTMLCanvasElement>(".hero-dots canvas")
-      if (canvas === null || !canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((one) => one > 0)) note.empty++
+      const data = canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data
+      if (data === undefined || !data.some((one, at) => at % 4 === 0 && Math.abs(one - data[0]!) > 40)) note.empty++
       requestAnimationFrame(look)
     }
     look()

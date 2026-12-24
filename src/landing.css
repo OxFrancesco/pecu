@@ -30,7 +30,6 @@
 
 .landing-hero { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--gutter) 24px; text-align: center; }
 .hero-dots { position: relative; width: calc(100% + var(--gutter) * 2); max-width: 1200px; height: 196px; margin-top: -44px; color: var(--foreground); }
-.hero-dots > .dots { width: 100%; height: 100%; }
 .landing-lead { margin-top: 16px; max-width: 350px; font-size: var(--lead); line-height: var(--lead-line); font-weight: 450; letter-spacing: -0.025em; color: var(--muted-foreground); text-wrap: balance; }
 .landing-lead > span { color: var(--foreground); }
 .landing-form { width: 100%; max-width: 560px; margin-top: 24px; text-align: left; }
@@ -86,22 +85,19 @@
 /* The mascot carries the one app over to the second screen. The pick shows on the first, then on the other. */
 .two-bills > .bill .bill-check, .two-bills > .bill .bill-note { transition-delay: 900ms; }
 .two-bills > .bill:last-child .bill-check, .two-bills > .bill:last-child .bill-note { transition-delay: 1080ms; }
-.crosser { position: absolute; top: 5px; left: 25%; translate: -50% 0; width: 32px; }
-.crosser > svg { display: block; width: 100%; height: auto; overflow: visible; }
-/* Over to the second screen at once, and then back and forth between the two for as long as someone looks. */
-.two-bills[data-seen] > .crosser { animation: cross 9s infinite; }
-.two-bills[data-seen] > .crosser > svg { animation: turn-round 9s steps(1) infinite; }
-@keyframes cross { 0% { left: 25%; animation-timing-function: steps(14); } 9%, 50% { left: 75%; animation-timing-function: steps(14); } 59%, 100% { left: 25%; } }
-@keyframes turn-round {
-  0%, 3%, 6% { transform: none; } 1.5%, 4.5%, 7.5% { transform: translateY(-2px); } 9% { transform: none; }
-  50%, 53%, 56% { transform: scaleX(-1); } 51.5%, 54.5%, 57.5% { transform: scaleX(-1) translateY(-2px); } 59% { transform: scaleX(-1); } 99% { transform: none; }
-}
+.crosser { position: absolute; left: 0; right: 0; top: 0; height: 35px; --unit: 0.55; }
+.crosser > svg { position: absolute; left: 75%; bottom: 0; width: 32px; height: auto; translate: -50% 0; }
+.crosser-way { position: absolute; inset: 0; }
+/* The one that walks is drawn over the one that stands still: never both. */
+.crosser:has(> [data-stage]) > svg, .kept-row > span:has(> [data-stage]) > .kept { visibility: hidden; }
+.stage { display: block; width: 100%; height: 100%; }
 @media (min-width: 600px) {
   .two-bills { gap: 24px; max-width: 500px; padding-top: 50px; }
   .two-bills > .bill { min-height: 284px; padding: 18px; font-size: 15px; line-height: 22px; }
   .two-bills .bill-title, .one-bill .bill-title { font-size: 16px; line-height: 22px; }
   .bill-item { min-height: 40px; }
-  .crosser { width: 48px; }
+  .crosser { height: 51px; --unit: 0.8276; }
+  .crosser > svg { width: 48px; }
 }
 
 .one-bill { display: flex; flex-direction: column; align-items: center; gap: 24px; width: 100%; }
@@ -139,14 +135,11 @@
   .price dd > span, .landing-price .price-note { font-size: 16px; line-height: 23px; }
   .landing-price .price-button { width: auto; }
 }
-/* The first folded card gets up, looks around and sits down again, every now and then. */
-.kept-legs, .kept-eyes { opacity: 0; }
-.kept-eyes { fill: var(--background); }
-.landing-price[data-seen] .kept-walks { animation: get-up 7s steps(1) 300ms infinite; }
-.landing-price[data-seen] .kept-legs, .landing-price[data-seen] .kept-eyes { animation: show-up 7s steps(1) 300ms infinite; }
-.kept-legs, .kept-eyes { transform-origin: 36px 38px; }
-@keyframes get-up { 0%, 34%, 100% { translate: 0 0; } 2% { translate: 0 -75%; } 7% { translate: 6px -80%; } 12% { translate: 12px -75%; } 20% { translate: 6px -80%; } 26% { translate: 0 -75%; } }
-@keyframes show-up { 0%, 34%, 100% { opacity: 0; } 2% { opacity: 1; transform: none; } 7% { opacity: 1; transform: scaleX(-1); } 12% { opacity: 1; transform: none; } 20% { opacity: 1; transform: scaleX(-1); } 26% { opacity: 1; transform: none; } }
+/* The first folded card gets up, takes two steps and sits down again. src/hero.ts draws it here, and it needs room to do so. */
+.kept-row > span { position: relative; }
+.kept-walks { position: absolute; z-index: 1; left: -24px; bottom: 0; width: 220px; height: 60px; pointer-events: none; --unit: 0.875; }
+@media (max-width: 359px) { .kept-walks { --unit: 0.75; } }
+@media (min-width: 960px) { .kept-walks { --unit: 1; } }
 
 .landing-end { display: flex; flex-direction: column; gap: 8px; padding-block: 32px calc(32px + env(safe-area-inset-bottom, 0px)); }
 .landing-keep, .landing-end { position: relative; }
@@ -160,9 +153,6 @@
 .landing > * , .landing-first > *, .landing-hero > * { transition: opacity var(--duration-ui) var(--ease-out); }
 html[data-flight] .landing > *, html[data-flight] .landing-first > *, html[data-flight] .landing-hero > * { opacity: 0; transition-duration: var(--duration-exit); }
 @media (prefers-reduced-motion: reduce) {
-  .crosser, .crosser > svg { animation: none !important; }
-  .two-bills > .crosser { left: 75%; }
   .bill-check, .bill-note, .bill-tip { transition: none !important; }
   .bill-tip { translate: 0 0 !important; }
-  .landing-price[data-seen] .kept-walks, .landing-price[data-seen] .kept-legs, .landing-price[data-seen] .kept-eyes { animation: none; }
 }

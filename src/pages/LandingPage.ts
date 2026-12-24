@@ -11,7 +11,7 @@ import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { Backend } from "../Backend.ts"
 import { calm } from "../dots.ts"
 import { warmUp } from "../flight.ts"
-import { Seen, ShowHero } from "../hero.ts"
+import { Seen, ShowHero, Walks } from "../hero.ts"
 import { GitHub, Logo, Mark, Partners, SmallPass } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
@@ -73,15 +73,11 @@ const Bill = <M>(h: Html.H<M>, options: { readonly picked: boolean; readonly not
     options.note !== "" && h.div.class("bill-note").attr("data-shown", options.picked ? "" : undefined).children(options.note)
   )
 
-/** The mascot's body without its legs is a folded card. One of them gets up. */
-const FoldedCard = <M>(h: Html.H<M>, options: { readonly walks: boolean }) =>
-  h.svg.attrs({ viewBox: "20 4 32 32" }).class(options.walks ? "kept kept-walks" : "kept").children(
-    options.walks && h.g.key("legs").class("kept-legs").children(h.path.attr("d", MASCOT.legs), h.path.attrs({ d: MASCOT.legsTone, "fill-opacity": "0.55" })),
-    h.g.key("body").class("kept-body").children(
-      h.path.attr("d", MASCOT.body.split("M36 16")[0]!),
-      h.path.attrs({ d: MASCOT.bodyTone, "fill-opacity": "0.55" }),
-      options.walks && h.path.key("eyes").class("kept-eyes").attr("d", "M36 16L40 16L40 24L36 24zM44 16L48 16L48 24L44 24z")
-    )
+/** The mascot's body without its legs is a folded card. */
+const FoldedCard = <M>(h: Html.H<M>) =>
+  h.svg.attrs({ viewBox: "20 4 32 32" }).class("kept").children(
+    h.path.attr("d", MASCOT.body.split("M36 16")[0]!),
+    h.path.attrs({ d: MASCOT.bodyTone, "fill-opacity": "0.55" })
   )
 
 export const LandingPage = Html.component({
@@ -176,7 +172,7 @@ export const LandingPage = Html.component({
         h.div.class("landing-picture").children(
           h.div.attrs({ role: "img", "aria-label": SAY.share.shows, "data-seen": model.shared ? "" : undefined }).class("two-bills")
             .onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawShare()))).children(
-              h.div.class("crosser").children(Mark(h)),
+              h.div.class("crosser").children(Mark(h), model.shared && h.div.class("crosser-way").onMount(Walks({ does: "crosses" }))),
               Bill(h, { picked: model.shared, note: SAY.bill.mine }),
               Bill(h, { picked: model.shared, note: SAY.bill.theirs })
             )
@@ -200,7 +196,7 @@ export const LandingPage = Html.component({
             PLANS.map(({ id, included, price }) =>
               h.div.key(id).class("price").children(
                 h.div.class("kept-row").attr("aria-hidden", "true").children(
-                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h, { walks: id === "each" })))
+                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises" }))))
                 ),
                 h.dt.children(COPY.plan.names[id]),
                 h.dd.children(price, h.span.children(id === "each" ? COPY.plan.unitEach : COPY.plan.unit)),
