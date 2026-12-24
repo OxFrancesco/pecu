@@ -5,7 +5,7 @@ import { Icon } from "../../runtime/icons.ts"
 import { Button, Form, TextField } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
-import { passkeyName, rememberName, rememberPlace } from "../device.ts"
+import { passkeyName, rememberChoice, rememberName, rememberPlace } from "../device.ts"
 
 const SignInMessage = UiSchema.TaggedEnum({
   ClickedPasskey: {},
@@ -32,13 +32,14 @@ class UsePasskey extends Command.Service<UsePasskey>()("signIn/UsePasskey", { ar
   }))
 }
 
-class SendLink extends Command.Service<SendLink>()("signIn/SendLink", { args: { email: Schema.String, name: Schema.String, place: Schema.String }, success: SignInMessage }) {
+class SendLink extends Command.Service<SendLink>()("signIn/SendLink", { args: { email: Schema.String, name: Schema.String, place: Schema.String, plan: Schema.NullOr(Schema.String) }, success: SignInMessage }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return ({ email, name, place }) => {
+    return ({ email, name, place, plan }) => {
       // The link opens the site again, in another tab. This is how it finds its way back here.
       if (name !== "") rememberName(name)
       rememberPlace(place)
+      rememberChoice(plan)
       return outcome(backend.sendLink(email), SignInMessage.SucceededSendLink())
     }
   }))
@@ -52,7 +53,9 @@ export const SignIn = Html.component({
     name: Schema.String,
     needsName: Schema.Boolean,
     label: Schema.String,
-    place: Schema.String
+    place: Schema.String,
+    /** The plan they are signing in for. */
+    plan: Schema.optionalKey(Schema.NullOr(Schema.String))
   }),
   model: Schema.Struct({
     way: Schema.Literals(["passkey", "email", "sent"]),
@@ -74,7 +77,7 @@ export const SignIn = Html.component({
     SubmittedEmail: ($) =>
       $.model.email.trim() === "" || $.model.busy
         ? $.model
-        : $.evolve({ busy: true, error: "" }).run(SendLink.make({ email: $.model.email.trim(), name: $.props.name.trim(), place: $.props.place })),
+        : $.evolve({ busy: true, error: "" }).run(SendLink.make({ email: $.model.email.trim(), name: $.props.name.trim(), place: $.props.place, plan: $.props.plan ?? null })),
     SucceededSendLink: ($) => $.evolve({ busy: false, way: "sent" }),
     SucceededSignIn: ($) => $.evolve({ busy: false }).emit(SignInEvents.SignedIn()),
     FailedSignIn: ($, { reason }) => $.evolve({ busy: false, error: reason }).emit(SignInEvents.Stopped())

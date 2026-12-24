@@ -21,13 +21,11 @@ const isFace = (face: number) => Number.isInteger(face) && face >= 0 && face <= 
 
 /** Someone who signs in on the home page takes the apps made on this device with them, to every device. */
 export const claim = mutation({
-  // The face this device showed until now, for an account that has none yet.
-  args: { key: v.string(), face: v.optional(v.number()) },
+  args: { key: v.string() },
   returns: v.null(),
-  handler: async (ctx, { key, face }) => {
+  handler: async (ctx, { key }) => {
     const user = await getAuthUserId(ctx) as Id<"users"> | null
     if (user === null) throw sorry("Sign in first.")
-    if (face !== undefined && isFace(face) && (await ctx.db.get(user))?.face === undefined) await ctx.db.patch(user, { face })
     const ownerHash = await hash(key)
     const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", ownerHash)).order("desc").take(50)
     for (const app of apps) if (app.ownerId === undefined) await ctx.db.patch(app._id, { ownerId: user })
@@ -41,6 +39,21 @@ const faceOf = (id: string): number => {
   for (let at = 0; at < id.length; at++) sum = Math.imul(sum ^ id.charCodeAt(at), 16777619)
   return sum >>> 0
 }
+
+/** An account this young was made on the device that shows it, which has a face to bring along. */
+const NEW = 10 * 60_000
+
+/** The face a device showed until its person made an account. An older account never takes one from whatever it signs in on. */
+export const bringFace = mutation({
+  args: { face: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { face }) => {
+    const id = await getAuthUserId(ctx) as Id<"users"> | null
+    const user = id === null ? null : await ctx.db.get(id)
+    if (user !== null && user.face === undefined && isFace(face) && Date.now() - user._creationTime < NEW) await ctx.db.patch(user._id, { face })
+    return null
+  }
+})
 
 /** Another paper face. The browser picks the number, so it can show it at once. */
 export const setFace = mutation({
@@ -57,13 +70,15 @@ export const setFace = mutation({
 
 export const me = query({
   args: {},
-  returns: v.union(v.null(), v.object({ paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), kept: v.number(), included: v.number(), face: v.number() })),
+  returns: v.union(v.null(), v.object({ paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), kept: v.number(), included: v.number(), late: v.boolean(), face: v.union(v.number(), v.null()) })),
   handler: async (ctx) => {
     const id = await getAuthUserId(ctx) as Id<"users"> | null
     const user = id === null ? null : await ctx.db.get(id)
     if (user === null) return null
     const kept = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user._id).eq("kept", true)).take(200)
     const plan = planOf(user.plan)
-    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: plan.included, face: user.face ?? faceOf(user._id) }
+    // None for the moment before the device brings its own.
+    const face = user.face ?? (Date.now() - user._creationTime < NEW ? null : faceOf(user._id))
+    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: plan.included, late: user.paying === true && user.late === true, face }
   }
 })

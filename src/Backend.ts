@@ -7,7 +7,7 @@ import { ConvexError } from "convex/values"
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
 import { COPY } from "../shared/copy.ts"
-import { deviceKey, forgetApps, keepLinkSecret, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
+import { deviceKey, forgetApps, keepLinkSecret, keptFace, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
 
 /** A failed request, with words for the person using the site. */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: Schema.String }) {}
@@ -111,6 +111,8 @@ export class Backend extends Context.Service<Backend, {
     const begin = async (tokens: Parameters<AuthClient["setSession"]>[0]) => {
       // This tells the listener above, which tells Convex, so whatever comes next already comes from the account.
       await auth.setSession(tokens)
+      // Only an account made just now takes it. Without it they still have a face, just another one.
+      await client.mutation(api.users.bringFace, { face: keptFace() }).catch(() => undefined)
     }
     const finishSignIn = async (options: unknown) => {
       const { id, rawId, response, type } = await ceremony(() => startAuthentication({ optionsJSON: options as never }))

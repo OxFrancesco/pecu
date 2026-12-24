@@ -91,13 +91,14 @@ export const rememberPicture = (name: string, bytes: Uint8Array) => {
   while (kept.length > 0 && !put("pecu.pictures", JSON.stringify(kept))) kept = kept.slice(0, -4)
 }
 
+/** For a browser that keeps nothing: the face lasts as long as the page. */
+let shown: number | null = null
 /** The number this device folds its paper face from. Once someone is signed in it is their account's. */
 export const keptFace = (): number => {
   const face = parse<unknown>("pecu.face", null)
   if (typeof face === "number" && Number.isInteger(face) && face >= 0 && face <= 0xffffffff) return face
-  const made = crypto.getRandomValues(new Uint32Array(1))[0]!
-  rememberFace(made)
-  return made
+  if (shown === null) rememberFace(shown = crypto.getRandomValues(new Uint32Array(1))[0]!)
+  return shown
 }
 export const rememberFace = (face: number) => { if (!left) save("pecu.face", String(face)) }
 

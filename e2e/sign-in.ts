@@ -56,6 +56,22 @@ try {
   await again.goto(link)
   await sees("the link works once", again, COPY.signIn.oldLink)
 
+  // From the prices, with the plan that was already chosen: it still is after the email.
+  const nina = await phone("Nina", { passkeys: false })
+  await nina.page.goto(site)
+  await nina.page.getByRole("button", { name: COPY.landing.keep.view }).tap()
+  await nina.page.getByRole("button", { name: COPY.signIn.useEmail }).tap()
+  const hers = `nina-${Date.now()}@example.com`
+  await nina.page.getByLabel(COPY.signIn.email).fill(hers)
+  await nina.page.getByRole("button", { name: COPY.signIn.send }).tap()
+  await sees("she is told to check her email", nina.page, COPY.signIn.sent(hers))
+  await nina.page.goto(await run("testing:lastLink", { to: hers }) as string)
+  const chosen = nina.page.getByRole("radio", { name: COPY.plan.names.three })
+  await chosen.waitFor({ timeout: 15_000 })
+  check("the plan from the prices is still chosen after the email", await chosen.isChecked() && await nina.page.getByRole("button", { name: COPY.plan.pay }).isVisible())
+  await nina.page.waitForTimeout(500)
+  await nina.page.screenshot({ path: `${out}/chosen-plan.png` })
+
   await marta.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await marta.page.getByRole("switch", { name: COPY.site.guard }).tap()
   await marta.page.waitForTimeout(900)

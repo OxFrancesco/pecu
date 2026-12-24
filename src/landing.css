@@ -43,7 +43,6 @@
 .landing-ideas button[aria-pressed="true"] { color: var(--foreground); }
 .landing-ideas button:disabled { opacity: 0.4; }
 .landing .built { flex: none; padding-bottom: 12px; }
-.built > .partners > a { height: 2.75rem; }
 .built-title { text-align: center; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
 @media (min-width: 600px) { .landing-hero { padding-bottom: 32px; } .landing-lead { margin-top: 20px; max-width: 590px; } .landing-form { margin-top: 32px; } .landing-ideas { margin-top: 8px; } }
 @media (min-width: 960px) {

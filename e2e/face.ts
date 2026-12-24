@@ -36,6 +36,19 @@ try {
   await page.waitForTimeout(500)
   check("it is still there after a reload", await face() === second)
   await picture(page, `${out}/dashboard.png`)
+  // A browser that keeps nothing: one face for as long as the page is open.
+  const { page: closed } = await phone("Ines")
+  await closed.addInitScript(() => {
+    for (const name of ["getItem", "setItem"] as const) Storage.prototype[name] = () => { throw new Error("no storage") }
+  })
+  await closed.goto(`${site}/dashboard`)
+  await closed.getByRole("button", { name: COPY.plan.openAccount }).waitFor()
+  const shown = await closed.locator(".face-button .face > svg").innerHTML()
+  await closed.getByLabel(COPY.site.ask).pressSequentially("A list")
+  check("without storage typing doesn't change the face", await closed.locator(".face-button .face > svg").innerHTML() === shown)
+  await closed.getByRole("button", { name: COPY.plan.openAccount }).tap()
+  await closed.locator("[role=dialog] .face > svg").waitFor()
+  check("and the sheet shows the same one", await closed.locator("[role=dialog] .face > svg").innerHTML() === shown)
 } catch (error) {
   problems.push(String(error).slice(0, 300))
 }

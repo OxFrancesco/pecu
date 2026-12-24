@@ -1,5 +1,5 @@
 import { getAuthUserId } from "@convex-dev/auth/server"
-import { v } from "convex/values"
+import { ConvexError, v } from "convex/values"
 import Stripe from "stripe"
 import { COPY } from "../shared/copy"
 import { type PlanId, planOf } from "../shared/plan"
@@ -61,18 +61,19 @@ export const mayCheckout = internalMutation({
   handler: async (ctx, args) => (await limits.limit(ctx, "checkout", { key: args.user })).ok
 })
 
-/** What Stripe says about someone's plan, and what follows from it for their apps. */
+/** What Stripe says about someone's plan, and what follows from it for their apps. "nothing" when they paid for an app that is gone. */
 export const setPlan = internalMutation({
-  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), slug: v.union(v.string(), v.null()) },
-  returns: v.null(),
-  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, slug }) => {
+  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), slug: v.union(v.string(), v.null()) },
+  returns: v.union(v.literal("set"), v.literal("nothing")),
+  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, late, slug }) => {
     const known = await ctx.db.get(user)
-    if (known === null) return null
+    if (known === null) return "set" as const
     // An older plan that ended says nothing about the one they have now.
-    if (!paying && known.subscription !== undefined && known.subscription !== subscription) return null
-    await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt })
+    if (!paying && known.subscription !== undefined && known.subscription !== subscription) return "set" as const
     const apps = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user)).order("desc").take(300)
     const live = apps.filter((app) => app.expiresAt > Date.now())
+    if (paying && known.paying !== true && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
+    await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late })
     if (paying && known.paying !== true) {
       // The app they were in when they paid comes first, then the newest. Paying by the app, it is only that one.
       const asked = live.filter((app) => app.slug === slug)
@@ -82,9 +83,27 @@ export const setPlan = internalMutation({
     if (!paying) for (const app of live) if (app.kept === true) await expireAt(ctx, app, Date.now() + LIFE)
     // A plan that comes back after an unpaid bill may still carry extras for apps it no longer keeps.
     else await ctx.scheduler.runAfter(0, internal.billing.settle, { user })
+    return "set" as const
+  }
+})
+
+/** Before a change to a smaller plan reaches Stripe, so that no app made or kept in between counts on the larger one. */
+export const expectPlan = internalMutation({
+  args: { user: v.id("users"), plan: planId },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.user, { plan: args.plan })
     return null
   }
 })
+
+/** Gives back what someone paid to start a plan. Pecu's live key may not read bills, so this looks at the customer's payments. */
+const giveBack = async (client: Stripe, plan: Stripe.Subscription) => {
+  const paid = await client.paymentIntents.list({ customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id, created: { gte: plan.created - 300 }, limit: 10 })
+  const first = paid.data.find((one) => one.status === "succeeded")
+  // Nothing was paid when a code made it free.
+  if (first !== undefined) await client.refunds.create({ payment_intent: first.id, metadata: { app: TAG } }, { idempotencyKey: `pecu-back-${first.id}` })
+}
 
 /** `held` when the caller already has this person's plan to itself. */
 const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false): Promise<void> => {
@@ -106,15 +125,21 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
       }
     }
     const ends = plan.cancel_at ?? (plan.cancel_at_period_end ? plan.items.data[0]?.current_period_end ?? null : null)
-    await ctx.runMutation(internal.billing.setPlan, {
+    const told = await ctx.runMutation(internal.billing.setPlan, {
       user,
       customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id,
       subscription: plan.id,
       paying: PAYING.has(plan.status),
       plan: planIn(plan),
       endsAt: ends === null ? null : ends * 1000,
+      late: plan.status === "past_due",
       slug: plan.metadata.slug ?? null
     })
+    if (told === "nothing") {
+      // The one app they paid for was deleted while Stripe's page was open. The money goes back and there is no plan.
+      await giveBack(client, plan).catch(() => report("RefundFailed", { where: "billing" }))
+      await client.subscriptions.cancel(plan.id)
+    }
   }
   await (held ? read() : alone(ctx, user, read))
 }
@@ -137,7 +162,10 @@ export const checkout = action({
     if (slug !== null && !/^[a-z0-9]{10}$/.test(slug)) throw sorry("Reload the page and try again.")
     if (!await ctx.runMutation(internal.billing.mayCheckout, { user: id })) throw sorry("Slow down a little.")
     // The app they are paying for has to be theirs before the plan looks for what to keep.
-    if (slug !== null) await ctx.runMutation(internal.apps.claimOne, { slug, key })
+    if (slug !== null) {
+      const claimed = await ctx.runMutation(internal.apps.claimOne, { slug, key })
+      if (claimed !== "theirs") throw sorry(claimed === "gone" ? COPY.plan.appGone : COPY.plan.notYours)
+    }
     const client = stripe()
     try {
       return await alone(ctx, id, async () => {
@@ -176,6 +204,8 @@ export const checkout = action({
           allow_promotion_codes: true,
           subscription_data: { metadata },
           metadata,
+          // Shorter than what claimOne leaves the app, so it is still there when they pay.
+          expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
           success_url: `${back}?paid={CHECKOUT_SESSION_ID}`,
           cancel_url: back
         })
@@ -183,7 +213,7 @@ export const checkout = action({
         return session.url
       })
     } catch (error) {
-      if (error instanceof Busy) throw sorry("Something else is changing your plan. Try again in a moment.")
+      if (error instanceof Busy) throw sorry(COPY.plan.busy)
       throw error
     }
   }
@@ -289,36 +319,40 @@ const changesTo = (now: Stripe.Subscription, wanted: ReturnType<typeof linesFor>
 
 /**
  * Makes the plan on Stripe match the apps kept. Every change to those apps ends in a call of this, so the last one always sees
- * how things are. False when they were still changing at the end. Someone who pays by the app and keeps none any more has
- * nothing left to pay for, so the plan ends there.
+ * how things are. "moving" when they were still changing at the end, "over" when there is no plan any more. Someone who pays by
+ * the app and keeps none any more has nothing left to pay for, so the plan ends there. `asked` when someone waits for the answer.
  */
-const matchExtras = (ctx: ActionCtx, id: Id<"users">): Promise<boolean> =>
+const matchExtras = (ctx: ActionCtx, id: Id<"users">, asked = false): Promise<"done" | "moving" | "over"> =>
   alone(ctx, id, async (still) => {
     const client = stripe()
     // Again until nothing moved while Stripe was being told.
     for (let round = 0; round < 5; round++) {
       await still()
       const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
-      if (who?.subscription === undefined || who.paying !== true) return true
+      if (who?.subscription === undefined || who.paying !== true) return "over"
       const kept = await ctx.runMutation(internal.billing.keptCount, { user: id })
       const now = await client.subscriptions.retrieve(who.subscription)
       if (!PAYING.has(now.status)) {
         await readPlan(ctx, client, now.id, true)
-        return true
+        return "over"
       }
+      // A change that stopped halfway left the smaller plan here.
+      if (planIn(now) !== who.plan) await ctx.runMutation(internal.billing.expectPlan, { user: id, plan: planIn(now) })
       const wanted = linesFor(planIn(now), kept)
       if (wanted.length === 0) {
         await still()
-        await client.subscriptions.cancel(now.id, { prorate: true })
+        // The last bill comes now, or what extra apps added since the previous one would never be paid.
+        await client.subscriptions.cancel(now.id, { prorate: true, invoice_now: true })
         await readPlan(ctx, client, now.id, true)
-        return true
+        return "over"
       }
       const items = changesTo(now, wanted)
-      if (items === null) return true
+      if (items === null) return "done"
+      if (asked && now.status === "past_due") throw sorry(COPY.plan.lateBlocked)
       await still()
       await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
     }
-    return false
+    return "moving"
   })
 
 /** Another of the plans, for someone who has one. Their apps stay as they are, and Stripe settles the difference on the next bill. */
@@ -332,9 +366,16 @@ export const change = action({
       await alone(ctx, id, async (still) => {
         const client = stripe()
         const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
-        if (who?.subscription === undefined || who.paying !== true) throw sorry("There's no plan to change yet.")
+        if (who?.subscription === undefined || who.paying !== true) throw sorry(COPY.plan.noPlan)
         const now = await client.subscriptions.retrieve(who.subscription)
+        if (!PAYING.has(now.status)) {
+          await readPlan(ctx, client, now.id, true)
+          throw sorry(COPY.plan.noPlan)
+        }
+        if (now.status === "past_due") throw sorry(COPY.plan.lateBlocked)
+        if (now.cancel_at !== null || now.cancel_at_period_end) throw sorry(COPY.plan.ending)
         if (planIn(now) === plan) throw sorry(COPY.plan.samePlan(COPY.plan.names[plan]))
+        if (planOf(plan).included < planOf(planIn(now)).included) await ctx.runMutation(internal.billing.expectPlan, { user: id, plan })
         const wanted = linesFor(plan, await ctx.runMutation(internal.billing.keptCount, { user: id }))
         if (wanted.length === 0) throw sorry("Keep an app first, or cancel the plan instead.")
         const items = changesTo(now, wanted)
@@ -343,7 +384,8 @@ export const change = action({
         await readPlan(ctx, client, now.id, true)
       })
     } catch (error) {
-      if (error instanceof Busy) throw sorry("Something else is changing your plan. Try again in a moment.")
+      await ctx.scheduler.runAfter(0, internal.billing.settle, { user: id })
+      if (error instanceof Busy) throw sorry(COPY.plan.busy)
       throw error
     }
     // An app kept or let go in the meantime is taken in now.
@@ -365,12 +407,15 @@ export const keep = action({
     if (answer.kind !== "kept") return answer.kind
     const settleSoon = () => ctx.scheduler.runAfter(5000, internal.billing.settle, { user: answer.user })
     try {
-      if (!await matchExtras(ctx, answer.user)) await settleSoon()
+      const now = await matchExtras(ctx, answer.user, true)
+      // The plan ended just now, and the app has its week again.
+      if (now === "over") return "plan"
+      if (now === "moving") await settleSoon()
     } catch (error) {
       await settleSoon()
-      // Another change to the same plan is under way. This one is noted, and the next look at the plan takes it in.
-      if (error instanceof Busy) return "kept"
       await ctx.runMutation(internal.apps.unkeep, { appId: answer.appId, was: answer.was, keptAt: answer.keptAt })
+      if (error instanceof Busy) throw sorry(COPY.plan.busy)
+      if (error instanceof ConvexError) throw error
       await report("ExtraFailed", { where: "billing" })
       throw sorry("That couldn't be added to your plan. Try again.")
     }
@@ -383,7 +428,7 @@ export const settle = internalAction({
   returns: v.null(),
   handler: async (ctx, { user: id, attempt = 0 }) => {
     try {
-      if (!await matchExtras(ctx, id)) await ctx.scheduler.runAfter(5000, internal.billing.settle, { user: id })
+      if (await matchExtras(ctx, id) === "moving") await ctx.scheduler.runAfter(5000, internal.billing.settle, { user: id })
     } catch {
       // Someone must never go on paying for an app they let go.
       if (attempt < 6) await ctx.scheduler.runAfter(30_000 * 4 ** attempt, internal.billing.settle, { user: id, attempt: attempt + 1 })

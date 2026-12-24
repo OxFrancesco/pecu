@@ -4,7 +4,7 @@ import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, userHash, type Who, whoIs } from "./lib"
+import { HOUR, isOwner, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
@@ -247,15 +247,19 @@ export const mayKeep = internalMutation({
   }
 })
 
-/** Someone signed in who made this app on this device takes it into their account. Anyone else changes nothing. */
+/** Someone signed in who made this app on this device takes it into their account, to pay for it. Anyone else changes nothing. */
 export const claimOne = internalMutation({
   args: { slug: v.string(), key: v.string() },
-  returns: v.null(),
+  returns: v.union(v.literal("theirs"), v.literal("gone"), v.literal("another's")),
   handler: async (ctx, { slug, key }) => {
     const app = await liveApp(ctx, slug)
+    if (app === null) return "gone" as const
     const who = await whoIs(ctx, key)
-    if (app !== null && who.user !== null && app.ownerId === undefined && app.ownerHash === who.device) await ctx.db.patch(app._id, { ownerId: who.user })
-    return null
+    if (who.user === null || !isOwner(app, who)) return "another's" as const
+    if (app.ownerId === undefined) await ctx.db.patch(app._id, { ownerId: who.user })
+    // It may not run out while Stripe's page is open.
+    if (app.expiresAt < Date.now() + HOUR) await expireAt(ctx, app, Date.now() + HOUR)
+    return "theirs" as const
   }
 })
 

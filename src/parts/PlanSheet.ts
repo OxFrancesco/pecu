@@ -12,12 +12,12 @@ import { Face, randomFace } from "../face.ts"
 import { SignIn } from "./SignIn.ts"
 
 const Plan = Schema.Literals(["each", "three", "seven"])
-const Account = Schema.Struct({ paying: Schema.Boolean, plan: Plan, face: Schema.Number, endsAt: Schema.NullOr(Schema.Number), kept: Schema.Number, included: Schema.Number })
+const Account = Schema.Struct({ paying: Schema.Boolean, plan: Plan, late: Schema.Boolean, face: Schema.NullOr(Schema.Number), endsAt: Schema.NullOr(Schema.Number), kept: Schema.Number, included: Schema.Number })
 
 export class MyAccount extends Query.StreamService<MyAccount>()("plan/MyAccount", { success: Schema.NullOr(Account) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return () => (backend.watch(api.users.me, {}) as Stream.Stream<typeof Account.Type | null>).pipe(Stream.tap((account) => Effect.sync(() => { if (account !== null) rememberFace(account.face) })))
+    return () => (backend.watch(api.users.me, {}) as Stream.Stream<typeof Account.Type | null>).pipe(Stream.tap((account) => Effect.sync(() => { if (account !== null && account.face !== null) rememberFace(account.face) })))
   }))
 }
 
@@ -83,7 +83,7 @@ class ChangeFace extends Command.Service<ChangeFace>()("plan/ChangeFace", { args
 class ClaimApps extends Command.Service<ClaimApps>()("plan/ClaimApps", { args: {}, success: PlanMessage }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return () => backend.mutate(api.users.claim, { key: deviceKey, face: keptFace() }).pipe(Effect.match({ onSuccess: () => PlanMessage.OpenedPage(), onFailure: failed }))
+    return () => backend.mutate(api.users.claim, { key: deviceKey }).pipe(Effect.match({ onSuccess: () => PlanMessage.OpenedPage(), onFailure: failed }))
   }))
 }
 
@@ -130,11 +130,7 @@ export const PlanSheet = Html.component({
       rememberChoice(null)
       return $.evolve({ error: "", picked: () => null }).emit(PlanEvents.RequestedClose())
     },
-    Picked: ($, { plan }) => {
-      // Signing in by email leaves this page. The choice waits here for them.
-      rememberChoice($.props.slug === null ? plan : null)
-      return $.evolve({ error: "", picked: () => plan })
-    },
+    Picked: ($, { plan }) => $.evolve({ error: "", picked: () => plan }),
     ClickedPay: ($) => $.evolve({ busy: true, error: "" }).run(OpenStripe.make({ page: "pay", slug: $.props.slug, plan: $.model.picked ?? firstPick($.props.slug) })),
     ClickedKeep: ($, { extra }) => $.props.slug === null ? $.model : $.evolve({ busy: true, error: "" }).run(KeepApp.make({ slug: $.props.slug, extra })),
     ClickedManage: ($) => $.evolve({ busy: true, error: "" }).run(OpenStripe.make({ page: "manage", slug: null, plan: "seven" })),
@@ -144,6 +140,7 @@ export const PlanSheet = Html.component({
     ClickedSignOut: ($) => $.evolve({ busy: true }).run(LeaveAccount.make({})),
     StartedSignIn: ($) => $.evolve({ signing: true }),
     SignedInHere: ($) => {
+      rememberChoice(null)
       const next = $.evolve({ signing: false, error: "" })
       return $.props.slug === null ? next.run(ClaimApps.make({})) : next
     },
@@ -161,7 +158,9 @@ export const PlanSheet = Html.component({
     const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : null
     const paying = account !== null && account.paying
     const kept = account?.kept ?? 0
-    const picked = model.picked ?? (paying ? null : firstPick(slug))
+    // Paying by the app for no apps is no plan at all, and one that is ending or unpaid has to be put right first.
+    const others = account === null || account.endsAt !== null || account.late ? [] : PLANS.map(({ id }) => id).filter((id) => id !== account.plan && !(id === "each" && kept === 0))
+    const picked = paying ? others.find((id) => id === model.picked) ?? null : model.picked ?? firstPick(slug)
     const line = (text: string) => h.p.class("text-sm text-muted-foreground").children(text)
     const rate = (id: PlanId, amount: string, unit: string) =>
       h.span.key(id).class("plan-rate").children(amount, h.span.class("text-sm text-muted-foreground").children(unit))
@@ -183,13 +182,11 @@ export const PlanSheet = Html.component({
       : h.div.key("prices").class("flex flex-col gap-3").children(
         choices(everyPlan.filter((id) => id !== "each")),
         h.div.class("flex flex-col gap-0.5").children(
-          h.p.class("flex items-baseline justify-between gap-3 font-medium").children(COPY.plan.names.each, rate("each", COPY.plan.prices.each, COPY.plan.unitEach)),
+          h.p.class("flex flex-wrap items-baseline justify-between gap-x-3 font-medium").children(COPY.plan.names.each, rate("each", COPY.plan.prices.each, COPY.plan.unitEach)),
           line(COPY.plan.eachNoApp)
         ),
         line(`${COPY.plan.extra} ${COPY.plan.switching}`)
       )
-    // Paying by the app for no apps is no plan at all.
-    const others = account === null ? [] : everyPlan.filter((id) => id !== account.plan && !(id === "each" && kept === 0))
     const within = account !== null && kept < account.included
     return Sheet(h, {
       key: "plan",
@@ -205,16 +202,19 @@ export const PlanSheet = Html.component({
           h.p.class("text-base font-medium").children(COPY.plan.names[account.plan]),
           line(COPY.plan.kept(kept)),
           h.p.class("plan-total").children(COPY.plan.total(monthly(account.plan, kept))),
-          account.endsAt !== null && line(COPY.plan.endsOn(day(account.endsAt)))
+          account.endsAt !== null && line(COPY.plan.endsOn(day(account.endsAt))),
+          account.late && h.p.class("text-sm text-destructive-text").children(COPY.plan.late)
         ),
-        paying && slug === null && choices(others),
+        paying && slug === null && others.length > 0 && choices(others),
         paying && slug === null && picked !== null && line(COPY.plan.switching),
         paying && slug !== null && line(within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1))),
         loaded && !paying && prices,
         model.error !== "" && h.p.key("error").attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
         (account === null || model.signing) && SignIn(h, {
           key: "sign-in",
-          props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/dashboard" : `/a/${slug}` },
+          props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/dashboard" : `/a/${slug}`,
+            // An email's link opens another page. The plan they were looking at is chosen there too, also when they left it as it was.
+            plan: slug !== null ? null : model.picked ?? (offer ? picked : null) },
           onEmit: { Started: () => PlanMessage.StartedSignIn(), SignedIn: () => PlanMessage.SignedInHere(), Stopped: () => PlanMessage.StoppedSignIn() }
         }),
         account !== null && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(

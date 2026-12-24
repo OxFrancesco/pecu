@@ -283,8 +283,8 @@ const hero = (node: HTMLElement) => {
     again()
   })
   sized.observe(node)
-  const watching = new IntersectionObserver(([entry]) => {
-    seen = entry?.isIntersecting ?? true
+  const watching = new IntersectionObserver((entries) => {
+    seen = entries.at(-1)?.isIntersecting ?? true
     run()
   })
   watching.observe(node)

@@ -40,7 +40,7 @@ const makeFolder = (): ((face: number) => ReadonlyArray<Fold>) | null => {
 let folder: ReturnType<typeof makeFolder> | undefined
 const known = new Map<number, ReadonlyArray<Fold>>()
 const foldsOf = (face: number): ReadonlyArray<Fold> | null => {
-  folder ??= makeFolder()
+  if (folder === undefined) folder = makeFolder()
   if (folder === null) return null
   const found = known.get(face) ?? folder(face)
   known.set(face, found)

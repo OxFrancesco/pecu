@@ -148,6 +148,13 @@ export const COPY = {
     keepExtra: `Keep for ${EXTRA_PRICE}/month`,
     samePlan: (name: string) => `You are already on ${name}.`,
     endsOn: (day: string) => `Your plan ends on ${day}. Your apps stay a week after that.`,
+    appGone: "This app is gone. Nothing was charged.",
+    notYours: "This app belongs to another account.",
+    noPlan: "You no longer have a plan.",
+    ending: "Your plan is set to end. Open \"Manage billing\" to renew it before you switch.",
+    late: "Your last payment failed. Open \"Manage billing\" to update your card, or your plan will end.",
+    lateBlocked: "Your last payment failed. Open \"Manage billing\" to fix it first.",
+    busy: "Another change to your plan is still running. Try again in a moment.",
     newFace: "New face",
     newFaceLabel: "Generate another folded paper face"
   },

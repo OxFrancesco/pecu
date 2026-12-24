@@ -153,19 +153,47 @@ try {
   await until("and Pecu knows", async () => (await run("testing:owner", { slug })).paying === false)
 
   // Paying by the app keeps the one app that was paid for, and no other.
+  const card = (await stripe.paymentMethods.list({ customer })).data[0]!.id
+  await stripe.customers.update(customer, { invoice_settings: { default_payment_method: card } })
   const again = await stripe.subscriptions.create({
-    customer: (await run("testing:owner", { slug })).customer, items: [{ price: (await stripe.prices.list({ lookup_keys: ["pecu_extra_app_monthly"] })).data[0]!.id, quantity: 1 }],
+    customer, items: [{ price: (await stripe.prices.list({ lookup_keys: ["pecu_extra_app_monthly"] })).data[0]!.id, quantity: 1 }],
     metadata: { app: "pecu", user: user._id, slug: eighth }
   })
   subscription = again.id
   await until("one app paid for is one app kept", async () => (await run("testing:owner", { slug: eighth })).appExpiresAt > 4e15 && (await run("testing:owner", { slug })).appExpiresAt < 4e15, 20)
   check("and Stripe still has one", await quantities({ subscription }) === "pecu_extra_app_monthly x1")
 
+  // Cancelled for the end of the month: the last day is there, and no other plan to switch to.
+  await stripe.subscriptions.update(subscription!, { cancel_at_period_end: true })
+  await until("an ending plan is known", async () => typeof (await run("testing:owner", { slug: eighth })).endsAt === "number", 20)
+  await page.goto(`${site}/dashboard`)
+  await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
+  await page.getByText(/Your plan ends on/).waitFor({ timeout: 10_000 })
+  check("an ending plan offers no switch", await page.getByRole("radio").count() === 0)
+  await shot("5-ending")
+  // An unpaid bill, as Stripe would tell it.
+  await run("billing:setPlan", { user: user._id, customer, subscription, paying: true, plan: "each", endsAt: null, late: true, slug: eighth })
+  await sees("a failed payment is shown", page, COPY.plan.late)
+  await shot("6-late")
+
   await stripe.subscriptions.cancel(subscription!)
   await until("when the plan ends, kept apps get a week", async () => {
     const left = (await run("testing:owner", { slug: eighth })).appExpiresAt - Date.now()
     return left > 6.9 * 86_400_000 && left < 7.1 * 86_400_000
   }, 15)
+
+  // The app was deleted while Stripe's page was open: the money goes back and no plan stays.
+  const lost = await stripe.subscriptions.create({
+    customer, items: [{ price: again.items.data[0]!.price.id, quantity: 1 }], metadata: { app: "pecu", user: user._id, slug: "aaaaaaaaaa" }
+  })
+  subscription = lost.id
+  await until("paying for an app that is gone ends the plan", async () => (await stripe.subscriptions.retrieve(lost.id)).status === "canceled", 20)
+  await until("and gives the money back", async () => {
+    const back = await stripe.refunds.list({ limit: 5 })
+    const charges = await stripe.charges.list({ customer, limit: 1 })
+    return charges.data[0]!.refunded && back.data.some((one) => one.charge === charges.data[0]!.id)
+  })
+  check("and Pecu has no plan for them", (await run("testing:owner", { slug: eighth })).paying === false)
 } catch (error) {
   problems.push(String(error).slice(0, 500))
   await shot("failed").catch(() => undefined)

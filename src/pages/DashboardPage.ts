@@ -329,7 +329,7 @@ export const DashboardPage = Html.component({
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": COPY.landing.home }).class("press mr-auto rounded-box").children(Logo(h)),
         h.button.attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.plan.openAccount, title: COPY.plan.openAccount }).on("click", HomeMessage.ClickedPlan()).class("press face-button").children(
-          Face(h, { face: AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null ? h.queries.account.value.face : keptFace(), size: 36 })
+          Face(h, { face: (AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value?.face : null) ?? keptFace(), size: 36 })
         )
       ),
       h.main.class("flex flex-col gap-10 pt-[7dvh] pb-12").children(

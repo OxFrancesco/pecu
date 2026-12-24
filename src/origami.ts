@@ -267,8 +267,8 @@ const origami = (node: HTMLElement, options: {
     }
   }
 
-  const watching = new IntersectionObserver(([entry]) => {
-    seen = entry?.isIntersecting ?? true
+  const watching = new IntersectionObserver((entries) => {
+    seen = entries.at(-1)?.isIntersecting ?? true
     if (seen) run()
   })
   watching.observe(node)

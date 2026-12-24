@@ -5,7 +5,7 @@
   <img src="public/logo-on-light.svg" alt="Pecu" width="134">
 </picture>
 
-Pecu writes a small group app or game from your description in about a minute, though games can take longer. Fixed checks and a model test it as two people, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Free apps stay one week before Pecu deletes them. A $29.99 monthly plan keeps up to 7 apps with no end date, and each extra app is $3.99 a month.
+Pecu writes a small group app or game from your description in about a minute, though games can take longer. Fixed checks and a model test it as two people, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Free apps stay one week before Pecu deletes them. Plans keep apps with no end date: "Pay as you go" is $3.99 a month per app, "Up to 3 apps" is $9.99 a month, and "Up to 7 apps" is $19.99 a month. Extra apps beyond 3 or 7 cost $3.99 a month each.
 
 Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak.sh).
 
@@ -19,7 +19,7 @@ Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak
 6. A change from the magic wand button makes a new version of the code while the rows stay, so everyone carries on where they were.
 7. After a week a scheduled function deletes the app and everything in it, unless a plan keeps it (`convex/apps.ts`).
 
-Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. While a change builds, `src/origami.ts` folds the card and the mark in the app's bar into the walking mascot and unfolds them again. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license.
+Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. While a change builds, `src/origami.ts` folds the card and the mark in the app's bar into the walking mascot and unfolds them again. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license. Each account has a paper face folded from a number by a small Blood module in `avatar/fold.blood`, compiled to WebAssembly.
 
 Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` from `hello@pecu.app` as a black card with the walking mascot (`convex/mail.ts`, `shared/email.ts`). The monthly plan runs on **Stripe** with its own limited key (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products with tax codes, the billing portal and the webhook in a Stripe account.
 
