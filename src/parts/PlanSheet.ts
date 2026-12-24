@@ -5,14 +5,14 @@ import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Button, buttonClass, Sheet } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
-import { FREE, monthly, type PlanId, PLANS } from "../../shared/plan.ts"
+import { FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, forgetDevice, keptFace, rememberChoice, rememberedName, rememberFace } from "../device.ts"
 import { Face, randomFace } from "../face.ts"
 import { SignIn } from "./SignIn.ts"
 
 const Plan = Schema.Literals(["each", "three", "seven"])
-const Account = Schema.Struct({ paying: Schema.Boolean, plan: Plan, late: Schema.Boolean, face: Schema.NullOr(Schema.Number), endsAt: Schema.NullOr(Schema.Number), kept: Schema.Number, included: Schema.Number })
+const Account = Schema.Struct({ paying: Schema.Boolean, plan: Plan, late: Schema.Boolean, face: Schema.NullOr(Schema.Number), endsAt: Schema.NullOr(Schema.Number), kept: Schema.Number, included: Schema.Number, giftUntil: Schema.NullOr(Schema.Number) })
 
 export class MyAccount extends Query.StreamService<MyAccount>()("plan/MyAccount", { success: Schema.NullOr(Account) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
@@ -188,6 +188,7 @@ export const PlanSheet = Html.component({
         line(`${COPY.plan.extra} ${COPY.plan.switching}`)
       )
     const within = account !== null && kept < account.included
+    const gift = account !== null && account.giftUntil !== null && account.giftUntil > Date.now()
     /** It stays without paying. */
     const free = !paying && slug !== null && within
     // One more app has to wait until the last bill is paid.
@@ -205,13 +206,14 @@ export const PlanSheet = Html.component({
         paying && slug === null && h.div.key("summary").attrs({ role: "group", "aria-label": COPY.plan.summary }).class("flex flex-col gap-1").children(
           h.p.class("text-base font-medium").children(COPY.plan.names[account.plan]),
           line(COPY.plan.kept(kept)),
-          h.p.class("plan-total").children(COPY.plan.total(monthly(account.plan, kept))),
+          h.p.class("plan-total").children(COPY.plan.total(monthly(account.plan, kept, gift))),
+          gift && account.endsAt === null && line(COPY.plan.gift(new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" }).format(account.giftUntil!), planOf(account.plan).price)),
           account.endsAt !== null && line(COPY.plan.endsOn(day(account.endsAt))),
           account.late && h.p.class("text-sm text-destructive-text").children(COPY.plan.late)
         ),
         paying && slug === null && others.length > 0 && choices(others),
         paying && slug === null && picked !== null && line(COPY.plan.switching),
-        account !== null && slug !== null && (paying ? !blocked : free) && line(free ? COPY.plan.free : within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1))),
+        account !== null && slug !== null && (paying ? !blocked : free) && line(free ? COPY.plan.free : within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1, gift))),
         blocked && slug !== null && h.p.key("blocked").class("text-sm text-destructive-text").children(COPY.plan.lateBlocked),
         account !== null && !paying && slug !== null && !free && h.p.key("full").class("text-sm").children(COPY.plan.full),
         loaded && !paying && !free && prices,

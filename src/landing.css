@@ -86,14 +86,17 @@ button.bill-item:active > span:not(.bill-wave) { scale: 0.96; }
 .bill-check { opacity: 0; scale: 0.9; transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out); }
 .bill-check > svg { width: 16px; height: 16px; }
 .bill-item[data-picked] .bill-check { opacity: 1; scale: 1; }
-/* Room for a line that wraps and the time under it, so the cards keep their height. */
-.bill-note { display: flex; flex-direction: column; min-height: 70px; margin-top: auto; padding-top: 10px; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-ui) var(--ease-out); }
+/* Room for a line that wraps, so the cards keep their height. */
+.bill-note { min-height: 50px; margin-top: auto; padding-top: 10px; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-ui) var(--ease-out); }
 .bill-note[data-shown] { opacity: 1; }
-@media (max-width: 379px) { .bill-note { min-height: 90px; } }
-@media (max-width: 319px) { .bill-note { min-height: 110px; } }
-.bill-took { font-variant-numeric: tabular-nums; }
+@media (max-width: 379px) { .bill-note { min-height: 70px; } }
+@media (max-width: 319px) { .bill-note { min-height: 90px; } }
+/* Under the card, with its place kept while there is nothing to say. */
+.bill-side { display: flex; flex-direction: column; min-width: 0; }
+.bill-side > .bill { flex: 1; }
+.bill-took { min-height: 18px; margin-top: 8px; font-size: 13px; line-height: 18px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: var(--muted-foreground); }
 .two-bills { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 340px; padding-top: 34px; }
-.two-bills > .bill { min-height: 218px; }
+.two-bills .bill { min-height: 218px; }
 .crosser { position: absolute; left: 0; right: 0; top: 0; height: 35px; --unit: 0.55; }
 .crosser > svg { position: absolute; left: 25%; bottom: 0; width: 32px; height: auto; translate: -50% 0; }
 /* Room above for a hop. */
@@ -103,10 +106,10 @@ button.bill-item:active > span:not(.bill-wave) { scale: 0.96; }
 .stage { display: block; width: 100%; height: 100%; }
 @media (min-width: 600px) {
   .two-bills { gap: 24px; max-width: 500px; padding-top: 50px; }
-  .two-bills > .bill { min-height: 284px; padding: 18px; font-size: 15px; line-height: 22px; }
+  .two-bills .bill { min-height: 284px; padding: 18px; font-size: 15px; line-height: 22px; }
   .two-bills .bill-title, .one-bill .bill-title { font-size: 16px; line-height: 22px; }
   .bill-item { min-height: 40px; }
-  .two-bills > .bill > .bill-note { min-height: 54px; }
+  .two-bills .bill-note { min-height: 32px; }
   .crosser { height: 51px; --unit: 0.8276; }
   .crosser > svg { width: 48px; }
 }

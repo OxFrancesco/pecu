@@ -17,9 +17,9 @@ export const planOf = (id: string | null | undefined) => PLANS.find((plan) => pl
 export const EXTRA_PRICE = "$3.99"
 export const EXTRA_CENTS = 399
 
-/** What keeping `kept` apps costs a month. */
-export const monthly = (id: PlanId, kept: number): string => {
+/** What keeping `kept` apps costs a month. With a gift only the apps beyond the plan cost something. */
+export const monthly = (id: PlanId, kept: number, gift = false): string => {
   const plan = planOf(id)
-  const cents = plan.cents + Math.max(0, kept - plan.included) * EXTRA_CENTS
+  const cents = (gift ? 0 : plan.cents) + Math.max(0, kept - plan.included) * EXTRA_CENTS
   return `$${(cents / 100).toFixed(2)}`
 }

@@ -72,7 +72,7 @@ export const setFace = mutation({
 
 export const me = query({
   args: {},
-  returns: v.union(v.null(), v.object({ paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), kept: v.number(), included: v.number(), late: v.boolean(), face: v.union(v.number(), v.null()) })),
+  returns: v.union(v.null(), v.object({ paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), kept: v.number(), included: v.number(), giftUntil: v.union(v.number(), v.null()), late: v.boolean(), face: v.union(v.number(), v.null()) })),
   handler: async (ctx) => {
     const id = await getAuthUserId(ctx) as Id<"users"> | null
     const user = id === null ? null : await ctx.db.get(id)
@@ -81,6 +81,6 @@ export const me = query({
     const plan = planOf(user.plan)
     // None for the moment before the device brings its own.
     const face = user.face ?? (Date.now() - user._creationTime < NEW ? null : faceOf(user._id))
-    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: user.paying === true ? plan.included : FREE, late: user.paying === true && user.late === true, face }
+    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: user.paying === true ? plan.included : FREE, giftUntil: user.paying === true ? user.giftUntil ?? null : null, late: user.paying === true && user.late === true, face }
   }
 })

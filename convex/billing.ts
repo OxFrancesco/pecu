@@ -66,9 +66,9 @@ export const mayCheckout = internalMutation({
  * "nothing" when they just paid for an app that is gone.
  */
 export const setPlan = internalMutation({
-  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), covers: v.number(), fresh: v.boolean(), slug: v.union(v.string(), v.null()) },
+  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), covers: v.number(), fresh: v.boolean(), giftUntil: v.optional(v.union(v.number(), v.null())), slug: v.union(v.string(), v.null()) },
   returns: v.union(v.literal("set"), v.literal("nothing")),
-  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, late, covers, fresh, slug }) => {
+  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, late, covers, fresh, giftUntil = null, slug }) => {
     const known = await ctx.db.get(user)
     if (known === null) return "set" as const
     // An older plan that ended says nothing about the one they have now.
@@ -76,7 +76,7 @@ export const setPlan = internalMutation({
     const apps = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user)).order("desc").take(300)
     const live = apps.filter((app) => app.expiresAt > Date.now())
     if (paying && known.paying !== true && fresh && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
-    await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late })
+    await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late, giftUntil })
     if (paying && known.paying !== true) {
       // The app they were in when they paid comes first, then the ones that stay already, then the newest.
       const rank = (app: Doc<"apps">) => app.slug === slug ? 0 : app.kept === true ? 1 : 2
@@ -121,6 +121,17 @@ const giveBack = async (client: Stripe, plan: Stripe.Subscription) => {
   await client.subscriptions.cancel(plan.id)
 }
 
+/** Until when one of our own codes from scripts/gift-codes.ts pays for the largest plan. It is for no other. */
+const giftOf = (plan: Stripe.Subscription): number | null => {
+  if (planIn(plan) !== "seven") return null
+  for (const one of plan.discounts) {
+    if (typeof one === "string") continue
+    const coupon = one.source.coupon
+    if ((typeof coupon === "string" ? coupon : coupon?.id)?.startsWith("pecu-") === true && one.end !== null) return one.end * 1000
+  }
+  return null
+}
+
 /** How many apps a plan pays for on Stripe. */
 const coveredBy = (plan: Stripe.Subscription) =>
   planOf(planIn(plan)).included + (plan.items.data.find((item) => item.price.id === prices().extra)?.quantity ?? 0)
@@ -134,7 +145,7 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
   const user = named.metadata.user as Id<"users">
   const read = async () => {
     // The event may be old or out of order, so this asks Stripe for how things are now.
-    const plan = await client.subscriptions.retrieve(id)
+    const plan = await client.subscriptions.retrieve(id, { expand: ["discounts"] })
     const who = await ctx.runQuery(internal.billing.user, { user }) as Doc<"users"> | null
     if (who === null) return
     if (PAYING.has(plan.status) && who.paying === true && who.subscription !== undefined && who.subscription !== plan.id) {
@@ -157,6 +168,7 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
       late: plan.status === "past_due",
       covers: coveredBy(plan),
       fresh: Date.now() - plan.created * 1000 < JUST,
+      giftUntil: giftOf(plan),
       slug: plan.metadata.slug ?? null
     })
     // The one app they paid for was deleted while Stripe's page was open.

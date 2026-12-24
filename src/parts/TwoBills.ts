@@ -121,7 +121,8 @@ export const TwoBills = Html.component({
     const one = (side: Side) => {
       const { picked, last, took } = screen({ bill, taps: model.taps }, side)
       const heard = last !== null && last.side !== side
-      return h.div.key(side).attrs({ role: "group", "aria-label": SAY.share.screens[side], "data-side": side }).class("bill").children(
+      return h.div.key(side).attrs({ role: "group", "aria-label": SAY.share.screens[side], "data-side": side }).class("bill-side").children(
+        h.div.class("bill").children(
         h.div.class("bill-top").children(SmallPass(h, { art: "receipt", phase: "ready" }), h.span.class("bill-title").children(SAY.bill.title)),
         h.div.class("bill-items").children(
           SAY.bill.items.map((name, item) =>
@@ -136,9 +137,11 @@ export const TwoBills = Html.component({
         h.div.class("bill-note").attrs({ "data-shown": last !== null || lost ? "" : undefined, "aria-atomic": "true", "aria-live": model.tapped ? "polite" : "off" }).children(
           lost && side === "mine"
             ? SAY.share.offline
-            : last !== null && h.span.children(SAY.share.note(SAY.bill.items[last.item]!.toLowerCase(), last.on, heard, last.side)),
-          heard && took !== null && !lost && h.span.class("bill-took").children(SAY.share.took(took))
+            : last !== null && h.span.children(SAY.share.note(SAY.bill.items[last.item]!.toLowerCase(), last.on, heard, last.side))
         )
+        ),
+        // About the way there, so not part of the app.
+        h.p.class("bill-took").children(heard && took !== null && !lost ? SAY.share.took(took) : "")
       )
     }
     return h.div.attr("data-seen", model.seen ? "" : undefined).class("two-bills").onMount(Seen({}).pipe(Mount.map(() => BillsMessage.Saw()))).children(

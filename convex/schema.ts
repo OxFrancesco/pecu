@@ -19,6 +19,8 @@ export default defineSchema({
     face: v.optional(v.number()),
     /** Set once they cancel: when the paid time runs out. */
     endsAt: v.optional(v.union(v.number(), v.null())),
+    /** Until when a gift code pays for the plan. */
+    giftUntil: v.optional(v.union(v.number(), v.null())),
     /** Their last payment failed and Stripe is still trying. */
     late: v.optional(v.boolean()),
     /** The one job that may touch their plan on Stripe right now, and until when. */

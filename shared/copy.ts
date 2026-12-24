@@ -160,6 +160,7 @@ export const COPY = {
     samePlan: (name: string) => `You are already on ${name}.`,
     free: "This app is free to keep and has no end date. You can keep 3 apps without a plan.",
     full: "Your 3 free places are taken. Choose a plan to keep this app, or let another go.",
+    gift: (day: string, price: string) => `Your plan is free until ${day}. After that, it costs ${price}/month.`,
     fewer: "Up to 3 kept apps are free, so there is nothing to pay for. Open \"Manage billing\" to cancel your plan.",
     endsOn: (day: string) => `Your plan ends on ${day}. Your 3 oldest kept apps stay for free. Any others stay a week after that.`,
     appGone: "This app is gone. Nothing was charged.",

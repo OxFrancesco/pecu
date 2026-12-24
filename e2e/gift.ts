@@ -81,6 +81,7 @@ try {
   await page.waitForTimeout(1500)
   // The account opens by itself after paying.
   check("the account says so", await page.getByRole("dialog").getByText(COPY.plan.names.seven).first().isVisible())
+  check("and that it costs nothing, until a year from now", await page.getByRole("dialog").getByText(COPY.plan.total("$0.00")).isVisible() && await page.getByRole("dialog").getByText(String(new Date().getFullYear() + 1)).isVisible())
   await shot("4-account")
 } catch (error) {
   problems.push(String(error).slice(0, 500))
