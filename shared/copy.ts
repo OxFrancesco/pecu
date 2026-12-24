@@ -15,6 +15,10 @@ export const COPY = {
       { label: "Who cooks when", art: "pot of food", request: "We're a few people in one house for a week. A calendar of dinners where everyone picks the night they cook and says what they're making." }
     ],
     ideasLabel: "Ideas",
+    builtWith: "Built with",
+    whatsapp: "Ask on WhatsApp",
+    whatsappScan: "Scan it with your phone",
+    whatsappOpen: "Open WhatsApp here",
     yours: "Yours",
     beingMade: "Making it",
     didNotWork: "Didn't work",

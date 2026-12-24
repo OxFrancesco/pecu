@@ -2,6 +2,7 @@
 // this checks what the backend decides and makes. The signing secret comes in on stdin.
 const secret = (await Bun.stdin.text()).trim()
 const site = process.env.SITE!
+const platform = process.env.PLATFORM ?? "whatsapp_business"
 const run = async (fn: string, args: object) => {
   const child = Bun.spawn(["bunx", "convex", "run", fn, JSON.stringify(args)], { stdout: "pipe", stderr: "pipe" })
   const [text, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -12,14 +13,14 @@ const id = (kind: string) => `pho_${kind}_01${Array.from(crypto.getRandomValues(
 const spaceId = id("spc")
 const send = async (text: string) => {
   const now = new Date().toISOString()
-  const person = { id: id("usr"), kind: "human", platform: "imessage", handle: "+14155550123", details: {}, metadata: {}, createdAt: now, updatedAt: now }
+  const person = { id: id("usr"), kind: "human", platform, handle: "+14155550123", details: {}, metadata: {}, createdAt: now, updatedAt: now }
   const agent = { ...person, id: id("usr"), kind: "agent", handle: "+14155550188" }
   const body = JSON.stringify({
     id: id("evt"), object: "event", type: "message.received", apiVersion: "2026-07-01", createdAt: now, projectId: process.env.PHOTON_PROJECT ?? "pho_prj_test",
     data: { object: {
-      id: id("msg"), platform: "imessage", status: "received", direction: "received", createdAt: now, updatedAt: now,
+      id: id("msg"), platform, status: "received", direction: "received", createdAt: now, updatedAt: now,
       content: { type: "text", format: "plain", text }, sentBy: person, receivedBy: agent,
-      space: { id: spaceId, kind: "direct", platform: "imessage", participantIds: [person.id, agent.id], createdAt: now, updatedAt: now }
+      space: { id: spaceId, kind: "direct", platform, participantIds: [person.id, agent.id], createdAt: now, updatedAt: now }
     } }
   })
   const messageId = id("evt")

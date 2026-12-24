@@ -35,7 +35,8 @@ export const respond = internalAction({
       await photon.sendMessage(ctx, { spaceId, turnId, content: say(text) })
       await photon.completeTurn(ctx, args)
     }
-    await photon.markMessageRead(ctx, args)
+    // A WhatsApp Business number has no read receipts.
+    if (!args.messages.some((message) => message.platform === "whatsapp_business")) await photon.markMessageRead(ctx, args)
     const said = [...args.carried, ...args.messages].map(textOf).filter((text) => text.trim() !== "").join("\n").slice(0, 4000)
     if (said === "") {
       await reply(COPY.text.onlyText)

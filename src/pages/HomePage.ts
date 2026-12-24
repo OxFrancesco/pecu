@@ -5,14 +5,15 @@ import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
-import { Button, Form, IconButton, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
+import { Button, buttonClass, Form, IconButton, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
+import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey } from "../device.ts"
 import { cancelFlight, takeOff, warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
-import { Logo, SmallPass, timeLeft } from "../parts.ts"
+import { Logo, Partners, SmallPass, timeLeft, WhatsApp } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { AppRoute } from "../routes.ts"
 import { sendLink } from "../share.ts"
@@ -40,6 +41,8 @@ const HomeMessage = UiSchema.TaggedEnum({
   SucceededMakeApp: { slug: Schema.String },
   FailedMakeApp: { reason: Schema.String },
   ClickedPlan: {},
+  ClickedWhatsApp: {},
+  ClosedWhatsApp: {},
   RequestedClosePlan: {},
   HeldCard: { slug: Schema.String, how: How },
   ClosedCard: {},
@@ -216,6 +219,7 @@ export const HomePage = Html.component({
     sending: Schema.Boolean,
     error: Schema.String,
     plan: Schema.Boolean,
+    whatsapp: Schema.Boolean,
     /** The app the plan is opened to keep, or null for the account. */
     keeping: Schema.NullOr(Schema.String),
     /** Whose settings are open. The card stays when they close, because they still show it on their way out. */
@@ -242,7 +246,7 @@ export const HomePage = Html.component({
 }).make({
   init: ($) => {
     const start = $.set({
-      request: "", sending: false, error: "", plan: false, keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: false, whatsapp: false, keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
@@ -261,6 +265,8 @@ export const HomePage = Html.component({
         : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
     SucceededMakeApp: ($, { slug }) => $.evolve({ sending: false }).run(Go.Room.push({ params: { slug } }).pipe(Command.asNoop)),
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
+    ClickedWhatsApp: ($) => $.evolve({ whatsapp: true }),
+    ClosedWhatsApp: ($) => $.evolve({ whatsapp: false }),
     ClickedPlan: ($) => $.evolve({ plan: true, keeping: null }),
     RequestedClosePlan: ($) =>
       $.model.keeping === null ? $.evolve({ plan: false }) : $.evolve({ plan: false }).run(FocusCard.make({ slug: $.model.keeping }).pipe(Command.asNoop)),
@@ -313,6 +319,8 @@ export const HomePage = Html.component({
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
     const signedIn = AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null
+    // Kept while the sheet closes too, or it would go empty on its way out. Only this page's own typing changes it.
+    const code = whatsappCode(model.request)
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
@@ -328,7 +336,12 @@ export const HomePage = Html.component({
               .on("input", ({ value }) => HomeMessage.UpdatedRequest({ value }))
               .on("keydown", ({ ctrl, key, meta }) => (ctrl || meta) && key === "Enter" ? HomeMessage.SubmittedRequest() : undefined, { preventDefault: true })
               .class("w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-muted-foreground"),
-            h.div.class("flex justify-end p-2.5").children(
+            h.div.class("flex items-center justify-between p-2.5").children(
+              // On a phone the chat is right there. A computer shows a code for the phone.
+              h.a.key("chat").attrs({ href: whatsappLink(model.request), target: "_blank", rel: "noreferrer", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp })
+                .class(buttonClass({ variant: "ghost", size: "icon" }), "by-touch").children(WhatsApp(h)),
+              h.button.key("code").attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp }).on("click", HomeMessage.ClickedWhatsApp())
+                .class(buttonClass({ variant: "ghost", size: "icon" }), "by-mouse").children(WhatsApp(h)),
               Button(h, { type: "submit", disabled: model.sending || model.request.trim() === "" }).children(COPY.site.make)
             )
           ),
@@ -374,6 +387,7 @@ export const HomePage = Html.component({
           )
         )
       ),
+      Partners(h),
       cardSettings(h, held, model, { first: mine?.[0]?.slug === model.card, last: mine?.at(-1)?.slug === model.card }),
       h.p.attr("role", "status").class("sr-only").children(model.said),
       Sheet(h, {
@@ -397,6 +411,20 @@ export const HomePage = Html.component({
       h.p.attrs({ role: "alert", "data-shown": model.noticed ? "" : undefined })
         .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
         .children(model.notice),
+      Sheet(h, {
+        key: "whatsapp",
+        open: model.whatsapp,
+        title: COPY.site.whatsapp,
+        onClose: HomeMessage.ClosedWhatsApp(),
+        children: [
+          h.div.class("flex flex-col items-center gap-4").children(
+            h.svg.attrs({ viewBox: `0 0 ${code.size} ${code.size}`, role: "img", "aria-label": COPY.site.whatsappScan, "shape-rendering": "crispEdges" })
+              .class("size-56 rounded-box").children(h.path.attrs({ d: `M0 0h${code.size}v${code.size}H0z`, fill: "#fff" }), h.path.attrs({ d: code.path, fill: "#000" })),
+            h.p.class("text-sm text-muted-foreground").children(COPY.site.whatsappScan),
+            h.a.attrs({ href: whatsappLink(model.request), target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: "secondary" })).children(COPY.site.whatsappOpen)
+          )
+        ]
+      }),
       PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
