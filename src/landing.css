@@ -55,6 +55,7 @@
 }
 /* A short window keeps the field in view: the picture gives first. */
 @media (min-width: 960px) and (max-height: 820px) { .hero-dots { height: 212px; margin-top: 0; } .landing-form { margin-top: 28px; } .landing-lead { margin-top: 16px; } }
+@media (max-width: 339px) { .hero-dots { margin-top: 0; } }
 @media (max-width: 959px) and (max-height: 780px) { .hero-dots { height: 132px; margin-top: 0; } }
 
 .landing-row { display: grid; gap: 32px; padding-block: var(--pad); }

@@ -50,6 +50,11 @@ class MakeApp extends Command.Service<MakeApp>()("landing/MakeApp", { args: { re
 }
 
 const FocusRequest = Command.make("FocusRequest", {}, () => Effect.sync(() => document.getElementById("request")?.focus({ preventScroll: true })))
+const SkipToRequest = Command.make("SkipToRequest", {}, () => Effect.sync(() => {
+  const field = document.getElementById("request")
+  field?.focus({ preventScroll: true })
+  field?.closest("[data-frame]")?.scrollIntoView({ block: "center" })
+}))
 const GetReady = Command.make("GetReady", {}, () => Effect.sync(warmUp))
 const Go = Router.navigable(AppRoute)
 
@@ -105,7 +110,7 @@ export const LandingPage = Html.component({
     }
   },
   update: {
-    ClickedSkip: ($) => $.evolve({}).run(FocusRequest.make().pipe(Command.asNoop)),
+    ClickedSkip: ($) => $.evolve({}).run(SkipToRequest.make().pipe(Command.asNoop)),
     UpdatedRequest: ($, { value }) => {
       const next = $.evolve({ request: value, error: "" })
       return $.model.request === "" ? next.run(GetReady.make().pipe(Command.asNoop)) : next

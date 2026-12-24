@@ -58,7 +58,7 @@ const windows = async () => {
   await page.goto(site)
   await page.locator(".hero-dots canvas").waitFor()
   await page.waitForTimeout(1500)
-  for (const [width, height] of [[1366, 768], [1280, 720], [1366, 900], [390, 740], [390, 660], [390, 844], [720, 720]] as const) {
+  for (const [width, height] of [[1366, 768], [1280, 720], [1366, 900], [390, 740], [390, 660], [390, 844], [720, 720], [920, 700], [600, 800], [280, 820]] as const) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(250)
     const { ratio, clear } = await page.evaluate(() => {
@@ -79,9 +79,35 @@ const windows = async () => {
     })
     check(`at ${width} by ${height} the picture isn't squashed or behind the header`, Math.abs(ratio - 1) < 0.03 && clear, `${ratio.toFixed(3)}, ${clear}`)
   }
-  await page.keyboard.press("Tab")
-  await page.keyboard.press("Enter")
+  // The keyboard of a phone opens while the idea's dots are on their way: never an empty picture.
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    const note = globalThis as unknown as { empty: number }
+    note.empty = 0
+    const look = () => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".hero-dots canvas")
+      if (canvas === null || !canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((one) => one > 0)) note.empty++
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.getByRole("button", { name: "Split a bill" }).click()
+  await page.waitForTimeout(120)
+  await page.setViewportSize({ width: 390, height: 520 })
+  await page.waitForTimeout(500)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(500)
+  check("the picture is never empty while a keyboard opens and closes", await page.evaluate("globalThis.empty") === 0, String(await page.evaluate("globalThis.empty")))
+  await page.screenshot({ path: `${out}/after-keyboard.png` })
+  await page.setViewportSize({ width: 920, height: 700 })
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/tablet.png` })
+  await page.evaluate("document.activeElement.blur(), scrollTo({ top: 99999, behavior: 'instant' })")
+  await page.locator(".landing-skip").focus()
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  check("and shows it", await page.evaluate("(() => { const { top, bottom } = document.querySelector('[data-frame]').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight })()") as boolean)
   check("the skip link goes to the prompt", await page.evaluate("document.activeElement?.id") === "request", String(await page.evaluate("document.activeElement?.outerHTML.slice(0, 80)")))
   await context.close()
 }

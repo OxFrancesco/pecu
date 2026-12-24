@@ -174,7 +174,8 @@ const waits = (url) =>
 const kept = async (request, url, env, ctx, seconds) => {
   // A version is another file: the runtime's, and the icons', whose names browsers hold on to. Nothing else in the address counts.
   const version = url.searchParams.get("v") ?? ""
-  const path = url.pathname + (url.pathname.startsWith("/runtime/") || /^\d{1,4}$/.test(version) ? `?v=${encodeURIComponent(version)}` : "")
+  const icon = /^\/(favicon\.ico|icon\.svg|apple-touch-icon\.png)$/.test(url.pathname) && /^[1-9]\d?$/.test(version)
+  const path = url.pathname + (url.pathname.startsWith("/runtime/") || icon ? `?v=${encodeURIComponent(version)}` : "")
   const headers = new Headers()
   for (const name of ["if-none-match", "range"]) {
     const value = request.headers.get(name)

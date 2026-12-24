@@ -2,6 +2,7 @@ import { Mount } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { MASCOT } from "../shared/logo.ts"
 import { chance, clamp, smooth, threshold } from "../shared/scene.ts"
+import type { Picture } from "../shared/art.ts"
 import { loadPicture } from "./card.ts"
 import { calm, CELL, clock, lightness, makeBoard, makeSwarm, packed, type Swarm } from "./dots.ts"
 
@@ -80,10 +81,11 @@ const hero = (node: HTMLElement) => {
   const make = () => {
     const width = Math.max(40, Math.floor(node.clientWidth / CELL))
     const height = Math.max(40, Math.floor(node.clientHeight / CELL))
-    board.canvas.remove()
+    const before = board.canvas
     board = makeBoard(width, height)
     node.prepend(board.canvas)
-    size = width >= 440 ? 72 : 48
+    before.remove()
+    size = width >= 440 && height >= 96 ? 72 : 48
     poses = [mascotCells(size, false), mascotCells(size, true)]
     const { x: cx, y: cy } = middle()
     glow = new Float32Array(width * height)
@@ -124,9 +126,9 @@ const hero = (node: HTMLElement) => {
     ink = packed(getComputedStyle(node).color)
   }
 
-  const pictureCells = async (name: string): Promise<ReadonlyArray<number> | null> => {
-    const picture = await loadPicture(name)
-    if (picture === null) return null
+  /** The picked idea's picture, once it is here. */
+  let picture: Picture | null = null
+  const cellsOf = (picture: Picture): ReadonlyArray<number> => {
     const side = Math.round(size * 0.86)
     const { x: cx, y: cy } = middle()
     const left = Math.max(4, Math.round(cx - size * 0.62 - side))
@@ -215,21 +217,23 @@ const hero = (node: HTMLElement) => {
   const set = (name: string | null) => {
     if (name === art) return
     art = name
+    picture = null
     if (name === null) return go(trail)
-    void pictureCells(name).then((cells) => { if (!stopped && art === name) go(cells ?? trail) })
+    void loadPicture(name).then((loaded) => {
+      if (stopped || art !== name) return
+      picture = loaded
+      go(loaded === null ? trail : cellsOf(loaded))
+    })
   }
 
   /** Everything again, for another size or another theme. Nothing walks in twice. */
   const again = () => {
     make()
     began = -Infinity
-    const name = art
-    if (name !== null) void pictureCells(name).then((cells) => {
-      if (stopped || art !== name || cells === null) return
-      resting = cells
-      run()
-    })
-    run()
+    if (picture !== null) resting = cellsOf(picture)
+    // At once, so there is never an empty frame: a phone's keyboard changes the height too.
+    cancelAnimationFrame(frame)
+    draw()
   }
   make()
   draw()
