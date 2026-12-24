@@ -236,7 +236,7 @@ export const PlanSheet = Html.component({
         }),
         loaded && (account !== null || free) && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(
           !paying && !free && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-          (paying || free) && slug !== null && !blocked && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !free && !within }) }).children(free || within ? COPY.plan.keep : COPY.plan.keepExtra),
+          (paying || free) && slug !== null && !blocked && model.error !== COPY.plan.card && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !free && !within }) }).children(free || within ? COPY.plan.keep : COPY.plan.keepExtra),
           paying && slug === null && picked !== null && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked])),
           paying && (slug === null || blocked || model.error === COPY.plan.card) && Button(h, { variant: picked === null ? "default" : "secondary", disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage),
           slug === null && !offer && Button(h, { variant: "ghost", disabled: model.busy, onPress: PlanMessage.ClickedSignOut() }).children(COPY.plan.signOut)
