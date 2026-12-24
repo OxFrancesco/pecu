@@ -1,6 +1,6 @@
 import { v } from "convex/values"
 import { COPY } from "../shared/copy"
-import { planOf } from "../shared/plan"
+import { FREE, planOf } from "../shared/plan"
 import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
@@ -24,8 +24,11 @@ const cleanRequest = (text: string): string => {
 const isPaying = async (ctx: MutationCtx, user: Id<"users"> | null | undefined): Promise<boolean> =>
   user != null && (await ctx.db.get(user))?.paying === true
 
-/** How many apps someone's plan keeps for its price. */
-const includedFor = async (ctx: MutationCtx, user: Id<"users">): Promise<number> => planOf((await ctx.db.get(user))?.plan).included
+/** How many apps someone keeps before the next one costs something. */
+const includedFor = async (ctx: MutationCtx, user: Id<"users">): Promise<number> => {
+  const known = await ctx.db.get(user)
+  return known?.paying === true ? planOf(known.plan).included : FREE
+}
 
 const spend = async (ctx: MutationCtx, who: string, user: Id<"users"> | null | undefined) => {
   const mine = await limits.limit(ctx, "buildPerPerson", { key: who })
@@ -58,13 +61,26 @@ export const expireAt = async (ctx: MutationCtx, app: Pick<Doc<"apps">, "_id" | 
 export const keptBy = async (ctx: MutationCtx, user: Id<"users">): Promise<number> =>
   (await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user).eq("kept", true)).take(500)).length
 
+/** Whether one more app of this maker stays without costing anything. Someone who isn't signed in is known by their device or chat. */
+const hasRoom = async (ctx: MutationCtx, maker: { readonly user: Id<"users"> | null; readonly ownerHash: string }): Promise<boolean> => {
+  if (maker.user !== null) return await keptBy(ctx, maker.user) < await includedFor(ctx, maker.user)
+  const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", maker.ownerHash)).take(300)
+  return apps.filter((app) => app.kept === true && app.ownerId === undefined).length < FREE
+}
+
+/** An app made without an account goes to the one its maker signed in to. It keeps its place there only while there is one. */
+export const adopt = async (ctx: MutationCtx, app: Doc<"apps">, user: Id<"users">) => {
+  await ctx.db.patch(app._id, { ownerId: user })
+  if (app.kept === true && await keptBy(ctx, user) > await includedFor(ctx, user)) await expireAt(ctx, app, Date.now() + LIFE)
+}
+
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
   const request = cleanRequest(options.request)
   await spend(ctx, options.ownerHash, options.user)
   const slug = newSlug()
   const user = options.user ?? null
-  // On the plan the first apps stay by themselves. One that would cost extra stays only when its maker says so.
-  const stays = user !== null && await isPaying(ctx, user) && await keptBy(ctx, user) < await includedFor(ctx, user)
+  // The first apps stay by themselves. One that would cost something stays only when its maker says so.
+  const stays = await hasRoom(ctx, { user, ownerHash: options.ownerHash })
   const expiresAt = stays ? NEVER : Date.now() + LIFE
   const appId = await ctx.db.insert("apps", {
     slug,
@@ -229,6 +245,7 @@ export const mayKeep = internalMutation({
     v.object({ kind: v.literal("signIn") }),
     v.object({ kind: v.literal("plan") }),
     v.object({ kind: v.literal("extra") }),
+    v.object({ kind: v.literal("free") }),
     v.object({ kind: v.literal("already"), user: v.id("users") }),
     v.object({ kind: v.literal("kept"), appId: v.id("apps"), user: v.id("users"), was: v.number(), keptAt: v.number() })
   ),
@@ -237,8 +254,13 @@ export const mayKeep = internalMutation({
     const { user } = await whoIs(ctx, key)
     if (user === null) return { kind: "signIn" as const }
     if (app.ownerId !== undefined && app.ownerId !== user) throw sorry("Sign in with the account that made this one.")
-    if (!(await isPaying(ctx, user))) return { kind: "plan" as const }
     if (app.kept === true) return { kind: "already" as const, user }
+    if (!(await isPaying(ctx, user))) {
+      if (!(await hasRoom(ctx, { user, ownerHash: app.ownerHash }))) return { kind: "plan" as const }
+      await ctx.db.patch(app._id, { ownerId: user })
+      await expireAt(ctx, app, NEVER)
+      return { kind: "free" as const }
+    }
     // Nothing that costs more happens before its maker has seen the price and said yes.
     if (await keptBy(ctx, user) >= await includedFor(ctx, user)) {
       if (!extra) return { kind: "extra" as const }
@@ -260,7 +282,7 @@ export const claimOne = internalMutation({
     if (app === null) return "gone" as const
     const who = await whoIs(ctx, key)
     if (who.user === null || !isOwner(app, who)) return "another's" as const
-    if (app.ownerId === undefined) await ctx.db.patch(app._id, { ownerId: who.user })
+    if (app.ownerId === undefined) await adopt(ctx, app, who.user)
     // It may not run out while Stripe's page is open.
     if (app.expiresAt < Date.now() + HOUR) await expireAt(ctx, app, Date.now() + HOUR)
     return "theirs" as const
@@ -289,6 +311,23 @@ export const letGo = mutation({
     await expireAt(ctx, app, Date.now() + LIFE)
     if (app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
     return null
+  }
+})
+
+/** Once, for the apps from before 25 December 2026, when the first three weren't free yet: each maker's oldest ones stay. */
+export const giveFree = internalMutation({
+  args: {},
+  returns: v.object({ looked: v.number(), kept: v.number() }),
+  handler: async (ctx) => {
+    const apps = await ctx.db.query("apps").order("asc").take(2000)
+    let kept = 0
+    for (const app of apps) {
+      if (app.kept === true || app.current === null || app.expiresAt <= Date.now()) continue
+      if (!(await hasRoom(ctx, { user: app.ownerId ?? null, ownerHash: app.ownerHash }))) continue
+      await expireAt(ctx, app, NEVER)
+      kept++
+    }
+    return { looked: apps.length, kept }
   }
 })
 
@@ -419,6 +458,8 @@ export const publish = internalMutation({
     await ctx.db.patch(appId, {
       current, version: number, status: "ready", step: null, art: app.art ?? "package", ...(renamed ? { title } : app.title === "" ? { title: "New app" } : {})
     })
+    // It failed before and gave its place back.
+    if (number === 1 && app.kept !== true && await hasRoom(ctx, { user: app.ownerId ?? null, ownerHash: app.ownerHash })) await expireAt(ctx, app, NEVER)
     if (renamed || app.preview === undefined) await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
     if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "done" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.announce, { appId, first: number === 1 })
@@ -433,6 +474,11 @@ export const giveUp = internalMutation({
     const app = await ctx.db.get(appId)
     if (!isCurrent(app, build)) return null
     await ctx.db.patch(appId, { step: null, status: app.current === null ? "failed" : "ready" })
+    // What never worked doesn't take a place.
+    if (app.current === null && app.kept === true) {
+      await expireAt(ctx, app, Date.now() + LIFE)
+      if (app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
+    }
     if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "failed" })
     if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.apologize, { spaceId: app.spaceId })
     return null

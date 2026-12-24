@@ -31,8 +31,11 @@ try {
   await joinWithPasskey(page, "Marta")
   await appOf(page).locator("main").waitFor({ timeout: 12_000 })
   await page.getByText("7 days left").waitFor()
+  // Her three free places are taken.
+  await run("testing:fill", { slug, count: 3 })
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await sees("it says the free ones are taken", page, COPY.plan.full)
   // The same in a second tab, at the same moment: only one of the two pages may stay open to pay.
   const other = await context.newPage()
   await other.goto(`${site}/a/${slug}`)
@@ -41,7 +44,7 @@ try {
   await other.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
   await page.bringToFront()
   const pay = (one: typeof page) => one.getByRole("button", { name: COPY.plan.pay }).dispatchEvent("click").then(() => one.waitForURL(/checkout\.stripe\.com/, { timeout: 30_000 }))
-  // Paying by the app is chosen already, because one app is what she came to keep. She takes the plan for seven.
+  // Paying by the app is chosen already, because one app is what she came to keep. She takes the largest.
   for (const one of [page, other]) {
     check("one app comes with paying by the app", await one.getByRole("radio", { name: COPY.plan.names.each }).isChecked())
     await one.getByRole("radio", { name: COPY.plan.names.seven }).dispatchEvent("click")
@@ -102,7 +105,7 @@ try {
   check("the plan is on", user.paying === true)
   check(`Stripe has only the plan (${await quantities(user)})`, await quantities(user) === "pecu_seven_monthly x1")
 
-  // Six more fill the plan. The eighth has to ask.
+  // Six more fill the plan of ten. The next one, called Eighth here, has to ask.
   await run("testing:fill", { slug, count: 6 })
   const { slug: eighth } = await run("testing:plant", { title: "Eighth", art: "puzzle piece", ...compiled, key: device })
   await page.goto(`${site}/a/${eighth}`)
@@ -124,12 +127,12 @@ try {
   await until("letting it go takes the extra off again", async () => await quantities(user) === "pecu_seven_monthly x1")
   await until("and it has a week left", async () => await page.getByText("7 days left").count() > 0)
 
-  // Ten kept apps, and four jobs that all want to tell Stripe at the same moment.
+  // Three more than the plan has, and four jobs that all want to tell Stripe at the same moment.
   await run("testing:fill", { slug, count: 3 })
   await Promise.all([1, 2, 3, 4].map(() => run("billing:settle", { user: user._id })))
   await until("four changes at once still make one line of three extras", async () => await quantities(user) === "pecu_extra_app_monthly x3, pecu_seven_monthly x1")
 
-  // Ten kept apps on each of the others, and back. The change is made the way the sheet does it.
+  // The same thirteen apps on each of the others, and back. The change is made the way the sheet does it.
   await page.goto(`${site}/dashboard`)
   const switchTo = async (plan: "each" | "three" | "seven") => {
     await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
@@ -138,7 +141,7 @@ try {
     await page.getByRole("button", { name: COPY.plan.switchTo(COPY.plan.names[plan]) }).tap()
   }
   await switchTo("three")
-  await until("ten apps on the plan for three", async () => await quantities(user) === "pecu_extra_app_monthly x7, pecu_three_monthly x1")
+  await until("thirteen apps on the smaller plan", async () => await quantities(user) === "pecu_extra_app_monthly x7, pecu_three_monthly x1")
   await sees("the sheet says what that costs", page, COPY.plan.total("$37.92"))
   await page.reload()
   await switchTo("each")
@@ -146,13 +149,13 @@ try {
   await sees("with its own total", page, COPY.plan.total("$39.90"))
   check("the plan is known here too", (await run("testing:owner", { slug })).plan === "each")
 
-  // The last app goes: nothing is left to pay for.
+  // Only free ones are left: nothing to pay for.
   await run("testing:dropKept", { slug })
   await run("billing:settle", { user: user._id })
-  await until("without apps, paying by the app ends", async () => (await stripe.subscriptions.retrieve(subscription!)).status === "canceled")
+  await until("without more than the free ones, paying by the app ends", async () => (await stripe.subscriptions.retrieve(subscription!)).status === "canceled")
   await until("and Pecu knows", async () => (await run("testing:owner", { slug })).paying === false)
 
-  // Paying by the app keeps the one app that was paid for, and no other.
+  // Paying for one app keeps that one next to the three free ones, and no other.
   const card = (await stripe.paymentMethods.list({ customer })).data[0]!.id
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: card } })
   const again = await stripe.subscriptions.create({
@@ -172,7 +175,7 @@ try {
   check("an ending plan offers no switch", await page.getByRole("radio").count() === 0)
   await shot("5-ending")
   // An unpaid bill, as Stripe would tell it.
-  await run("billing:setPlan", { user: user._id, customer, subscription, paying: true, plan: "each", endsAt: null, late: true, covers: 1, fresh: false, slug: eighth })
+  await run("billing:setPlan", { user: user._id, customer, subscription, paying: true, plan: "each", endsAt: null, late: true, covers: 4, fresh: false, slug: eighth })
   await sees("a failed payment is shown", page, COPY.plan.late)
   await shot("6-late")
 
@@ -182,21 +185,19 @@ try {
   await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
   await sees("nobody keeps one more while a bill is unpaid", page, COPY.plan.lateBlocked)
   check("the way to pay it is right there", await page.getByRole("button", { name: COPY.plan.manage }).isVisible() && await page.getByRole("button", { name: COPY.plan.keepExtra }).count() === 0)
-  check("and nothing was added", await run("billing:keptCount", { user: user._id }) === 1)
+  check("and nothing was added", await run("billing:keptCount", { user: user._id }) === 4)
   await shot("7-late-keep")
 
   // A plan that stopped for an unpaid bill, and the bill is paid at last. The app it started with is long gone.
-  const told = { user: user._id, customer, subscription, plan: "each", endsAt: null, late: false, covers: 1, fresh: false, slug: "aaaaaaaaaa" }
+  const told = { user: user._id, customer, subscription, plan: "each", endsAt: null, late: false, covers: 4, fresh: false, slug: "aaaaaaaaaa" }
   await run("billing:setPlan", { ...told, paying: false })
   check("a plan that comes back is not a new one", await run("billing:setPlan", { ...told, paying: true }) === "set")
   await Bun.sleep(3000)
-  check("so it stays, with an app", (await stripe.subscriptions.retrieve(subscription!)).status === "active" && await run("billing:keptCount", { user: user._id }) === 1)
+  check("so it stays, with its app", (await stripe.subscriptions.retrieve(subscription!)).status === "active" && await run("billing:keptCount", { user: user._id }) === 4)
 
   await stripe.subscriptions.cancel(subscription!)
-  await until("when the plan ends, kept apps get a week", async () => {
-    const left = (await run("testing:owner", { slug: eighth })).appExpiresAt - Date.now()
-    return left > 6.9 * 86_400_000 && left < 7.1 * 86_400_000
-  }, 15)
+  await until("when the plan ends the three oldest stay", async () => (await run("testing:owner", { slug: eighth })).paying === false && await run("billing:keptCount", { user: user._id }) === 3, 15)
+  check("the one it was about is one of them", (await run("testing:owner", { slug: eighth })).appExpiresAt > 4e15)
 
   // The app was deleted while Stripe's page was open: the money goes back and no plan stays.
   const lost = await stripe.subscriptions.create({

@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server"
 import { ConvexError, v } from "convex/values"
 import Stripe from "stripe"
 import { COPY } from "../shared/copy"
-import { type PlanId, planOf } from "../shared/plan"
+import { FREE, type PlanId, planOf } from "../shared/plan"
 import { components, internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { action, type ActionCtx, httpAction, internalAction, internalMutation, internalQuery } from "./_generated/server"
@@ -78,11 +78,13 @@ export const setPlan = internalMutation({
     if (paying && known.paying !== true && fresh && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
     await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late })
     if (paying && known.paying !== true) {
-      // The app they were in when they paid comes first, then the newest.
-      const first = [...live.filter((app) => app.slug === slug), ...live.filter((app) => app.slug !== slug)].slice(0, covers)
+      // The app they were in when they paid comes first, then the ones that stay already, then the newest.
+      const rank = (app: Doc<"apps">) => app.slug === slug ? 0 : app.kept === true ? 1 : 2
+      const first = [...live].sort((a, b) => rank(a) - rank(b)).slice(0, covers)
       for (const app of first) if (app.kept !== true) await expireAt(ctx, app, NEVER)
     }
-    if (!paying) for (const app of live) if (app.kept === true) await expireAt(ctx, app, Date.now() + LIFE)
+    // Without a plan the oldest stay for free, and the others a week.
+    if (!paying) for (const app of live.filter((one) => one.kept === true).reverse().slice(FREE)) await expireAt(ctx, app, Date.now() + LIFE)
     // A plan that comes back after an unpaid bill may still carry extras for apps it no longer keeps.
     else await ctx.scheduler.runAfter(0, internal.billing.settle, { user })
     return "set" as const
@@ -183,6 +185,8 @@ export const checkout = action({
     // The app they are paying for has to be theirs before the plan looks for what to keep.
     if (slug !== null) {
       const claimed = await ctx.runMutation(internal.apps.claimOne, { slug, key })
+      // A page from before the first ones were free still offers to pay for them.
+      if (wanted === "each" && await ctx.runMutation(internal.billing.keptCount, { user: id }) < FREE) throw sorry(COPY.plan.free)
       if (claimed !== "theirs") throw sorry(claimed === "gone" ? COPY.plan.appGone : COPY.plan.notYours)
     }
     const client = stripe()
@@ -221,6 +225,8 @@ export const checkout = action({
           customer_update: { address: "auto", name: "auto" },
           tax_id_collection: { enabled: true },
           allow_promotion_codes: true,
+          // A code that makes it free needs no card.
+          payment_method_collection: "if_required",
           subscription_data: { metadata },
           metadata,
           // Shorter than what claimOne leaves the app, so it is still there when they pay.
@@ -339,7 +345,7 @@ const changesTo = (now: Stripe.Subscription, wanted: ReturnType<typeof linesFor>
 /**
  * Makes the plan on Stripe match the apps kept. Every change to those apps ends in a call of this, so the last one always sees
  * how things are. "moving" when they were still changing at the end, "over" when there is no plan any more. Someone who pays by
- * the app and keeps none any more has nothing left to pay for, so the plan ends there. `asked` when someone waits for the answer.
+ * the app and keeps no more than the free ones has nothing left to pay for, so the plan ends there. `asked` when someone waits for the answer.
  */
 const matchExtras = (ctx: ActionCtx, id: Id<"users">, asked = false): Promise<"done" | "moving" | "over"> =>
   alone(ctx, id, async (still) => {
@@ -397,7 +403,7 @@ export const change = action({
         if (planIn(now) === plan) throw sorry(COPY.plan.samePlan(COPY.plan.names[plan]))
         if (planOf(plan).included < planOf(planIn(now)).included) await ctx.runMutation(internal.billing.expectPlan, { user: id, plan })
         const wanted = linesFor(plan, await ctx.runMutation(internal.billing.keptCount, { user: id }))
-        if (wanted.length === 0) throw sorry("Keep an app first, or cancel the plan instead.")
+        if (wanted.length === 0) throw sorry(COPY.plan.fewer)
         const items = changesTo(now, wanted)
         await still()
         if (items !== null) await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
@@ -424,6 +430,7 @@ export const keep = action({
       await ctx.scheduler.runAfter(0, internal.billing.settle, { user: answer.user })
       return "kept"
     }
+    if (answer.kind === "free") return "kept"
     if (answer.kind !== "kept") return answer.kind
     const settleSoon = () => ctx.scheduler.runAfter(5000, internal.billing.settle, { user: answer.user })
     try {

@@ -45,7 +45,7 @@ const reading = async () => {
     const text = await page.getByRole("dialog").innerText()
     check("Choose a plan shows the prices before signing in", [COPY.plan.prices.each, COPY.plan.prices.three, COPY.plan.prices.seven].every((price) => text.includes(price)) && await page.getByRole("radio").count() === 2)
   }, () => check("Choose a plan shows the prices before signing in", false))
-  check("as many folded cards as apps", (await page.locator(".kept-row").evaluateAll((all) => all.map((one) => one.children.length))).join() === "1,3,7")
+  check("as many folded cards as apps", (await page.locator(".kept-row").evaluateAll((all) => all.map((one) => one.children.length))).join() === "1,6,10")
   await page.keyboard.press("Escape")
   await page.waitForTimeout(600)
   // The mascot goes on walking.

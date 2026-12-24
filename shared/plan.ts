@@ -1,19 +1,25 @@
-/** The ways to keep apps with no end date. `included` is how many the monthly price covers. Each app beyond that costs `EXTRA_PRICE`. */
+/** How many apps everyone keeps with no end date, without paying. */
+export const FREE = 3
+
+/**
+ * The ways to keep more. `included` is how many apps stay for the monthly price, the free ones counted in. Each app beyond that
+ * costs `EXTRA_PRICE`. Paying by the app has no price of its own. The ids are from when the plans kept three and seven.
+ */
 export const PLANS = [
-  { id: "each", price: "$3.99", cents: 399, included: 0 },
-  { id: "three", price: "$9.99", cents: 999, included: 3 },
-  { id: "seven", price: "$19.99", cents: 1999, included: 7 }
+  { id: "each", price: "$3.99", cents: 0, included: FREE },
+  { id: "three", price: "$9.99", cents: 999, included: FREE + 3 },
+  { id: "seven", price: "$19.99", cents: 1999, included: FREE + 7 }
 ] as const
 export type PlanId = typeof PLANS[number]["id"]
 export const planOf = (id: string | null | undefined) => PLANS.find((plan) => plan.id === id) ?? PLANS[2]
 
-/** One app beyond what a plan includes, and every app of the plan that includes none. */
+/** One app beyond what a plan includes. */
 export const EXTRA_PRICE = "$3.99"
 export const EXTRA_CENTS = 399
 
-/** What keeping `kept` apps costs a month. Paying by the app, the first one is what starts it. */
+/** What keeping `kept` apps costs a month. */
 export const monthly = (id: PlanId, kept: number): string => {
   const plan = planOf(id)
-  const cents = (plan.included === 0 ? 0 : plan.cents) + Math.max(0, kept - plan.included) * EXTRA_CENTS
+  const cents = plan.cents + Math.max(0, kept - plan.included) * EXTRA_CENTS
   return `$${(cents / 100).toFixed(2)}`
 }

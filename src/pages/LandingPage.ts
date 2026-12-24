@@ -149,7 +149,7 @@ export const LandingPage = Html.component({
             PLANS.map(({ id, included, price }) =>
               h.div.key(id).class("price").children(
                 h.div.class("kept-row").attr("aria-hidden", "true").children(
-                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises", hops: 0 }))))
+                  Array.from({ length: id === "each" ? 1 : included }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises", hops: 0 }))))
                 ),
                 h.dt.children(COPY.plan.names[id]),
                 h.dd.children(price, h.span.children(id === "each" ? COPY.plan.unitEach : COPY.plan.unit)),

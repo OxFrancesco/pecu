@@ -2,7 +2,7 @@
 //   STRIPE_SECRET_KEY=... bun scripts/stripe-setup.ts https://<deployment>.convex.site/api/stripe/webhook
 // Prints NAME=value lines for the deployment's environment. The webhook's secret is only given when it is first made.
 import Stripe from "stripe"
-import { EXTRA_CENTS, PLANS } from "../shared/plan.ts"
+import { EXTRA_CENTS, FREE, PLANS } from "../shared/plan.ts"
 
 const url = process.argv[2]
 if (url === undefined || !url.startsWith("https://")) throw new Error("Give the webhook's address")
@@ -25,9 +25,10 @@ const price = async (key: string, name: string, description: string, cents: numb
 }
 
 const [, three, seven] = PLANS
-const forThree = await price("pecu_three_monthly", "Pecu, 3 apps", `Keeps up to ${three.included} of your apps with no end date`, three.cents)
-const forSeven = await price("pecu_seven_monthly", "Pecu, 7 apps", `Keeps up to ${seven.included} of your apps with no end date`, seven.cents)
-const extra = await price("pecu_extra_app_monthly", "Pecu app", "Keeps one app with no end date", EXTRA_CENTS)
+const named = (included: number) => [`Pecu, ${included} apps`, `Keeps up to ${included} of your apps with no end date, including your ${FREE} free ones`] as const
+const forThree = await price("pecu_three_monthly", ...named(three.included), three.cents)
+const forSeven = await price("pecu_seven_monthly", ...named(seven.included), seven.cents)
+const extra = await price("pecu_extra_app_monthly", "Pecu extra app", "Keeps one extra app with no end date", EXTRA_CENTS)
 
 const portals = await stripe.billingPortal.configurations.list({ limit: 100, active: true })
 const portal = portals.data.find((one) => one.metadata?.app === TAG.app) ?? await stripe.billingPortal.configurations.create({

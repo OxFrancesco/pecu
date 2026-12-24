@@ -1,8 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server"
 import { v } from "convex/values"
-import { planOf } from "../shared/plan"
+import { FREE, planOf } from "../shared/plan"
 import type { Id } from "./_generated/dataModel"
 import { internalMutation, mutation, query } from "./_generated/server"
+import { adopt } from "./apps"
 import { hash, sorry } from "./lib"
 import { planId } from "./schema"
 
@@ -28,7 +29,8 @@ export const claim = mutation({
     if (user === null) throw sorry("Sign in first.")
     const ownerHash = await hash(key)
     const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", ownerHash)).order("desc").take(50)
-    for (const app of apps) if (app.ownerId === undefined) await ctx.db.patch(app._id, { ownerId: user })
+    // The oldest first: those are the ones that keep their place.
+    for (const app of apps.reverse()) if (app.ownerId === undefined) await adopt(ctx, app, user)
     return null
   }
 })
@@ -79,6 +81,6 @@ export const me = query({
     const plan = planOf(user.plan)
     // None for the moment before the device brings its own.
     const face = user.face ?? (Date.now() - user._creationTime < NEW ? null : faceOf(user._id))
-    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: plan.included, late: user.paying === true && user.late === true, face }
+    return { paying: user.paying === true, plan: plan.id, endsAt: user.endsAt ?? null, kept: kept.length, included: user.paying === true ? plan.included : FREE, late: user.paying === true && user.late === true, face }
   }
 })
