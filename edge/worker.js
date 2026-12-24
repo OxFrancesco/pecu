@@ -156,8 +156,38 @@ const preview = async (page, slug, origin, env) => {
   return (image === null ? rewriter : rewriter.on('meta[property="og:image"]', set(image)).on('meta[name="twitter:image"]', set(image))).transform(page)
 }
 
+/**
+ * How long a file may wait close to the people who ask, in seconds. Convex counts every file it hands out. Pictures never change,
+ * and the site's own files and the runtime have another address when they do. A few small ones keep theirs: an hour is fine.
+ */
+const waits = (url) =>
+  /^\/(art|mail|assets)\//.test(url.pathname) ? 604800
+    : url.pathname.startsWith("/runtime/") && url.searchParams.has("v") ? 86400
+    : /^\/[\w-]+\.(png|svg|ico)$/.test(url.pathname) ? 3600
+    : 0
+
+/** Such a file. Convex's address is on Cloudflare too and has nothing kept there, so it is put in the cache by hand, once in each place. */
+const kept = async (request, url, env, ctx, seconds) => {
+  const path = url.pathname + (url.pathname.startsWith("/runtime/") ? `?v=${encodeURIComponent(url.searchParams.get("v"))}` : "")
+  const headers = new Headers()
+  for (const name of ["if-none-match", "range"]) {
+    const value = request.headers.get(name)
+    if (value !== null) headers.set(name, value)
+  }
+  const found = await caches.default.match(new Request(url.origin + path, { headers }))
+  if (found !== undefined) return found
+  // The whole file, whatever was asked for: only a whole one can be kept. Anything but a file is passed on and forgotten.
+  const answer = await fetch(env.CONVEX_SITE + path, { redirect: "manual" })
+  if (answer.status !== 200) return answer
+  const file = new Response(answer.body, answer)
+  file.headers.set("cache-control", `public, max-age=${seconds}`)
+  file.headers.delete("expires")
+  ctx.waitUntil(caches.default.put(url.origin + path, file.clone()).catch(() => undefined))
+  return file
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (isOlder(url.pathname)) return fetch(request)
     if (request.method === "POST" && url.pathname === "/_mail") return mail(request, env)
@@ -178,14 +208,10 @@ export default {
     const forChat = slug !== undefined && !request.headers.has("sec-fetch-dest")
     if (forChat) headers.delete("if-none-match")
     // Convex answers GET only, so a HEAD asks for the page and drops it.
-    // Convex counts every file it hands out, so what can wait close to the people who ask does. Pictures never change, and the
-    // site's own files and the runtime have another address when they do. A few small ones keep their address: an hour is fine.
-    const lasting = /^\/(art|mail|assets)\//.test(url.pathname) || (url.pathname.startsWith("/runtime/") && url.searchParams.has("v"))
-    const small = /^\/[\w-]+\.(png|svg|ico)$/.test(url.pathname)
-    const ttl = lasting ? 604800 : small ? 3600 : 0
-    const answer = await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), {
-      headers, redirect: "manual", ...(ttl > 0 ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "400-599": 0 } } } : {})
-    })
+    const seconds = waits(url)
+    const answer = seconds > 0
+      ? await kept(request, url, env, ctx, seconds)
+      : await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), { headers, redirect: "manual" })
     const page = forChat && answer.ok ? await preview(answer, slug, url.origin, env) : answer
     const sent = new Response(request.method === "HEAD" ? null : page.body, page)
     sent.headers.set("x-content-type-options", "nosniff")
