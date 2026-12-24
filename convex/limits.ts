@@ -7,6 +7,7 @@ export const limits = new RateLimiter(components.rateLimiter, {
   buildPerPerson: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
   buildEveryone: { kind: "fixed window", rate: 200, period: RATE_DAY },
   // Reading a text also asks the model.
+  heardPerPerson: { kind: "token bucket", rate: 120, period: RATE_HOUR, capacity: 40 },
   textPerSpace: { kind: "token bucket", rate: 30, period: RATE_HOUR, capacity: 10 },
   textEveryone: { kind: "fixed window", rate: 600, period: RATE_DAY },
   mailPerBox: { kind: "token bucket", rate: 6, period: RATE_HOUR, capacity: 4 },

@@ -19,6 +19,7 @@ const check = (what: string, good: boolean, detail = "") => {
 const meta: Array<any> = []
 const photon: Array<any> = []
 const asked: Array<any> = []
+const uploads: Array<number> = []
 let metaDown = false
 const PICTURE = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64")
 const server = Bun.serve({
@@ -30,20 +31,28 @@ const server = Bun.serve({
       meta.push(await request.json())
       return Response.json({ messages: [{ id: "wamid.out" }] })
     }
+    if (pathname === `/graph/${NUMBER}/media`) {
+      uploads.push(await request.arrayBuffer().then((bytes) => bytes.byteLength))
+      return Response.json({ id: "700" })
+    }
     if (pathname === "/graph/501") return Response.json({ url: `http://localhost:4477/file/voice`, mime_type: "audio/ogg; codecs=opus", file_size: 900 })
     if (pathname === "/graph/502") return Response.json({ url: `http://localhost:4477/file/picture`, mime_type: "image/jpeg", file_size: PICTURE.length })
+    // Says nothing about its size, and then goes on and on.
+    if (pathname === "/graph/504") return Response.json({ url: `http://localhost:4477/file/endless`, mime_type: "image/jpeg" })
+    if (pathname === "/file/endless") return new Response(new ReadableStream({ pull: (to) => to.enqueue(new Uint8Array(200_000)) }))
     if (pathname === "/graph/503") return Response.json({ url: `http://localhost:4477/file/big`, mime_type: "image/jpeg", file_size: 90_000_000 })
-    if (pathname === "/file/voice") return new Response("OggS sound")
+    if (pathname === "/file/voice") return new Response("OggS sound", { headers: { "content-type": "audio/ogg" } })
     if (pathname === "/file/picture") return new Response(PICTURE)
     if (pathname === "/api/v1/audio/transcriptions") return Response.json({ text: "Add a losers bracket please" })
     if (pathname === "/api/v1/chat/completions") {
       const body = await request.json() as any
       asked.push(body)
       const last = body.messages.at(-1).content
-      const words = typeof last === "string" ? last : last.filter((part: any) => part.type === "text").map((part: any) => part.text).join(" ")
+      const words = typeof last === "string" ? last : last.filter((part: any) => part.type === "text" && !part.text.startsWith("(")).map((part: any) => part.text).join(" ")
       const pictures = typeof last === "string" ? 0 : last.filter((part: any) => part.type === "image_url").length
       const decision = /losers bracket/.test(words) ? { action: "change", text: words, emoji: "🏆" }
         : pictures > 0 ? { action: "make", text: "Split this bill: pizza 9.50, beer 4.00", emoji: "🍕" }
+        : /slow/.test(words) ? { action: "make", text: "Something slow", emoji: "" }
         : { action: "reply", text: "Hi! Tell me what your group needs.", emoji: /word/.test(words) ? "hello" : "👋" }
       const content = body.response_format?.json_schema?.schema?.properties?.action === undefined ? "nothing useful" : JSON.stringify(decision)
       return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`)
@@ -98,7 +107,7 @@ const person = (digits: string) => {
 }
 const text = (words: string) => ({ type: "text", format: "plain", text: words })
 
-const before = Object.fromEntries((await convex("env", "list")).split("\n").map((line) => [line.split("=")[0], line.slice(line.indexOf("=") + 1)]))
+const old = Object.fromEntries((await convex("env", "list")).split("\n").map((line) => [line.split("=")[0], line.slice(line.indexOf("=") + 1)]))
 const env = {
   WHATSAPP_CLOUD_TOKEN: "meta-token", WHATSAPP_APP_SECRET: SECRET, WHATSAPP_VERIFY_TOKEN: "meta-verify", WHATSAPP_PHONE_NUMBER_ID: NUMBER,
   WHATSAPP_GRAPH: "http://localhost:4477/graph", PECU_MODEL_HOST: "http://localhost:4477", OPENROUTER_API_KEY: "test",
@@ -121,12 +130,13 @@ try {
   await ada.fromPhoton(text("hey"))
   const reads = (name: string) => meta.filter((one) => one.status === "read" && one.message_id === name)
   check("she sees blue ticks and typing before anything is decided", await until(() => reads(`wamid.a1.${RUN}`).length > 0, 3000) && asked.length === 0 && reads(`wamid.a1.${RUN}`)[0].typing_indicator?.type === "text")
-  check("then an answer with ideas to tap", await until(() => ada.got().some((one) => one.type === "interactive")), JSON.stringify(ada.got().find((one) => one.type === "interactive")?.interactive?.action))
+  check("then an answer", await until(() => ada.told().length === 1), ada.told().join())
+  check("and ideas to tap after it", await until(() => ada.got().some((one) => one.type === "interactive")), JSON.stringify(ada.got().find((one) => one.type === "interactive")?.interactive?.action))
   const buttons = ada.got().find((one) => one.type === "interactive")?.interactive?.action?.buttons?.map((one: any) => one.reply.title)
   check("the ideas are the site's own", JSON.stringify(buttons) === JSON.stringify(COPY.site.ideas.slice(0, 3).map(({ label }) => label)))
-  check("and an emoji on her message", ada.got().some((one) => one.type === "reaction" && one.reaction.emoji === "👋" && one.reaction.message_id === `wamid.a1.${RUN}`))
+  check("and an emoji on her message", await until(() => ada.got().some((one) => one.type === "reaction")) && ada.got().some((one) => one.type === "reaction" && one.reaction.emoji === "👋" && one.reaction.message_id === `wamid.a1.${RUN}`))
   check("the same message from Meta counts once", reads(`wamid.a1.${RUN}`).length === 1)
-  check("nothing is said twice", ada.told().length === 0, ada.told().join())
+  check("nothing is said twice", ada.told().length === 1, ada.told().join())
 
   // She taps one of them.
   const idea = COPY.site.ideas[0]!
@@ -134,16 +144,25 @@ try {
   await ada.fromPhoton(text(idea.label))
   check("a tap starts that app", await until(() => ada.told().includes(COPY.text.started)))
   const latest = JSON.parse(await convex("run", "apps:latestInSpace", JSON.stringify({ spaceId: ada.spaceId })))
+  check("and what she said before isn't in it", !JSON.stringify(asked.slice(1)).includes("say:\\nhey"))
   check("with everything the idea asks for", latest?.request === idea.request, latest?.request)
   await convex("run", "texting:announce", JSON.stringify({ appId: latest.appId, first: true }))
   const card = ada.got().find((one) => one.interactive?.type === "cta_url")
   check("a finished app comes with a button that opens it", card?.interactive.action.parameters.url.endsWith(`/a/${latest.slug}`) === true && card.interactive.body.text.includes(`/a/${latest.slug}`), JSON.stringify(card?.interactive))
+
+  await ada.fromMeta({ id: `wamid.a3.${RUN}`, type: "reaction", reaction: { message_id: "wamid.out", emoji: "👍" } })
+  await Bun.sleep(400)
+  check("her own reaction isn't answered", reads(`wamid.a3.${RUN}`).length === 0)
 
   // Bo sends a photo of the bill, and Meta tells us a second later than Photon.
   await bo.fromPhoton({ type: "attachment", attachmentId: id("att") })
   await Bun.sleep(2600)
   await bo.fromMeta({ id: `wamid.b1.${RUN}`, type: "image", image: { id: "502", mime_type: "image/jpeg" } })
   check("a photo becomes an app", await until(() => bo.told().includes(COPY.text.started)), bo.told().join())
+  const paid = JSON.parse(await convex("run", "apps:latestInSpace", JSON.stringify({ spaceId: bo.spaceId })))
+  check("typing goes on for him although Meta was late", await until(() => reads(`wamid.b1.${RUN}`).length > 1 || !paid.busy, 5000))
+  await convex("run", "texting:announce", JSON.stringify({ appId: paid.appId, first: true }))
+  check("and his app comes with a button too", bo.got().some((one) => one.interactive?.type === "cta_url"))
   check("the model saw the photo", asked.some((body) => JSON.stringify(body.messages.at(-1).content).includes("data:image/jpeg;base64,/9j/")))
   const bill = JSON.parse(await convex("run", "apps:latestInSpace", JSON.stringify({ spaceId: bo.spaceId })))
   check("and what is on it is in the request", bill?.request.includes("pizza 9.50"), bill?.request)
@@ -156,6 +175,16 @@ try {
   await cy.fromPhoton({ type: "attachment", attachmentId: id("att") })
   check("what can't be opened gets an answer", await until(() => cy.told().includes(COPY.text.cantOpen), 12_000), cy.told().join())
 
+  const before = cy.told().length
+  await cy.fromMeta({ id: `wamid.c3.${RUN}`, type: "image", image: { id: "504" } })
+  await cy.fromPhoton({ type: "group", parts: [{ type: "text", format: "plain", text: "split this" }, { type: "attachment", attachmentId: id("att") }] })
+  check("nor something endless, even with words under it", await until(() => cy.told().length > before, 12_000) && cy.told().at(-1) === COPY.text.cantOpen, cy.told().at(-1))
+  const files = cy.told().length
+  const at = performance.now()
+  await cy.fromMeta({ id: `wamid.c4.${RUN}`, type: "document", document: { id: "9" } })
+  await cy.fromPhoton({ type: "attachment", attachmentId: id("att") })
+  check("a file is turned down without a long wait", await until(() => cy.told().length > files) && performance.now() - at < 4500)
+
   // Meta doesn't answer. Photon still does.
   metaDown = true
   await di.fromMeta({ id: `wamid.d1.${RUN}`, type: "text", text: { body: "word" } })
@@ -167,10 +196,16 @@ try {
   await until(() => di.got().some((one) => one.type === "interactive"))
   check("a word instead of an emoji isn't sent", !di.got().some((one) => one.type === "reaction"))
   check("messages for another number are left alone", eve.got().length === 0 && reads(`wamid.elsewhere.${RUN}`).length === 0)
+
+  // Half of the keys is none of them.
+  await convex("env", "remove", "WHATSAPP_APP_SECRET")
+  check("without all the keys Meta's address isn't there", await hello("meta-verify").then((said) => said.startsWith("404")))
+  await eve.fromPhoton({ type: "attachment", attachmentId: id("att") })
+  check("and a photo gets the old answer", await until(() => eve.told().includes(COPY.text.onlyText)), eve.told().join())
 } catch (error) {
   check("the test ran to its end", false, String(error))
 } finally {
-  for (const name of Object.keys(env)) before[name] === undefined ? await convex("env", "remove", name) : await convex("env", "set", name, before[name])
+  for (const name of Object.keys(env)) old[name] === undefined ? await convex("env", "remove", name) : await convex("env", "set", name, old[name])
   server.stop(true)
 }
 console.log(failed === 0 ? "PASSED" : "FAILED")

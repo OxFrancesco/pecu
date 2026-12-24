@@ -119,6 +119,7 @@ export const COPY = {
     busy: "Still working on the last one. Send that again when it's done.",
     ready: (title: string, link: string) => `${title} is ready. Share this with everyone:\n${link}`,
     open: "Open",
+    ideas: "Or start with one of these:",
     readyNote: "To change something, tell me here.",
     changed: (title: string) => `Done. I updated ${title} for everyone.`,
     failed: "That didn't work. Try again or say it another way.",

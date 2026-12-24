@@ -89,7 +89,7 @@ export default defineSchema({
     messageId: v.string(),
     /** The conversation it belongs to at Photon. */
     spaceId: v.optional(v.string()),
-    media: v.optional(v.object({ id: v.string(), kind: v.union(v.literal("voice"), v.literal("picture")) })),
+    media: v.optional(v.object({ id: v.string(), kind: v.union(v.literal("voice"), v.literal("picture"), v.literal("other")) })),
     used: v.optional(v.boolean())
   }).index("by_message", ["messageId"]).index("by_handle", ["handle"]).index("by_space", ["spaceId"]),
 
