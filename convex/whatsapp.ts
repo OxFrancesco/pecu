@@ -342,7 +342,7 @@ const listen = async (audio: { readonly bytes: Uint8Array; readonly type: string
     method: "POST",
     headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
-      model: process.env.PECU_LISTENER ?? "microsoft/mai-transcribe-2",
+      model: process.env.PECU_LISTENER ?? "microsoft/mai-transcribe-2.5",
       input_audio: { data: base64(audio.bytes), format },
       provider: { data_collection: "deny" }
     }),

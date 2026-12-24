@@ -114,7 +114,9 @@ const hero = (node: HTMLElement) => {
     const dots: Array<number> = []
     for (let n = 0; n < size * 9; n++) {
       const far = chance(n) ** 1.7
-      dots.push(Math.round(cx - size * (0.42 + far * 1.5)), Math.round(line - 2 - chance(n + 4000) ** 1.6 * size * (0.16 + far * 0.3)))
+      const x = Math.round(cx - size * (0.42 + far * 1.5))
+      if (chance(n + 9000) > smooth(0, 26, x)) continue
+      dots.push(x, Math.round(line - 2 - chance(n + 4000) ** 1.6 * size * (0.16 + far * 0.3)))
     }
     trail = dots
     resting = trail
