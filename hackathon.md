@@ -2,7 +2,7 @@
 
 - **Project:** Pecu
 - **Event:** Build Break
-- **What it does:** Pecu writes and tests a live group app or game from your description in about a minute, though games can take longer, and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough, and free apps stay one week unless a monthly plan keeps them.
+- **What it does:** Pecu writes and tests a live group app or game from your description in about a minute, though games can take longer, and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough. Everyone's first 3 apps are free and stay with no account needed. More apps are free to make, and Pecu deletes them after 7 days unless a monthly plan keeps them.
 - **Live app:** https://pecu.app
 - **Repo:** https://github.com/OxFrancesco/pecu
 - **Frontend:** Convex static hosting
@@ -13,7 +13,24 @@
 - **Auth:** passkeys and email links through Convex Auth
 - **AI models:** deepseek/deepseek-v4.1-flash through the "latest" tag on OpenRouter
 - **Started:** 2026-12-23T16:33:21Z
-- **Last updated:** 2026-12-23T22:40:00Z
+- **Last updated:** 2026-12-24T22:11:00Z
+
+## Codes for judges
+
+Each of the 10 codes below works once and gives the "Up to 10 apps" plan free for 12 months, with no card needed. After 12 months the plan costs $19.99 a month.
+
+To use a code, open https://pecu.app/dashboard, open the account at the top right, and sign in. Choose "Up to 10 apps", press "Continue to checkout", and add the code on Stripe's page. Stripe asks for an email, name and address.
+
+- `CONVEX-AW83FT`
+- `CONVEX-NZNQYF`
+- `CONVEX-FZJWG9`
+- `CONVEX-3EVEKB`
+- `CONVEX-J5HB86`
+- `CONVEX-G9SXGQ`
+- `CONVEX-6NXX5U`
+- `CONVEX-C8JUEC`
+- `CONVEX-SC8UVN`
+- `CONVEX-QBKBEE`
 
 ## Partner evidence
 
@@ -87,3 +104,23 @@ the sign-in email from `hello@pecu.app` to a black card with the walking mascot
 (`shared/email.ts`), fixed live Stripe checkout by adding tax codes to the
 products (`scripts/stripe-setup.ts`), and moved Pecu to its own limited Stripe
 key.
+
+### 2026-12-24 - 4b5d3a7
+We added hold-to-move and hold-for-settings gestures on cards, and row and tab
+swipes inside every generated app (`src/gestures.ts`, `runtime/touch.ts`,
+`convex/apps.ts`). We cut Convex usage by moving app code and shared room rows
+into queries read once for everyone in a room, and by caching static site files
+in the Cloudflare worker (`convex/room.ts`, `edge/worker.js`). We expanded
+WhatsApp through Photon with voice notes, photos, reactions and buttons
+(`convex/texting.ts`, `convex/whatsapp.ts`). We added a landing page at
+pecu.app and moved app creation to `/dashboard` (`src/pages/LandingPage.ts`,
+`src/pages/DashboardPage.ts`). The landing page has a live two-screen dinner
+bill that syncs through Convex (`convex/demo.ts`, `src/parts/TwoBills.ts`) and
+walking mascot loops drawn with vgpu shaders, or on a plain canvas when WebGPU
+is absent (`src/walk.ts`, `src/paint-gpu.ts`, `src/shaders/`). Each account
+gets a paper face folded by a Blood module compiled to WebAssembly
+(`avatar/fold.blood`, `src/face.ts`). We replaced the single plan with three
+monthly Stripe plans at $3.99 per extra app, $9.99 up to 6 apps, and $19.99 up
+to 10 apps. Everyone's first 3 apps stay free with no end date, and single-use
+gift codes give a free year of Up to 10 apps (`shared/plan.ts`,
+`convex/billing.ts`, `scripts/gift-codes.ts`).
