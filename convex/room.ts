@@ -13,7 +13,7 @@ const countsOf = async (ctx: MutationCtx, appId: Id<"apps">) => {
   return counts
 }
 
-/** The app itself: everything but what people put in it. Changes when a new version is out. */
+/** The app itself: everything but its code and what people put in it. */
 export const open = query({
   args: { slug: v.string(), key: v.string() },
   returns: v.union(
@@ -23,8 +23,8 @@ export const open = query({
       status: v.union(v.literal("building"), v.literal("ready"), v.literal("failed")),
       step: v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"), v.null()),
       version: v.number(),
-      js: v.string(),
-      css: v.string(),
+      /** Which code it runs now. `code` has it. */
+      current: v.union(v.id("versions"), v.null()),
       /** Null for an app with no end date. */
       expiresAt: v.union(v.number(), v.null()),
       art: v.union(v.string(), v.null()),
@@ -45,29 +45,42 @@ export const open = query({
     if (app === null) return null
     const who = await whoIs(ctx, key)
     const owner = isOwner(app, who)
-    const version = app.current === null ? null : await ctx.db.get(app.current)
     const me = await memberOf(ctx, app, who)
     const first = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(3)
-    const counts = await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", app._id)).unique()
+    // Only the card says how many there are, before someone goes in. The counter changes with every row, so for the people inside
+    // it stays unread: reading it would run this again for each of them whenever anyone adds something.
+    const counts = me !== null ? null : await ctx.db.query("counts").withIndex("by_app", (q) => q.eq("appId", app._id)).unique()
     const changes = owner ? await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", app._id)).order("desc").take(20) : []
     return {
       title: app.title,
       status: app.status,
       step: app.step,
       version: app.version,
-      js: version?.js ?? "",
-      css: version?.css ?? "",
+      current: app.current,
       expiresAt: app.expiresAt === NEVER ? null : app.expiresAt,
       art: app.art ?? null,
       guarded: app.guarded === true,
       signedIn: who.user !== null,
       signedOut: who.user === null && app.ownerId !== undefined && app.ownerHash === who.device,
-      people: { names: first.map((member) => member.name), count: counts?.members ?? 0 },
+      people: { names: first.map((member) => member.name), count: counts?.members ?? first.length },
       owner,
       request: owner ? app.request : null,
       me: me === null ? null : { id: me._id, name: me.name },
       changes: changes.reverse().map((change) => ({ id: change._id, text: change.text, status: change.status }))
     }
+  }
+})
+
+/**
+ * The code of one version. It never changes and is the same for everyone, so Convex reads it once and answers the next phones from
+ * memory. Inside `open` it was read again for each person at every change.
+ */
+export const code = query({
+  args: { version: v.id("versions") },
+  returns: v.union(v.null(), v.object({ js: v.string(), css: v.string() })),
+  handler: async (ctx, { version }) => {
+    const found = await ctx.db.get(version)
+    return found === null ? null : { js: found.js, css: found.css }
   }
 })
 
