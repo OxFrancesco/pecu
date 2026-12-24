@@ -180,8 +180,8 @@ try {
   await appOf(page).locator("main").waitFor({ timeout: 12_000 })
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
-  await page.getByRole("button", { name: COPY.plan.keepExtra }).tap()
   await sees("nobody keeps one more while a bill is unpaid", page, COPY.plan.lateBlocked)
+  check("the way to pay it is right there", await page.getByRole("button", { name: COPY.plan.manage }).isVisible() && await page.getByRole("button", { name: COPY.plan.keepExtra }).count() === 0)
   check("and nothing was added", await run("billing:keptCount", { user: user._id }) === 1)
   await shot("7-late-keep")
 

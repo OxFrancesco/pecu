@@ -188,6 +188,8 @@ export const PlanSheet = Html.component({
         line(`${COPY.plan.extra} ${COPY.plan.switching}`)
       )
     const within = account !== null && kept < account.included
+    // One more app has to wait until the last bill is paid.
+    const blocked = paying && account.late && !within
     return Sheet(h, {
       key: "plan",
       open,
@@ -207,7 +209,8 @@ export const PlanSheet = Html.component({
         ),
         paying && slug === null && others.length > 0 && choices(others),
         paying && slug === null && picked !== null && line(COPY.plan.switching),
-        paying && slug !== null && line(within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1))),
+        paying && slug !== null && !blocked && line(within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1))),
+        blocked && slug !== null && h.p.key("blocked").class("text-sm text-destructive-text").children(COPY.plan.lateBlocked),
         loaded && !paying && prices,
         model.error !== "" && h.p.key("error").attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
         (account === null || model.signing) && SignIn(h, {
@@ -219,9 +222,9 @@ export const PlanSheet = Html.component({
         }),
         account !== null && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(
           !paying && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-          paying && slug !== null && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !within }) }).children(within ? COPY.plan.keep : COPY.plan.keepExtra),
+          paying && slug !== null && !blocked && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !within }) }).children(within ? COPY.plan.keep : COPY.plan.keepExtra),
           paying && slug === null && picked !== null && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked])),
-          paying && slug === null && Button(h, { variant: picked === null ? "default" : "secondary", disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage),
+          paying && (slug === null || blocked) && Button(h, { variant: picked === null ? "default" : "secondary", disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage),
           slug === null && !offer && Button(h, { variant: "ghost", disabled: model.busy, onPress: PlanMessage.ClickedSignOut() }).children(COPY.plan.signOut)
         )
       ]
