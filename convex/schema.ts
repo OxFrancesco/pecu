@@ -83,6 +83,16 @@ export default defineSchema({
     status: v.union(v.literal("working"), v.literal("done"), v.literal("failed"))
   }).index("by_app", ["appId"]),
 
+  /** What came in on WhatsApp, by Meta's name for it, for a day: enough to answer it with ticks, an emoji and buttons. No words. */
+  heard: defineTable({
+    handle: v.string(),
+    messageId: v.string(),
+    /** The conversation it belongs to at Photon. */
+    spaceId: v.optional(v.string()),
+    media: v.optional(v.object({ id: v.string(), kind: v.union(v.literal("voice"), v.literal("picture")) })),
+    used: v.optional(v.boolean())
+  }).index("by_message", ["messageId"]).index("by_handle", ["handle"]).index("by_space", ["spaceId"]),
+
   members: defineTable({
     appId: v.id("apps"),
     /** `user:` and the account's id for someone who signed in, or the SHA-256 of a device key. */

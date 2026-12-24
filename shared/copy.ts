@@ -114,12 +114,15 @@ export const COPY = {
     footer: "If you didn't ask for this email, you can ignore it and nothing will happen."
   },
   text: {
-    started: "On it. I'll send the link in under a minute.",
+    started: "On it. I'll send the link in 1 to 5 minutes.",
     changing: "Changing it now. Everyone keeps what they've added.",
-    busy: "Still working on the last one. Send that again in a minute.",
+    busy: "Still working on the last one. Send that again when it's done.",
     ready: (title: string, link: string) => `${title} is ready. Share this with everyone:\n${link}`,
-    changed: (title: string) => `Done. ${title} updated for everyone.`,
-    failed: "That didn't work. Try saying it another way.",
-    onlyText: "I can only read text for now. Text me what you need."
+    open: "Open",
+    readyNote: "To change something, tell me here.",
+    changed: (title: string) => `Done. I updated ${title} for everyone.`,
+    failed: "That didn't work. Try again or say it another way.",
+    onlyText: "I can only read text for now. Type what you need.",
+    cantOpen: "I couldn't use that. Send a photo, a voice note or a text."
   }
 } as const

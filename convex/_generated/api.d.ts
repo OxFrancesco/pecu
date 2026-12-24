@@ -26,6 +26,7 @@ import type * as room from "../room.js";
 import type * as testing from "../testing.js";
 import type * as texting from "../texting.js";
 import type * as users from "../users.js";
+import type * as whatsapp from "../whatsapp.js";
 
 import type {
   ApiFromModules,
@@ -52,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   testing: typeof testing;
   texting: typeof texting;
   users: typeof users;
+  whatsapp: typeof whatsapp;
 }>;
 
 /**

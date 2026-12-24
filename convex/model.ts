@@ -13,6 +13,9 @@ export interface ChatMessage {
 
 export type Thinking = "none" | "low" | "medium" | "high"
 
+/** Only a test sets another one. */
+export const MODEL_HOST = process.env.PECU_MODEL_HOST ?? "https://openrouter.ai"
+
 /** What writes the apps, through OpenRouter: DeepSeek's newest Flash, on its fastest host. PECU_MODEL and PECU_THINKING pick another. */
 export const MODEL = process.env.PECU_MODEL ?? "~deepseek/deepseek-flash-latest:nitro"
 const THINKING = (process.env.PECU_THINKING ?? "low") as Thinking
@@ -75,7 +78,7 @@ export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =
   Effect.tryPromise({
     try: async (signal) => {
       const thinking = options.thinking ?? THINKING
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const response = await fetch(`${MODEL_HOST}/api/v1/chat/completions`, {
         method: "POST",
         signal,
         headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
