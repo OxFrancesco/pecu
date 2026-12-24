@@ -35,7 +35,8 @@ const reading = async () => {
   page.on("pageerror", (error) => problems.push(`reading: ${error.message.slice(0, 300)}`))
   await page.goto(site)
   await page.locator(".landing .partners[data-landed]").waitFor({ timeout: 8000 })
-  check("the logos and the source are on the first screen", await page.locator(".landing .partners > a").count() === 5 && await page.evaluate("document.querySelector('.landing .partners').getBoundingClientRect().bottom <= innerHeight") as boolean)
+  check("GitHub is at the top right", await page.locator(".landing-source").evaluate((one) => { const { top, right } = one.getBoundingClientRect(); return top < 40 && innerWidth - right < 60 }) && await page.locator(".landing-source").getAttribute("href") === SOURCE.link)
+  check("the partners are on the first screen", await page.locator(".landing .partners > a").count() === 4 && await page.evaluate("document.querySelector('.landing .partners').getBoundingClientRect().bottom <= innerHeight") as boolean)
   await page.getByRole("link", { name: SAY.pricing }).click()
   await page.waitForTimeout(1200)
   check("Pricing goes to the price", await page.getByRole("heading", { name: SAY.keep.price }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())
@@ -109,7 +110,7 @@ const calmly = async () => {
     await page.setViewportSize({ width, height: 800 })
     await page.waitForTimeout(200)
     // What is cut off at the edge doesn't make the page wider, so each part is measured too.
-    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .bill, .landing-words, .landing-price, .landing-form, .landing-nav")].filter((one) => one.getBoundingClientRect().right > innerWidth - 8).map((one) => one.className))
+    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .bill, .landing-words, .landing-price, .landing-form, .landing-nav > a")].filter((one) => one.getBoundingClientRect().right > innerWidth - (one.matches(".landing-source") ? 0 : 8)).map((one) => one.className))
     check(`nothing is wider than ${width}`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth") && out.length === 0, out.join())
   }
   await context.close()

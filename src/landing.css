@@ -23,6 +23,9 @@
 .landing-logo > svg { height: auto; width: 68px; translate: 0 4px; }
 .landing-nav { display: flex; align-items: center; gap: 20px; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.01em; }
 .landing-nav > a:first-child { display: flex; align-items: center; min-height: 44px; }
+.landing-source { display: grid; place-items: center; width: 44px; height: 44px; margin-inline: -8px -12px; border-radius: 10px; outline-offset: -2px; }
+@media (max-width: 359px) { .landing-nav { gap: 12px; } }
+@media (max-width: 309px) { .landing-nav > a:first-child { display: none; } }
 @media (min-width: 960px) { .landing-bar { height: 72px; } .landing-logo > svg { width: 80px; } }
 
 .landing-hero { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--gutter) 24px; text-align: center; }
@@ -127,7 +130,7 @@
 .landing-end > nav { display: flex; flex-wrap: wrap; column-gap: 24px; font-size: 14px; line-height: 20px; font-weight: 450; letter-spacing: -0.01em; color: var(--muted-foreground); }
 .landing-end > nav > a { display: flex; align-items: center; min-height: 44px; }
 @media (min-width: 960px) { .landing-end { flex-direction: row; align-items: center; justify-content: space-between; min-height: 96px; padding-block: 0; } }
-@media (hover: hover) and (pointer: fine) { .landing-nav > a:first-child:hover, .landing-ideas button:not(:disabled):hover, .landing-end > nav > a:hover { color: var(--foreground); } .landing-nav > a:first-child:hover { color: var(--muted-foreground); } }
+@media (hover: hover) and (pointer: fine) { .landing-nav > a:first-child:hover, .landing-ideas button:not(:disabled):hover, .landing-end > nav > a:hover { color: var(--foreground); } .landing-nav > a:first-child:hover, .landing-source:hover { color: var(--muted-foreground); } }
 
 /* The rest of the page steps back while the words fly, as on the dashboard. */
 .landing > * , .landing-first > *, .landing-hero > * { transition: opacity var(--duration-ui) var(--ease-out); }

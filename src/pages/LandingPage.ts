@@ -12,7 +12,7 @@ import { Backend } from "../Backend.ts"
 import { calm } from "../dots.ts"
 import { warmUp } from "../flight.ts"
 import { Seen, ShowHero } from "../hero.ts"
-import { Logo, Mark, Partners, SmallPass } from "../parts.ts"
+import { GitHub, Logo, Mark, Partners, SmallPass } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
@@ -140,7 +140,8 @@ export const LandingPage = Html.component({
           h.a.attrs({ href: AppRoute.Home.href(), "aria-label": SAY.home }).class("press landing-logo").children(Logo(h)),
           h.nav.attr("aria-label", SAY.main).class("landing-nav").children(
             h.a.attr("href", "#pricing").children(SAY.pricing),
-            h.a.attr("href", AppRoute.Dashboard.href()).class(buttonClass({ variant: "secondary", size: "sm" })).children(SAY.dashboard)
+            h.a.attr("href", AppRoute.Dashboard.href()).class(buttonClass({ variant: "secondary", size: "sm" })).children(SAY.dashboard),
+            h.a.attrs({ href: SOURCE.link, target: "_blank", rel: "noreferrer", "aria-label": SOURCE.name, title: SOURCE.name }).class("press landing-source").children(GitHub(h))
           )
         ),
         h.main.class("landing-hero").children(
