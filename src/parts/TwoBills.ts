@@ -80,14 +80,14 @@ const screen = ({ bill, taps }: Known, side: Side) => {
 /** The same dinner bill on two screens. A tap on one goes to Convex, and the other hears it from there. */
 export const TwoBills = Html.component({
   name: "TwoBills",
-  model: Schema.Struct({ key: Schema.String, seen: Schema.Boolean, count: Schema.Number, taps: Schema.Array(Tap), refused: Schema.Boolean, late: Schema.Number }),
+  model: Schema.Struct({ key: Schema.String, seen: Schema.Boolean, count: Schema.Number, taps: Schema.Array(Tap), refused: Schema.Boolean, late: Schema.Number, tapped: Schema.Boolean }),
   message: BillsMessage,
   queries: { bill: { query: SharedBill, args: ({ model }) => ({ key: model.key, wanted: model.seen }) } },
   restore: false
 }).make({
   init: () => ({
     key: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""),
-    seen: false, count: 0, taps: [], refused: false, late: 0
+    seen: false, count: 0, taps: [], refused: false, late: 0, tapped: false
   }),
   update: {
     Saw: ($) => $.evolve({ seen: true }),
@@ -101,7 +101,7 @@ export const TwoBills = Html.component({
       const tick = { side, item, on: !screen({ bill, taps: $.model.taps }, side).picked[item]!, tap: $.model.count + 1 }
       return $.evolve({
         // Someone who taps has seen it, however little of it is on their screen.
-        seen: true, count: tick.tap, refused: false,
+        seen: true, tapped: true, count: tick.tap, refused: false,
         // Whatever is still on its way stays, and the last one that arrived, for its time.
         taps: (taps) => [...taps.filter((one) => onItsWay(bill, one) || one.tap === bill.done[one.side]), { ...tick, at: performance.now() }]
       }).run(SendTick.make({ key: $.model.key, ...tick }))
@@ -133,7 +133,7 @@ export const TwoBills = Html.component({
                 h.span.key("check").class("bill-check").children(Icon(h, { name: "check" }))
               ))
         ),
-        h.div.class("bill-note").attrs({ "data-shown": last !== null || lost ? "" : undefined, "aria-atomic": "true", "aria-live": model.count > 1 ? "polite" : "off" }).children(
+        h.div.class("bill-note").attrs({ "data-shown": last !== null || lost ? "" : undefined, "aria-atomic": "true", "aria-live": model.tapped ? "polite" : "off" }).children(
           lost && side === "mine"
             ? SAY.share.offline
             : last !== null && h.span.children(SAY.share.note(SAY.bill.items[last.item]!.toLowerCase(), last.on, heard, last.side)),
