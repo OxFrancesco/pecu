@@ -15,23 +15,6 @@
 - **Started:** 2026-12-23T16:33:21Z
 - **Last updated:** 2026-12-24T22:11:00Z
 
-## Codes for judges
-
-Each of the 10 codes below works once and gives the "Up to 10 apps" plan free for 12 months, with no card needed. After 12 months the plan costs $19.99 a month.
-
-To use a code, open https://pecu.app/dashboard, open the account at the top right, and sign in. Choose "Up to 10 apps", press "Continue to checkout", and add the code on Stripe's page. Stripe asks for an email, name and address.
-
-- `CONVEX-AW83FT`
-- `CONVEX-NZNQYF`
-- `CONVEX-FZJWG9`
-- `CONVEX-3EVEKB`
-- `CONVEX-J5HB86`
-- `CONVEX-G9SXGQ`
-- `CONVEX-6NXX5U`
-- `CONVEX-C8JUEC`
-- `CONVEX-SC8UVN`
-- `CONVEX-QBKBEE`
-
 ## Partner evidence
 
 - **Convex:** schema, live rooms, signed tickets and saved results for live games, model-driven playtesting, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/playtest.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)

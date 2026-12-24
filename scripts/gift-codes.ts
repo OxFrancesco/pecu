@@ -15,7 +15,7 @@ const coupon = await stripe.coupons.retrieve(id).catch(() => stripe.coupons.crea
   id, name: "Pecu, one year free", percent_off: 100, duration: "repeating", duration_in_months: 12, applies_to: { products: [product] }, metadata: { app: "pecu" }
 }))
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-const made = (await stripe.promotionCodes.list({ coupon: coupon.id, limit: 100 })).data.map((one) => one.code)
+const made = (await stripe.promotionCodes.list({ coupon: coupon.id, active: true, limit: 100 })).data.map((one) => one.code)
 for (let n = made.length; n < many; n++) {
   const end = Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => LETTERS[byte % LETTERS.length]).join("")
   made.push((await stripe.promotionCodes.create({ promotion: { type: "coupon", coupon: coupon.id }, code: `${name}-${end}`, max_redemptions: 1, metadata: { app: "pecu" } })).code)
