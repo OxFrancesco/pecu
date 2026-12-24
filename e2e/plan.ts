@@ -156,6 +156,7 @@ try {
   await until("and Pecu knows", async () => (await run("testing:owner", { slug })).paying === false)
 
   // Paying for one app keeps that one next to the three free ones, and no other.
+  await run("testing:fill", { slug, count: 3 })
   const card = (await stripe.paymentMethods.list({ customer })).data[0]!.id
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: card } })
   const again = await stripe.subscriptions.create({
