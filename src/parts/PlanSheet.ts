@@ -87,7 +87,9 @@ export const PlanSheet = Html.component({
   props: Schema.Struct({
     open: Schema.Boolean,
     /** The app to keep, or null for the account. */
-    slug: Schema.NullOr(Schema.String)
+    slug: Schema.NullOr(Schema.String),
+    /** Someone asked about the plan itself, so its price comes before signing in. */
+    offer: Schema.optionalKey(Schema.Boolean)
   }),
   model: Schema.Struct({ busy: Schema.Boolean, signing: Schema.Boolean, error: Schema.String }),
   message: PlanMessage,
@@ -115,6 +117,7 @@ export const PlanSheet = Html.component({
   },
   view: (h, model) => {
     const { open, slug } = h.props
+    const offer = h.props.offer === true
     const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : null
     const full = account !== null && account.kept >= account.included
     const line = (text: string) => h.p.class("text-sm text-muted-foreground").children(text)
@@ -128,7 +131,7 @@ export const PlanSheet = Html.component({
     return Sheet(h, {
       key: "plan",
       open,
-      title: slug !== null ? COPY.plan.keepTitle : account === null ? COPY.signIn.title : COPY.plan.account,
+      title: slug !== null ? COPY.plan.keepTitle : account === null ? (offer ? COPY.landing.pricing : COPY.signIn.title) : COPY.plan.account,
       onClose: PlanMessage.ClickedClose(),
       children: [
         account !== null && account.paying && slug === null && h.div.class("flex flex-col gap-1.5").children(
@@ -136,7 +139,7 @@ export const PlanSheet = Html.component({
           account.endsAt !== null && line(COPY.plan.endsOn(day(account.endsAt)))
         ),
         account !== null && account.paying && slug !== null && line(full ? COPY.plan.oneMore(account.included) : COPY.plan.keeping(account.kept, account.included)),
-        (account === null || !account.paying) && (slug !== null || account !== null) && price,
+        (account === null || !account.paying) && (slug !== null || account !== null || offer) && price,
         model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
         (account === null || model.signing) && SignIn(h, {
           key: "sign-in",

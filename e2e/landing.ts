@@ -40,13 +40,48 @@ const reading = async () => {
   await page.waitForTimeout(1200)
   check("Pricing goes to the price", await page.getByRole("heading", { name: SAY.keep.price }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())
   await page.getByRole("button", { name: SAY.keep.view }).click()
-  await page.getByRole("dialog").waitFor({ timeout: 4000 }).then(() => check("View plan opens the plan", true), () => check("View plan opens the plan", false))
+  await page.getByRole("dialog").waitFor({ timeout: 4000 }).then(async () => check("View plan shows the price before signing in", (await page.getByRole("dialog").innerText()).includes(COPY.plan.price)), () => check("View plan shows the price before signing in", false))
   await page.keyboard.press("Escape")
   await page.waitForTimeout(600)
   await page.locator(".one-bill").evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
   await page.locator('.one-bill[data-state="after"]').waitFor({ timeout: 7000 }).then(() => check("the bill gets its tip", true), () => check("the bill gets its tip", false))
   check("and keeps the pizza", await page.locator(".one-bill .bill-item[data-picked]").innerText() === "Pizza" && await page.locator(".one-bill .bill-tip").isVisible())
   check("the source link goes to the code", await page.getByRole("link", { name: SAY.source, exact: true }).getAttribute("href") === SOURCE.link)
+  await context.close()
+}
+
+/** The picture keeps its shape and stays off the header, however low the window is. */
+const windows = async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: "dark" })
+  const page = await context.newPage()
+  await page.goto(site)
+  await page.locator(".hero-dots canvas").waitFor()
+  await page.waitForTimeout(1500)
+  for (const [width, height] of [[1366, 768], [1280, 720], [1366, 900], [390, 740], [390, 660], [390, 844], [720, 720]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(250)
+    const { ratio, clear } = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".hero-dots canvas")!
+      const box = canvas.getBoundingClientRect()
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height)
+      const bar = document.querySelector(".landing-logo")!.getBoundingClientRect()
+      const nav = document.querySelector(".landing-nav")!.getBoundingClientRect()
+      const cell = box.height / canvas.height
+      let clear = true
+      for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
+        if (data[(y * canvas.width + x) * 4 + 3]! === 0) continue
+        const px = box.left + x * cell
+        const py = box.top + y * cell
+        if (py < bar.bottom - 8 && (px < bar.right || px > nav.left)) clear = false
+      }
+      return { ratio: (box.width / canvas.width) / cell, clear }
+    })
+    check(`at ${width} by ${height} the picture isn't squashed or behind the header`, Math.abs(ratio - 1) < 0.03 && clear, `${ratio.toFixed(3)}, ${clear}`)
+  }
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(300)
+  check("the skip link goes to the prompt", await page.evaluate("document.activeElement?.id") === "request", String(await page.evaluate("document.activeElement?.outerHTML.slice(0, 80)")))
   await context.close()
 }
 
@@ -73,10 +108,12 @@ const calmly = async () => {
   for (const width of [280, 320, 360, 600, 768, 960]) {
     await page.setViewportSize({ width, height: 800 })
     await page.waitForTimeout(200)
-    check(`nothing is wider than ${width}`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+    // What is cut off at the edge doesn't make the page wider, so each part is measured too.
+    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .bill, .landing-words, .landing-price, .landing-form, .landing-nav")].filter((one) => one.getBoundingClientRect().right > innerWidth - 8).map((one) => one.className))
+    check(`nothing is wider than ${width}`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth") && out.length === 0, out.join())
   }
   await context.close()
 }
 
-await Promise.all([making(), reading(), older(), calmly()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
+await Promise.all([making(), reading(), older(), calmly(), windows()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
 await finish()

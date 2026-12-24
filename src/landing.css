@@ -42,7 +42,7 @@
 .landing .built-loose { flex: none; padding-bottom: 12px; }
 @media (min-width: 600px) { .landing-hero { padding-bottom: 32px; } .landing-lead { margin-top: 20px; max-width: 590px; } .landing-form { margin-top: 32px; } .landing-ideas { margin-top: 8px; } }
 @media (min-width: 960px) {
-  .hero-dots { height: 312px; margin-top: -72px; }
+  .hero-dots { height: 312px; margin-top: -56px; }
   .landing-lead { margin-top: 24px; }
   .landing-form { max-width: 640px; margin-top: 40px; }
   .landing .prompt-box { min-height: 152px; }
@@ -51,8 +51,8 @@
   .landing .partners > a > svg { height: calc(var(--size) * 1.45); }
 }
 /* A short window keeps the field in view: the picture gives first. */
-@media (min-width: 960px) and (max-height: 820px) { .hero-dots { height: 252px; } .landing-form { margin-top: 28px; } .landing-lead { margin-top: 16px; } }
-@media (max-width: 959px) and (max-height: 700px) { .hero-dots { height: 132px; margin-top: -12px; } }
+@media (min-width: 960px) and (max-height: 820px) { .hero-dots { height: 212px; margin-top: 0; } .landing-form { margin-top: 28px; } .landing-lead { margin-top: 16px; } }
+@media (max-width: 959px) and (max-height: 780px) { .hero-dots { height: 132px; margin-top: 0; } }
 
 .landing-row { display: grid; gap: 32px; padding-block: var(--pad); }
 .landing-words > p { margin-top: 16px; max-width: 350px; font-size: var(--text); line-height: var(--text-line); letter-spacing: -0.02em; color: var(--muted-foreground); }
@@ -68,6 +68,7 @@
 .bill { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px; border: 1px solid var(--input); border-radius: 10px; corner-shape: squircle; background: var(--card); font-size: 14px; line-height: 20px; letter-spacing: -0.01em; }
 .bill-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .bill-top > .pass-small { flex: none; width: 48px; }
+@media (max-width: 379px) { .two-bills .bill-top { flex-direction: column; align-items: flex-start; } }
 .bill-title { font-size: 15px; line-height: 20px; font-weight: 550; letter-spacing: -0.02em; }
 .bill-item { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
 .bill-check { opacity: 0; scale: 0.9; transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out); }
@@ -102,20 +103,21 @@
 .landing-keep { display: grid; gap: 44px; padding-block: var(--pad); scroll-margin-top: 0; }
 .landing-price > h3 { font-size: 30px; line-height: 34px; font-weight: 450; letter-spacing: -0.045em; }
 .landing-price > p { margin: 12px 0 20px; max-width: 440px; font-size: var(--text); line-height: var(--text-line); letter-spacing: -0.02em; color: var(--muted-foreground); }
-.kept-row { display: flex; gap: 10px; margin-bottom: 32px; }
-.kept { display: block; width: 32px; height: 32px; fill: currentColor; overflow: visible; }
+.kept-row { display: flex; gap: min(10px, 2.4vw); margin-bottom: 32px; }
+.kept-row > span { flex: 0 1 32px; min-width: 0; }
+.kept { display: block; width: 100%; height: auto; aspect-ratio: 1; fill: currentColor; overflow: visible; }
 @media (min-width: 960px) {
   .landing-keep { grid-template-columns: 1fr 1fr; gap: var(--gap); }
   .landing-price > h3 { font-size: 36px; line-height: 40px; }
   .kept-row { gap: 12px; }
-    .kept { width: 40px; height: 40px; }
+    .kept-row > span { flex-basis: 40px; }
 }
 /* One of the folded cards gets up, looks around and sits down again. */
 .kept-legs, .kept-eyes { opacity: 0; }
 .kept-eyes { fill: var(--background); }
 .kept-row[data-seen] .kept-walks { animation: get-up 2s steps(1) 300ms; }
 .kept-row[data-seen] .kept-legs, .kept-row[data-seen] .kept-eyes { animation: show-up 2s steps(1) 300ms; }
-.kept-legs { transform-origin: 36px 38px; }
+.kept-legs, .kept-eyes { transform-origin: 36px 38px; }
 @keyframes get-up { 0%, 100% { translate: 0 0; } 5% { translate: 0 -4px; } 30% { translate: 0 -6px; } 45% { translate: 0 -4px; } 60% { translate: 0 -6px; } 75% { translate: 0 -4px; } 95% { translate: 0 0; } }
 @keyframes show-up { 0%, 95%, 100% { opacity: 0; } 5% { opacity: 1; transform: none; } 30% { opacity: 1; transform: scaleX(-1); } 45% { opacity: 1; transform: none; } 60% { opacity: 1; transform: scaleX(-1); } 75% { opacity: 1; transform: none; } }
 

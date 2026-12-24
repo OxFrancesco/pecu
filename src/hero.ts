@@ -216,7 +216,7 @@ const hero = (node: HTMLElement) => {
     if (name === art) return
     art = name
     if (name === null) return go(trail)
-    void pictureCells(name).then((cells) => { if (!stopped && art === name && cells !== null) go(cells) })
+    void pictureCells(name).then((cells) => { if (!stopped && art === name) go(cells ?? trail) })
   }
 
   /** Everything again, for another size or another theme. Nothing walks in twice. */
@@ -234,9 +234,11 @@ const hero = (node: HTMLElement) => {
   make()
   draw()
   let wide = node.clientWidth
+  let high = node.clientHeight
   const sized = new ResizeObserver(() => {
-    if (Math.abs(node.clientWidth - wide) < 1) return
+    if (Math.abs(node.clientWidth - wide) < 1 && Math.abs(node.clientHeight - high) < 1) return
     wide = node.clientWidth
+    high = node.clientHeight
     again()
   })
   sized.observe(node)

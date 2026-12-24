@@ -21,6 +21,7 @@ const SAY = COPY.landing
 const IDEAS = COPY.site.ideas.slice(0, 3)
 
 const LandingMessage = UiSchema.TaggedEnum({
+  ClickedSkip: {},
   UpdatedRequest: { value: Schema.String },
   PickedIdea: { value: Schema.String },
   SubmittedRequest: {},
@@ -104,6 +105,7 @@ export const LandingPage = Html.component({
     }
   },
   update: {
+    ClickedSkip: ($) => $.evolve({}).run(FocusRequest.make().pipe(Command.asNoop)),
     UpdatedRequest: ($, { value }) => {
       const next = $.evolve({ request: value, error: "" })
       return $.model.request === "" ? next.run(GetReady.make().pipe(Command.asNoop)) : next
@@ -132,7 +134,7 @@ export const LandingPage = Html.component({
     const own = ownWords(model.request)
     const idea = COPY.site.ideas.find(({ request }) => request === model.request)
     return h.div.class("landing").children(
-      h.a.attr("href", "#what").class("landing-skip").children(SAY.skip),
+      h.a.attr("href", "#request").on("click", LandingMessage.ClickedSkip(), { preventDefault: true }).class("landing-skip").children(SAY.skip),
       h.div.class("landing-first").children(
         h.header.class("landing-bar").children(
           h.a.attrs({ href: AppRoute.Home.href(), "aria-label": SAY.home }).class("press landing-logo").children(Logo(h)),
@@ -163,7 +165,7 @@ export const LandingPage = Html.component({
         ),
         Partners(h, { pinned: false })
       ),
-      h.section.attr("id", "what").class("landing-row").children(
+      h.section.class("landing-row").children(
         h.div.class("landing-words").children(h.h2.children(SAY.share.title), h.p.children(SAY.share.text)),
         h.div.class("landing-picture").children(
           h.div.attrs({ role: "img", "aria-label": SAY.share.shows, "data-seen": model.shared ? "" : undefined }).class("two-bills")
@@ -203,7 +205,7 @@ export const LandingPage = Html.component({
         )
       ),
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: LandingMessage.ClosedWhatsApp() }),
-      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: null }, onEmit: { RequestedClose: () => LandingMessage.ClosedPlan() } })
+      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: null, offer: true }, onEmit: { RequestedClose: () => LandingMessage.ClosedPlan() } })
     )
   }
 }).pipe(Component.provide([MyAccount.layer, MakeApp.layer]))
