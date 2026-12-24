@@ -1,8 +1,8 @@
 import { v } from "convex/values"
-import type { Id } from "./_generated/dataModel"
-import { mutation, type MutationCtx, query } from "./_generated/server"
+import type { Doc, Id } from "./_generated/dataModel"
+import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
 import { jsonBytes } from "../shared/plain"
-import { deviceMember, isOwner, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, sorry, userHash, whoIs } from "./lib"
+import { deviceMember, isOwner, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
 import { limits } from "./limits"
 
 const person = v.object({ id: v.string(), name: v.string() })
@@ -40,6 +40,8 @@ export const open = query({
       owner: v.boolean(),
       request: v.union(v.string(), v.null()),
       me: v.union(v.null(), person),
+      /** For `shared`. Only someone who is in gets it. */
+      pass: v.optional(v.union(v.string(), v.null())),
       changes: v.array(v.object({ id: v.string(), text: v.string(), status: v.string() }))
     })
   ),
@@ -71,6 +73,7 @@ export const open = query({
       owner,
       request: owner ? app.request : null,
       me: me === null ? null : { id: me._id, name: me.name },
+      ...(apart === true ? { pass: me === null ? null : await passOf(app) } : {}),
       changes: changes.reverse().map((change) => ({ id: change._id, text: change.text, status: change.status }))
     }
   }
@@ -100,25 +103,41 @@ export const progress = query({
   }
 })
 
-/** Everyone in the app and everything they put in it. */
+const inside = v.object({
+  people: v.array(person),
+  rows: v.array(v.object({ id: v.string(), table: v.string(), data: v.any(), by: v.string(), byName: v.string(), at: v.number() }))
+})
+/** Everyone in the app and everything they put in it. The same for every member: nothing in here is about who asks. */
+const insideOf = async (ctx: QueryCtx, app: Doc<"apps">) => {
+  const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(MAX_MEMBERS)
+  const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
+  return {
+    people: members.map((member) => ({ id: member._id, name: member.name })),
+    rows: rows.map((row) => ({ id: row.rid, table: row.table, data: row.data, by: row.by, byName: row.byName, at: row.at }))
+  }
+}
+
+/**
+ * What is in the app, for someone who shows the pass that `open` gave them as a member. It never asks who that is, so it is one
+ * question however many are in: Convex reads the rows once after each change and answers the others from memory.
+ */
+export const shared = query({
+  args: { slug: v.string(), pass: v.string() },
+  returns: v.union(v.null(), inside),
+  handler: async (ctx, { slug, pass }) => {
+    const app = await liveApp(ctx, slug)
+    const real = app === null ? null : await passOf(app)
+    return app === null || real === null || pass !== real ? null : await insideOf(ctx, app)
+  }
+})
+
+/** The same by who asks, read again for each of them: for pages from before `shared`, and where there is no pass. */
 export const state = query({
   args: { slug: v.string(), key: v.string() },
-  returns: v.union(
-    v.null(),
-    v.object({
-      people: v.array(person),
-      rows: v.array(v.object({ id: v.string(), table: v.string(), data: v.any(), by: v.string(), byName: v.string(), at: v.number() }))
-    })
-  ),
+  returns: v.union(v.null(), inside),
   handler: async (ctx, { slug, key }) => {
     const app = await liveApp(ctx, slug)
-    if (app === null || await memberOf(ctx, app, await whoIs(ctx, key)) === null) return null
-    const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(MAX_MEMBERS)
-    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
-    return {
-      people: members.map((member) => ({ id: member._id, name: member.name })),
-      rows: rows.map((row) => ({ id: row.rid, table: row.table, data: row.data, by: row.by, byName: row.byName, at: row.at }))
-    }
+    return app === null || await memberOf(ctx, app, await whoIs(ctx, key)) === null ? null : await insideOf(ctx, app)
   }
 })
 

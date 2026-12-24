@@ -37,7 +37,7 @@ export type RunResult =
  */
 export const RunApp = Mount.makeStream(
   "RunApp",
-  { args: { slug: Schema.String, version: Schema.Number, js: Schema.String, css: Schema.String, me: Me } },
+  { args: { slug: Schema.String, version: Schema.Number, js: Schema.String, css: Schema.String, pass: Schema.NullOr(Schema.String), me: Me } },
   (node: HTMLElement, first, changes) =>
     Stream.callback<RunResult, never, Backend>((queue) =>
       Effect.gen(function*() {
@@ -69,6 +69,24 @@ export const RunApp = Mount.makeStream(
           }, 0)
         }
         const frames = () => [...node.querySelectorAll("iframe")]
+        // What everyone put in: with a pass it is one question for all of them. If the pass isn't taken, this phone asks for itself.
+        let stopHearing = () => {}
+        const hear = (pass: string | null) => {
+          stopHearing()
+          let on = true
+          const use = (state: typeof shared) => {
+            if (!on) return
+            shared = state
+            frames().forEach(sendState)
+          }
+          const stop = pass === null
+            ? backend.onUpdate(api.room.state, { slug: args.slug, key: deviceKey }, use)
+            : backend.onUpdate(api.room.shared, { slug: args.slug, pass }, (state) => state === null ? queueMicrotask(() => { if (on) hear(null) }) : use(state))
+          stopHearing = () => {
+            on = false
+            stop()
+          }
+        }
         // Opened by the first app that has something live in it.
         let line: ReturnType<typeof openLive> | undefined
         let online: object | null = null
@@ -167,14 +185,11 @@ export const RunApp = Mount.makeStream(
           Effect.sync(() => {
             globalThis.addEventListener("message", onMessage)
             themes.observe(document.documentElement, { attributeFilter: ["class"] })
-            return backend.onUpdate(api.room.state, { slug: args.slug, key: deviceKey }, (state) => {
-              shared = state
-              frames().forEach(sendState)
-            })
+            hear(args.pass)
           }),
-          (stop) =>
+          () =>
             Effect.sync(() => {
-              stop()
+              stopHearing()
               line?.close()
               themes.disconnect()
               globalThis.removeEventListener("message", onMessage)
@@ -184,7 +199,9 @@ export const RunApp = Mount.makeStream(
         yield* changes.pipe(
           Stream.runForEach((latest) =>
             Effect.sync(() => {
+              const { pass } = args
               args = latest
+              if (latest.pass !== pass) hear(latest.pass)
               if (latest.version !== loaded) load()
               else frames().forEach(sendState)
             })

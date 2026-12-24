@@ -35,6 +35,7 @@ const Room = Schema.Struct({
   owner: Schema.Boolean,
   request: Schema.NullOr(Schema.String),
   me: Schema.NullOr(Person),
+  pass: Schema.NullOr(Schema.String),
   changes: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String, status: Schema.String }))
 })
 type Room = typeof Room.Type
@@ -82,7 +83,7 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
               if (found === null) return null
               code = { version: room.version, ...found }
             }
-            return { ...room, people: { ...room.people, count: crowd }, js: code.js, css: code.css }
+            return { ...room, pass: room.pass ?? null, people: { ...room.people, count: crowd }, js: code.js, css: code.css }
           }))
         )
       ) as Stream.Stream<Room | null>
@@ -499,7 +500,7 @@ export const RoomPage = RoomDef.make({
       h.div.key("stage").class("relative min-h-0 flex-1").children(
         open && room.step !== null && FoldingStrip(h, { label: COPY.site.changing }),
         joined && room.me !== null && h.div.key("app").class("app-frame absolute inset-0").onMount(
-          RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, me: { ...room.me, host: room.owner } }).pipe(
+          RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, pass: room.pass, me: { ...room.me, host: room.owner } }).pipe(
             Mount.map((result) =>
               result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
           )

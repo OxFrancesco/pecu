@@ -63,6 +63,19 @@ export const memberOf = async (ctx: QueryCtx | MutationCtx, app: Doc<"apps">, wh
   return signedIn ?? (app.guarded === true || who.user !== null ? null : await deviceMember(ctx, app, who))
 }
 
+/**
+ * What only the members of an app are given, so that one answer can be for all of them. It also says whether people have to sign
+ * in: once the maker turns that on, what someone got without signing in opens nothing any more. Null where there is no secret.
+ */
+export const passOf = async (app: Doc<"apps">): Promise<string | null> => {
+  const secret = process.env.PECU_EDGE_SECRET
+  if (secret === undefined || secret === "") return null
+  const text = new TextEncoder()
+  const signer = await crypto.subtle.importKey("raw", text.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+  const mark = await crypto.subtle.sign("HMAC", signer, text.encode(`rows:${app._id}:${app.guarded === true ? "signed in" : "anyone"}`))
+  return Array.from(new Uint8Array(mark), (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
 const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 /** Ten random characters: about 49 bits, so a link can't be guessed. */
 export const newSlug = (): string =>

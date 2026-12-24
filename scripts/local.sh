@@ -19,6 +19,9 @@ trap 'kill $backend 2>/dev/null' EXIT
 for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:3210/version && break; sleep 0.5; done
 node_modules/.bin/convex env set SITE_URL "$SITE" > /dev/null
 node_modules/.bin/convex env set PASSKEY_DOMAIN localhost > /dev/null
+# Only for this machine. The line between phones in a game goes nowhere, and never to the real site.
+node_modules/.bin/convex env set PECU_EDGE_SECRET "local-$RANDOM$RANDOM$RANDOM" > /dev/null
+node_modules/.bin/convex env set PECU_EDGE_URL http://localhost:9 > /dev/null
 set -a; . ./.env.local; set +a
 node_modules/.bin/vite build 2>&1 | grep -E "built|rror" || true
 node_modules/.bin/static-hosting upload 2>&1 | grep -E "complete|rror" || true
