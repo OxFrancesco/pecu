@@ -178,10 +178,13 @@ export default {
     const forChat = slug !== undefined && !request.headers.has("sec-fetch-dest")
     if (forChat) headers.delete("if-none-match")
     // Convex answers GET only, so a HEAD asks for the page and drops it.
-    // Pictures never change, and the runtime's address does when it does: both can wait close to the people who ask.
-    const lasting = url.pathname.startsWith("/art/") || url.pathname.startsWith("/mail/") || (url.pathname.startsWith("/runtime/") && url.searchParams.has("v"))
+    // Convex counts every file it hands out, so what can wait close to the people who ask does. Pictures never change, and the
+    // site's own files and the runtime have another address when they do. A few small ones keep their address: an hour is fine.
+    const lasting = /^\/(art|mail|assets)\//.test(url.pathname) || (url.pathname.startsWith("/runtime/") && url.searchParams.has("v"))
+    const small = /^\/[\w-]+\.(png|svg|ico)$/.test(url.pathname)
+    const ttl = lasting ? 604800 : small ? 3600 : 0
     const answer = await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), {
-      headers, redirect: "manual", ...(lasting ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 604800, "400-599": 0 } } } : {})
+      headers, redirect: "manual", ...(ttl > 0 ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": ttl, "400-599": 0 } } } : {})
     })
     const page = forChat && answer.ok ? await preview(answer, slug, url.origin, env) : answer
     const sent = new Response(request.method === "HEAD" ? null : page.body, page)
