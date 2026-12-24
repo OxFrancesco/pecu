@@ -16,6 +16,8 @@ export const limits = new RateLimiter(components.rateLimiter, {
   manage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
   arrange: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 30 },
   write: { kind: "token bucket", rate: 240, period: MINUTE, capacity: 80 },
+  // The two screens on the landing page, where anyone can tap.
+  demoEveryone: { kind: "fixed window", rate: 20_000, period: RATE_DAY },
   live: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 15 },
   join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 }
 })

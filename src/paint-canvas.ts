@@ -147,11 +147,11 @@ export const walkerOnCanvas = (width: number, height: number, unit: number, colo
   const shapes = shapesAt({ cycle: 0, up: 1, turn: 1 })
   return {
     canvas,
-    draw: ({ x, pose }) => {
+    draw: ({ x, pose, off = 0 }) => {
       shapesAt(pose, shapes)
       pen.setTransform(1, 0, 0, 1, 0, 0)
       pen.clearRect(0, 0, canvas.width, canvas.height)
-      pen.setTransform(scale, 0, 0, scale, x * devicePixelRatio - 36 * scale, canvas.height - 60 * scale)
+      pen.setTransform(scale, 0, 0, scale, x * devicePixelRatio - 36 * scale, canvas.height - 60 * scale - off * devicePixelRatio)
       pen.fillStyle = colours.ink
       pen.globalAlpha = 0.55
       for (const n of TONES) pen.fill(trace(shapes, [n]))

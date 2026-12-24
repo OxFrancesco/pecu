@@ -54,9 +54,52 @@ const reading = async () => {
   for (let at = 0; at < 8; at++) { steps.add(await page.evaluate("document.querySelector('.hero-dots canvas').toDataURL()") as string); await page.waitForTimeout(170) }
   check("the mascot keeps walking", steps.size >= 6, `${steps.size} different pictures`)
   await page.locator(".one-bill").evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
-  await page.locator('.one-bill[data-state="after"]').waitFor({ timeout: 7000 }).then(() => check("the bill gets its tip", true), () => check("the bill gets its tip", false))
-  check("and keeps the pizza", await page.locator(".one-bill .bill-item[data-picked]").innerText() === "Pizza" && await page.locator(".one-bill .bill-tip").isVisible())
+  const rows = () => page.locator(".one-bill .bill-item").evaluateAll((all) => all.map((one) => one.textContent + (one.hasAttribute("data-picked") ? "*" : "")).join())
+  const first = await rows()
+  const phase = (name: string, seconds = 9) => page.locator(`.one-bill[data-state="${name}"]`).waitFor({ timeout: seconds * 1000 })
+  for (const { request, rows: want } of SAY.change.steps) {
+    await phase("folded")
+    check(`"${request}" folds the bill shut`, await page.locator(".folding-bill").evaluate((one) => Number(getComputedStyle(one).getPropertyValue("--shut")) > 0.9))
+    await phase("open")
+    check("and it opens with the change, the pizza still ticked", await rows() === want.map(([name, value]) => name + value + (name === "Pizza" ? "*" : "")).join(), await rows())
+  }
+  check("the last change leads back to the first bill", await rows() === first && first === "Pizza*,Pasta,Water", first)
   check("the source link goes to the code", await page.getByRole("link", { name: SAY.source, exact: true }).getAttribute("href") === SOURCE.link)
+  await context.close()
+}
+
+/** What someone taps on one screen comes to the other through Convex, and only through Convex. */
+const syncing = async () => {
+  const { page, context } = await phone("syncing", { passkeys: false })
+  await page.goto(site)
+  await page.locator(".two-bills").evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
+  const row = (side: "mine" | "theirs", name: string) => page.getByRole("group", { name: SAY.share.screens[side] }).getByRole("button", { name })
+  const ticks = (side: "mine" | "theirs") => page.locator(`[data-side=${side}] button`).evaluateAll((all) => all.map((one) => one.getAttribute("aria-pressed") === "true" ? "x" : "-").join(""))
+  const becomes = async (what: string, side: "mine" | "theirs", want: string) => {
+    for (let at = 0; at < 60 && await ticks(side) !== want; at++) await page.waitForTimeout(100)
+    check(what, await ticks(side) === want, await ticks(side))
+  }
+  await becomes("the first tick comes by itself, on both screens", "theirs", "x--")
+  const height = () => page.locator(".two-bills").evaluate((one) => one.getBoundingClientRect().height)
+  const before = await height()
+  await row("mine", "Pasta").tap()
+  check("a tap shows at once where it was made", await ticks("mine") === "xx-")
+  await becomes("and then on the other screen", "theirs", "xx-")
+  await page.getByText(/^Updated in \d+ ms$/).waitFor({ timeout: 3000 }).then(() => check("with the time it took", true), () => check("with the time it took", false))
+  await row("theirs", "Pizza").tap()
+  await becomes("the other way round too", "mine", "-x-")
+  await page.getByText(SAY.share.note("pizza", false, true, "theirs")).waitFor({ timeout: 3000 }).then(() => check("and it says who", true), () => check("and it says who", false))
+  for (let at = 0; at < 14; at++) await row(at % 2 === 0 ? "mine" : "theirs", ["Pizza", "Pasta", "Water"][at % 3]!).tap()
+  await page.waitForTimeout(1200)
+  check("after many quick taps both screens agree", await ticks("mine") === await ticks("theirs"), `${await ticks("mine")} ${await ticks("theirs")}`)
+  check("the cards keep their height", Math.abs(await height() - before) < 1, `${before}, then ${await height()}`)
+  const agreed = await ticks("theirs")
+  await context.setOffline(true)
+  await row("mine", "Water").tap()
+  await page.getByText(SAY.share.offline).waitFor({ timeout: 7000 }).then(() => check("without a connection it says so", true), () => check("without a connection it says so", false))
+  check("and the other screen stays as it was", await ticks("theirs") === agreed)
+  await context.setOffline(false)
+  await becomes("back online it arrives after all", "theirs", await ticks("mine"))
   await context.close()
 }
 
@@ -141,7 +184,7 @@ const calmly = async () => {
   await page.goto(site)
   await page.locator(".landing h1").waitFor()
   await page.waitForTimeout(500)
-  check("with less motion every picture shows how it ends", await page.locator('.one-bill[data-state="after"]').count() === 1 && await page.locator(".two-bills[data-seen]").count() === 1)
+  check("with less motion every picture shows how it ends", await page.locator('.one-bill[data-state="open"]').count() === 1 && await page.locator(".one-bill .bill-item").count() === SAY.change.steps[0]!.rows.length)
   await picture(page, `${out}/calm.png`)
   for (const width of [280, 320, 360, 600, 768, 960]) {
     await page.setViewportSize({ width, height: 800 })
@@ -153,5 +196,5 @@ const calmly = async () => {
   await context.close()
 }
 
-await Promise.all([making(), reading(), older(), calmly(), windows()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
+await Promise.all([making(), reading(), older(), calmly(), windows(), syncing()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
 await finish()

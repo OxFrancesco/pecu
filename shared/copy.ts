@@ -78,16 +78,26 @@ export const COPY = {
     leadMore: "Pecu writes it and tests it, then gives you a link.",
     share: {
       title: "Send the link",
-      text: "Everyone opens the app in their browser. When someone picks what they had for dinner, everyone else sees it too.",
-      shows: "Alex picks pizza. The choice appears on both screens."
+      text: "Everyone opens the app in their browser. Tap an item on either screen and Convex updates the other.",
+      screens: { mine: "Dinner bill on your screen", theirs: "Dinner bill on Alex's screen" },
+      /** `heard`: the tap was on the other screen. Alex doesn't know who the visitor is. */
+      note: (item: string, on: boolean, heard: boolean, by: "mine" | "theirs") => `${!heard ? "You" : by === "theirs" ? "Alex" : "Someone"} ${on ? "ticked" : "unticked"} ${item}`,
+      took: (ms: number) => `Updated in ${ms} ms`,
+      offline: "Couldn't reach Convex. Try again."
     },
     change: {
       title: "Change it as you go",
       text: "Tell Pecu what to change. Everyone keeps what they've already added.",
-      request: "Add a 10% tip and split it between us.",
-      shows: "The dinner bill now includes a 10% tip. The group keeps its selections."
+      // The rows after the last request are the ones before the first, so it can go round.
+      steps: [
+        { request: "Add a 10% tip and split it between us.", rows: [["Pizza", ""], ["Pasta", ""], ["Water", ""], ["Tip", "10%"]] },
+        { request: "Add tiramisu to share.", rows: [["Pizza", ""], ["Pasta", ""], ["Water", ""], ["Tiramisu", "Shared"], ["Tip", "10%"]] },
+        { request: "Alex paid for tiramisu and tip. Remove both.", rows: [["Pizza", ""], ["Pasta", ""], ["Water", ""]] }
+      ] as ReadonlyArray<{ readonly request: string; readonly rows: ReadonlyArray<readonly [name: string, value: string]> }>,
+      ticked: "Pizza",
+      shows: "In a loop, Pecu adds a 10% tip to the dinner bill, adds shared tiramisu, then removes both after Alex pays for them. Pizza stays ticked the whole time."
     },
-    bill: { title: "Dinner bill", items: ["Pizza", "Pasta", "Water"], mine: "You picked pizza", theirs: "Alex picked pizza", tip: "Tip", tipIs: "10%" },
+    bill: { title: "Dinner bill", items: ["Pizza", "Pasta", "Water"] },
     keep: {
       title: "Free for a week",
       text: "After seven days, Pecu deletes the app and everything in it.",

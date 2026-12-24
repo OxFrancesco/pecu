@@ -108,7 +108,13 @@ export const ShowHero = Mount.makeStream(
 /** The small ones further down: one goes over to the second screen and back, the other is a folded card that gets up. */
 const walker = (node: HTMLElement, does: "crosses" | "rises") => {
   const began = clock()
-  return perform<Turn, WalkerPainter>(node, () => {
+  let hopped = -Infinity
+  /** Up and down again. The walk goes on underneath, so its loop stays whole. */
+  const off = () => {
+    const t = (clock() - hopped) / 0.38
+    return t > 1 ? 0 : 4 * t * (1 - t) * 9
+  }
+  const stage = perform<Turn, WalkerPainter>(node, () => {
     const { clientWidth: width, clientHeight: height } = node
     // One unit of the mascot in CSS pixels. The card that gets up is as large as the ones beside it.
     const unit = Number.parseFloat(getComputedStyle(node).getPropertyValue("--unit"))
@@ -117,19 +123,24 @@ const walker = (node: HTMLElement, does: "crosses" | "rises") => {
       onCanvas: (colours) => walkerOnCanvas(width, height, unit, colours),
       onGpu: (painters, gpu, colours) => painters.walkerOnGpu(gpu, width, height, unit, colours),
       shot: () => {
-        if (does === "crosses") return crossing(time(CROSSING), width, unit)
+        if (does === "crosses") return { ...crossing(time(CROSSING), width, unit), off: off() }
         const turn = rising(time(RISING), unit)
         // The canvas starts this far to the left of the card, for the leg that comes out there.
         return { ...turn, x: turn.x + 24 }
       }
     }
   }, false)
+  return { stop: stage.stop, hop: () => { if (clock() - hopped > 0.38) hopped = clock() } }
 }
 export const Walks = Mount.makeStream(
   "Walks",
-  { args: { does: Schema.Literals(["crosses", "rises"]) } },
-  (node: HTMLElement, { does }) => Stream.callback<never>(() =>
-    Effect.acquireRelease(Effect.sync(() => calm() ? null : walker(node, does)), (made) => Effect.sync(() => made?.stop())).pipe(Effect.andThen(Effect.never), Effect.scoped))
+  // It hops once whenever `hops` goes up.
+  { args: { does: Schema.Literals(["crosses", "rises"]), hops: Schema.Number } },
+  (node: HTMLElement, { does }, changes) => Stream.callback<never>(() =>
+    Effect.gen(function*() {
+      const made = yield* Effect.acquireRelease(Effect.sync(() => calm() ? null : walker(node, does)), (one) => Effect.sync(() => one?.stop()))
+      yield* changes.pipe(Stream.runForEach(({ hops }) => Effect.sync(() => { if (hops > 0) made?.hop() })))
+    }).pipe(Effect.andThen(Effect.never), Effect.scoped))
 )
 
 /** Says once that something came into view. */

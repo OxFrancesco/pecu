@@ -221,6 +221,8 @@ export interface Turn {
   /** Where its middle is, in CSS pixels. */
   readonly x: number
   readonly pose: Pose
+  /** How far off the ground, in CSS pixels. */
+  readonly off?: number
 }
 /** Away from one place and still again at the other, at an even pace in between. */
 const stroll = (k: number) => {

@@ -4,6 +4,9 @@ import { v } from "convex/values"
 export const planId = v.union(v.literal("each"), v.literal("three"), v.literal("seven"))
 export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"))
 
+/** The visitor's own screen on the landing page, or the other one. */
+export const side = v.union(v.literal("mine"), v.literal("theirs"))
+
 export default defineSchema({
   /** Someone who signed in, with a passkey or a link by email. Convex Auth keeps those; this keeps their plan. */
   users: defineTable({
@@ -89,6 +92,14 @@ export default defineSchema({
     text: v.string(),
     status: v.union(v.literal("working"), v.literal("done"), v.literal("failed"))
   }).index("by_app", ["appId"]),
+
+  /** The dinner bill on the landing page's two screens, one for each visitor, for an hour. `key` is made for one visit. */
+  demos: defineTable({
+    key: v.string(),
+    picked: v.array(v.boolean()),
+    last: v.object({ side, item: v.number(), on: v.boolean() }),
+    done: v.object({ mine: v.number(), theirs: v.number() })
+  }).index("by_key", ["key"]),
 
   /** What came in on WhatsApp, by Meta's name for it, for a day: enough to answer it with ticks, an emoji and buttons. No words. */
   heard: defineTable({

@@ -1,7 +1,6 @@
-import { Command, Component, Mount, Router, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
-import { Icon } from "../../runtime/icons.ts"
+import { Effect, Schema } from "effect"
 import { buttonClass } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { MASCOT } from "../../shared/logo.ts"
@@ -9,12 +8,13 @@ import { PLANS } from "../../shared/plan.ts"
 import { SOURCE } from "../../shared/source.ts"
 import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { Backend } from "../Backend.ts"
-import { calm } from "../dots.ts"
 import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
-import { GitHub, Logo, Mark, Partners, SmallPass } from "../parts.ts"
+import { GitHub, Logo, Partners } from "../parts.ts"
+import { ChangingBill } from "../parts/ChangingBill.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
+import { TwoBills } from "../parts/TwoBills.ts"
 import { AppRoute } from "../routes.ts"
 
 const SAY = COPY.landing
@@ -31,10 +31,6 @@ const LandingMessage = UiSchema.TaggedEnum({
   ClosedWhatsApp: {},
   ClickedPlan: {},
   ClosedPlan: {},
-  SawShare: {},
-  SawChange: {},
-  StartedChange: {},
-  FinishedChange: {},
   SawKeep: {}
 })
 
@@ -58,21 +54,6 @@ const SkipToRequest = Command.make("SkipToRequest", {}, () => Effect.sync(() => 
 const GetReady = Command.make("GetReady", {}, () => Effect.sync(warmUp))
 const Go = Router.navigable(AppRoute)
 
-/** The app everyone has open in the pictures: the same dinner bill all the way down the page. */
-const Bill = <M>(h: Html.H<M>, options: { readonly picked: boolean; readonly note: string; readonly folding?: boolean; readonly tip?: boolean }) =>
-  h.div.class("bill").children(
-    h.div.class("bill-top").children(
-      SmallPass(h, { art: "receipt", phase: "ready", changing: options.folding === true }),
-      h.span.class("bill-title").children(SAY.bill.title)
-    ),
-    h.div.class("bill-items").children(
-      SAY.bill.items.map((item, at) =>
-        h.div.key(item).class("bill-item").attr("data-picked", options.picked && at === 0 ? "" : undefined).children(h.span.children(item), h.span.class("bill-check").children(Icon(h, { name: "check" })))),
-      options.tip === true && h.div.key("tip").class("bill-item bill-tip").children(h.span.children(SAY.bill.tip), h.span.class("tabular-nums").children(SAY.bill.tipIs))
-    ),
-    options.note !== "" && h.div.class("bill-note").attr("data-shown", options.picked ? "" : undefined).children(options.note)
-  )
-
 /** The mascot's body without its legs is a folded card. */
 const FoldedCard = <M>(h: Html.H<M>) =>
   h.svg.attrs({ viewBox: "20 4 32 32" }).class("kept").children(
@@ -89,22 +70,12 @@ export const LandingPage = Html.component({
     whatsapp: Schema.Boolean,
     code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
     plan: Schema.Boolean,
-    shared: Schema.Boolean,
-    /** The dinner bill as it was, being changed, and changed. */
-    change: Schema.Literals(["before", "seen", "changing", "after"]),
     kept: Schema.Boolean
   }),
   message: LandingMessage,
   restore: false
 }).make({
-  init: () => {
-    // Without motion every picture shows how it ends.
-    const still = calm()
-    return {
-      request: "", sending: false, error: "", whatsapp: false, code: null, plan: false, shared: still,
-      change: still ? "after" as const : "before" as const, kept: false
-    }
-  },
+  init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, plan: false, kept: false }),
   update: {
     ClickedSkip: ($) => $.evolve({}).run(SkipToRequest.make().pipe(Command.asNoop)),
     UpdatedRequest: ($, { value }) => {
@@ -120,17 +91,8 @@ export const LandingPage = Html.component({
     ClosedWhatsApp: ($) => $.evolve({ whatsapp: false }),
     ClickedPlan: ($) => $.evolve({ plan: true }),
     ClosedPlan: ($) => $.evolve({ plan: false }),
-    SawShare: ($) => $.evolve({ shared: true }),
-    SawChange: ($) => $.model.change === "before" ? $.evolve({ change: () => "seen" as const }) : $.model,
-    StartedChange: ($) => $.evolve({ change: () => "changing" as const }),
-    FinishedChange: ($) => $.evolve({ change: () => "after" as const }),
     SawKeep: ($) => $.evolve({ kept: true })
   },
-  subscriptions: ({ model }) => [
-    // Long enough to read the request first, and then for one walk of the folded card.
-    model.change === "seen" && Subscription.make("change", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("900 millis"), LandingMessage.StartedChange()))),
-    model.change === "changing" && Subscription.make("changing", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("2400 millis"), LandingMessage.FinishedChange())))
-  ],
   view: (h, model) => {
     const own = ownWords(model.request)
     const idea = COPY.site.ideas.find(({ request }) => request === model.request)
@@ -170,22 +132,13 @@ export const LandingPage = Html.component({
       h.section.class("landing-row").children(
         h.div.class("landing-words").children(h.h2.children(SAY.share.title), h.p.children(SAY.share.text)),
         h.div.class("landing-picture").children(
-          h.div.attrs({ role: "img", "aria-label": SAY.share.shows, "data-seen": model.shared ? "" : undefined }).class("two-bills")
-            .onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawShare()))).children(
-              h.div.class("crosser").children(Mark(h), model.shared && h.div.class("crosser-way").onMount(Walks({ does: "crosses" }))),
-              Bill(h, { picked: model.shared, note: SAY.bill.mine }),
-              Bill(h, { picked: model.shared, note: SAY.bill.theirs })
-            )
+          TwoBills(h, { key: "two" })
         )
       ),
       h.section.class("landing-row landing-row-turned").children(
         h.div.class("landing-words").children(h.h2.children(SAY.change.title), h.p.children(SAY.change.text)),
         h.div.class("landing-picture").children(
-          h.div.attrs({ role: "img", "aria-label": SAY.change.shows, "data-state": model.change }).class("one-bill")
-            .onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawChange()))).children(
-              h.p.class("bill-request").children(SAY.change.request),
-              Bill(h, { picked: true, note: "", folding: model.change === "changing", tip: model.change === "after" })
-            )
+          ChangingBill(h, { key: "one" })
         )
       ),
       h.section.attrs({ id: "pricing", "aria-label": SAY.keep.label }).class("landing-keep").children(
@@ -196,7 +149,7 @@ export const LandingPage = Html.component({
             PLANS.map(({ id, included, price }) =>
               h.div.key(id).class("price").children(
                 h.div.class("kept-row").attr("aria-hidden", "true").children(
-                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises" }))))
+                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises", hops: 0 }))))
                 ),
                 h.dt.children(COPY.plan.names[id]),
                 h.dd.children(price, h.span.children(id === "each" ? COPY.plan.unitEach : COPY.plan.unit)),

@@ -120,9 +120,9 @@ export const walkerOnGpu = async (gpu: Gpu, width: number, height: number, unit:
   await shelf.orClear(mascot.compile(screen))
   return {
     canvas,
-    draw: ({ x, pose }) => {
+    draw: ({ x, pose, off = 0 }) => {
       corners.write(bytes(shapesAt(pose, shapes)))
-      mascot.set({ view: { corner: [x * devicePixelRatio - 36 * scale, canvas.height - 60 * scale], target_size: size, ink, paper, unit: scale, halo: 0, cell: 0, spare: 0 } })
+      mascot.set({ view: { corner: [x * devicePixelRatio - 36 * scale, canvas.height - 60 * scale - off * devicePixelRatio], target_size: size, ink, paper, unit: scale, halo: 0, cell: 0, spare: 0 } })
       frame(gpu, (now) => {
         now.pass({ target: screen, clear: [0, 0, 0, 0] }, (pass) => { pass.draw(mascot) })
       })

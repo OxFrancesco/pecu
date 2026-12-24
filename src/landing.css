@@ -74,20 +74,28 @@
 .bill-top > .pass-small { flex: none; width: 48px; }
 @media (max-width: 379px) { .two-bills .bill-top { flex-direction: column; align-items: flex-start; } }
 .bill-title { font-size: 15px; line-height: 20px; font-weight: 550; letter-spacing: -0.02em; }
-.bill-item { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.bill-item { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; text-align: left; }
+button.bill-item { border-radius: 6px; outline-offset: 4px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+button.bill-item > span:not(.bill-wave) { position: relative; transition: scale var(--duration-press) var(--ease-out); }
+button.bill-item:active > span:not(.bill-wave) { scale: 0.96; }
+@media (pointer: coarse) { button.bill-item { min-height: 44px; } }
+@media (hover: hover) and (pointer: fine) { button.bill-item:not([data-picked]):hover > .bill-check { opacity: 0.35; scale: 1; } }
+/* Dots run over the row that Convex just changed on this screen. */
+.bill-wave { position: absolute; inset: 0 -8px; border-radius: 6px; background: radial-gradient(currentColor 1px, transparent 1.2px) 0 0 / 4px 4px; pointer-events: none; opacity: 0; animation: wave 420ms var(--ease-out); }
+@keyframes wave { from { opacity: 0.5; clip-path: inset(0 100% 0 0); } 55% { opacity: 0.4; clip-path: inset(0 0 0 0); } to { opacity: 0; clip-path: inset(0 0 0 100%); } }
 .bill-check { opacity: 0; scale: 0.9; transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out); }
 .bill-check > svg { width: 16px; height: 16px; }
-.bill-item[data-picked] > .bill-check { opacity: 1; scale: 1; }
-.bill-note { margin-top: auto; padding-top: 10px; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-ui) var(--ease-out); }
+.bill-item[data-picked] .bill-check { opacity: 1; scale: 1; }
+/* Room for a line that wraps and the time under it, so the cards keep their height. */
+.bill-note { display: flex; flex-direction: column; min-height: 70px; margin-top: auto; padding-top: 10px; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-ui) var(--ease-out); }
 .bill-note[data-shown] { opacity: 1; }
+.bill-took { font-variant-numeric: tabular-nums; }
 .two-bills { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 340px; padding-top: 34px; }
 .two-bills > .bill { min-height: 218px; }
-/* The mascot carries the one app over to the second screen. The pick shows on the first, then on the other. */
-.two-bills > .bill .bill-check, .two-bills > .bill .bill-note { transition-delay: 900ms; }
-.two-bills > .bill:last-child .bill-check, .two-bills > .bill:last-child .bill-note { transition-delay: 1080ms; }
 .crosser { position: absolute; left: 0; right: 0; top: 0; height: 35px; --unit: 0.55; }
 .crosser > svg { position: absolute; left: 25%; bottom: 0; width: 32px; height: auto; translate: -50% 0; }
-.crosser-way { position: absolute; inset: 0; }
+/* Room above for a hop. */
+.crosser-way { position: absolute; inset: -12px 0 0; }
 /* The one that walks is drawn over the one that stands still: never both. */
 .crosser:has(> [data-stage]) > svg, .kept-row > span:has(> [data-stage]) > .kept { visibility: hidden; }
 .stage { display: block; width: 100%; height: 100%; }
@@ -96,17 +104,37 @@
   .two-bills > .bill { min-height: 284px; padding: 18px; font-size: 15px; line-height: 22px; }
   .two-bills .bill-title, .one-bill .bill-title { font-size: 16px; line-height: 22px; }
   .bill-item { min-height: 40px; }
+  .two-bills > .bill > .bill-note { min-height: 54px; }
   .crosser { height: 51px; --unit: 0.8276; }
   .crosser > svg { width: 48px; }
 }
 
 .one-bill { display: flex; flex-direction: column; align-items: center; gap: 24px; width: 100%; }
-.bill-request { max-width: 330px; font-family: var(--font-mono); font-size: 14px; line-height: 21px; text-align: center; color: var(--muted-foreground); }
-.one-bill > .bill { width: 240px; min-height: 284px; padding: 18px; }
+.bill-request { display: grid; align-content: end; justify-items: center; min-height: 42px; max-width: 330px; font-family: var(--font-mono); font-size: 14px; line-height: 21px; text-align: center; color: var(--muted-foreground); }
+.typed-word { display: inline-block; white-space: nowrap; }
+.untyped { opacity: 0; }
+.typed { animation: typed 1ms steps(1) backwards; }
+@keyframes typed { from { opacity: 0; } }
+
+/* The bill as a strip of paper: every row hangs from the one above it and they fold over each other. `--shut` goes from 0 to 1. */
+@property --shut { syntax: "<number>"; inherits: true; initial-value: 0; }
+.one-bill > .folding-bill { width: 240px; min-height: calc(82px + 5 * 40px); padding: 0; border: 0; background: none; --shut: 0; transition: --shut 760ms var(--ease-drawer); }
+.one-bill > .folding-bill[data-shut] { --shut: 1; transition: --shut 640ms var(--ease-in-out); }
+.folding-bill > .bill-top { position: relative; z-index: 1; margin: 0; padding: 18px 18px 8px; border: 1px solid var(--input); border-bottom-color: color-mix(in srgb, var(--input) calc(var(--shut) * 100%), transparent); border-radius: 10px 10px calc(var(--shut) * 10px) calc(var(--shut) * 10px); background: var(--card); }
+/* All the way shut, there is nothing left to see of it. */
+.bill-strip { margin-top: -1px; perspective: 900px; perspective-origin: 50% 0; opacity: calc((1 - var(--shut)) * 25); }
+.fold { transform-origin: 50% 0; transform-style: preserve-3d; transform: rotateX(calc(var(--shut) * -89deg)); }
+.fold[data-way="in"] { transform: rotateX(calc(var(--shut) * 178deg)); }
+.fold[data-way="out"] { transform: rotateX(calc(var(--shut) * -178deg)); }
+.fold > .bill-item { min-height: 40px; padding-inline: 18px; border-inline: 1px solid var(--input); background: var(--card); }
+.fold > .bill-item:last-child { min-height: 54px; padding-bottom: 14px; border-bottom: 1px solid var(--input); border-radius: 0 0 10px 10px; }
+/* Paper that turns away from the light. */
+.fold > .bill-item::after { content: ""; position: absolute; inset: 0; background: var(--foreground); opacity: calc(var(--shut) * 0.16); pointer-events: none; }
+.fold[data-way="in"] > .bill-item::after { opacity: calc(var(--shut) * 0.05); }
+.bill-value { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.bill-item[data-new] { font-weight: 550; }
 .one-bill .pass-small { width: 72px; }
-.bill-tip { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; font-weight: 550; transition: opacity var(--duration-sheet) var(--ease-out), translate var(--duration-sheet) var(--ease-out); }
-@starting-style { .bill-tip { opacity: 0; translate: 0 8px; } }
-@media (min-width: 960px) { .bill-request { max-width: 420px; font-size: 16px; line-height: 24px; } .one-bill > .bill { width: 272px; min-height: 320px; font-size: 15px; line-height: 22px; } .one-bill .pass-small { width: 88px; } }
+@media (min-width: 960px) { .bill-request { max-width: 420px; font-size: 16px; line-height: 24px; } .one-bill > .folding-bill { width: 272px; font-size: 15px; line-height: 22px; } }
 
 .landing-keep { display: grid; gap: 44px; padding-block: var(--pad); scroll-margin-top: 0; }
 .landing-keep .landing-words > p + p { margin-top: 12px; }
@@ -154,6 +182,6 @@
 html[data-flight] .landing > *, html[data-flight] .landing-first > *, html[data-flight] .landing-hero > * { opacity: 0; transition-duration: var(--duration-exit); }
 @media (prefers-reduced-motion: reduce) {
   .crosser > svg { left: 75%; }
-  .bill-check, .bill-note, .bill-tip { transition: none !important; }
-  .bill-tip { translate: 0 0 !important; }
+  .bill-check, .bill-note, .folding-bill { transition: none !important; }
+  .bill-wave, .typed { animation: none; }
 }
