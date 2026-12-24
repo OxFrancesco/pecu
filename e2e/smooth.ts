@@ -64,7 +64,7 @@ const during = async (name: string, ms: number, act: () => Promise<unknown>) => 
   const span = gaps.reduce((a, b) => a + b, 0)
   console.log(`${name.padEnd(22)} ${String(gaps.length).padStart(4)} frames, usually ${usual.toFixed(1)} ms, ${when.length} late${when.length === 0 ? "" : ` (at ${when.join(", ")} ms)`}, longest ${(sorted.at(-1) ?? 0).toFixed(0)} ms | page busy ${Math.round(busy / span * 100)}%, ${long} tasks over a frame, longest ${longest.toFixed(0)} ms${liftOff === null ? "" : ` | lift-off at ${liftOff} ms`}`)
 }
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 await page.getByLabel(COPY.site.ask).waitFor()
 await page.waitForTimeout(1500)
 // LOOK='.walker { ... }' tries other styles on the live page, to hold one against the other.
@@ -90,6 +90,6 @@ else {
   const { ConvexHttpClient } = await import("convex/browser")
   const { api } = await import("../convex/_generated/api")
   await new ConvexHttpClient(process.env.VITE_CONVEX_URL!).mutation(api.apps.remove, { slug: page.url().split("/").at(-1)!, key: key! })
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
 }
 process.exit(0)

@@ -5,16 +5,17 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
-import { Button, buttonClass, Form, IconButton, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
+import { Button, Form, IconButton, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
-import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
+import { whatsappCode } from "../../shared/whatsapp.ts"
 import { takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, forgetApp, keptApps, rememberApps } from "../device.ts"
-import { cancelFlight, takeOff, warmUp } from "../flight.ts"
+import { warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
-import { Logo, Partners, SmallPass, timeLeft, WhatsApp } from "../parts.ts"
+import { Logo, Partners, SmallPass, timeLeft } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
+import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
 import { sendLink } from "../share.ts"
 
@@ -74,23 +75,10 @@ class MakeApp extends Command.Service<MakeApp>()("home/MakeApp", { args: { reque
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
     return ({ request }) =>
-      Effect.sync(() => {
-        const field = document.querySelector<HTMLTextAreaElement>("#request")
-        const frame = field?.closest<HTMLElement>("[data-frame]")
-        // The keyboard goes first, or the card would fly to the middle of half a screen.
-        field?.blur()
-        if (field && frame) takeOff(field, frame)
-      }).pipe(
-        Effect.andThen(backend.mutate(api.apps.make, { request, key: deviceKey })),
-        Effect.match({
-          onSuccess: (slug) => HomeMessage.SucceededMakeApp({ slug }),
-          onFailure: ({ reason }) => {
-            cancelFlight()
-            return HomeMessage.FailedMakeApp({ reason })
-          }
-        }),
-        Effect.onInterrupt(() => Effect.sync(cancelFlight))
-      )
+      makeApp(backend, request).pipe(Effect.match({
+        onSuccess: (slug) => HomeMessage.SucceededMakeApp({ slug }),
+        onFailure: ({ reason }) => HomeMessage.FailedMakeApp({ reason })
+      }))
   }))
 }
 
@@ -221,8 +209,8 @@ const cardSettings = (h: Html.H<typeof HomeMessage.Type>, app: Mine | undefined,
   })
 }
 
-export const HomePage = Html.component({
-  name: "HomePage",
+export const DashboardPage = Html.component({
+  name: "DashboardPage",
   model: Schema.Struct({
     request: Schema.String,
     sending: Schema.Boolean,
@@ -332,38 +320,26 @@ export const HomePage = Html.component({
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
     const signedIn = AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null
-    const { code } = model
-    const ownWords = model.request.trim() !== "" && !COPY.site.ideas.some(({ request }) => request === model.request)
+    const own = ownWords(model.request)
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
-        h.span.attrs({ role: "img", "aria-label": "Pecu" }).class("mr-auto").children(Logo(h)),
+        h.a.attrs({ href: AppRoute.Home.href(), "aria-label": COPY.landing.home }).class("press mr-auto rounded-box").children(Logo(h)),
         AsyncResult.isSuccess(h.queries.account) && IconButton(h, { icon: "user", label: signedIn ? COPY.plan.account : COPY.signIn.title, onPress: HomeMessage.ClickedPlan() })
       ),
       h.main.class("flex flex-col gap-10 pt-[7dvh] pb-12").children(
         h.form.class("flex flex-col gap-3").on("submit", HomeMessage.SubmittedRequest()).children(
           h.label.attr("for", "request").class("text-2xl font-semibold tracking-tight").children(COPY.site.ask),
-          h.div.attr("data-frame", "").class("flex flex-col rounded-box border border-input bg-card transition-colors duration-(--duration-fast) ease-out focus-within:border-ring").children(
-            h.textarea.attrs({ id: "request", rows: "4", maxlength: "4000", placeholder: COPY.site.placeholder })
-              .value(model.request)
-              .on("input", ({ value }) => HomeMessage.UpdatedRequest({ value }))
-              .on("keydown", ({ ctrl, key, meta }) => (ctrl || meta) && key === "Enter" ? HomeMessage.SubmittedRequest() : undefined, { preventDefault: true })
-              .class("w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-muted-foreground"),
-            h.div.class("flex items-center justify-between p-2.5").children(
-              // On a phone the chat is right there. A computer shows a code for the phone.
-              h.a.key("chat").attrs({ href: whatsappLink(model.request), target: "_blank", rel: "noreferrer", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp })
-                .class(buttonClass({ variant: "ghost", size: "icon" }), "by-touch").children(WhatsApp(h)),
-              h.button.key("code").attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp }).on("click", HomeMessage.ClickedWhatsApp())
-                .class(buttonClass({ variant: "ghost", size: "icon" }), "by-mouse").children(WhatsApp(h)),
-              Button(h, { type: "submit", disabled: model.sending || model.request.trim() === "" }).children(COPY.site.make)
-            )
-          ),
+          PromptBox(h, {
+            request: model.request, sending: model.sending, onInput: (value) => HomeMessage.UpdatedRequest({ value }),
+            onSubmit: HomeMessage.SubmittedRequest(), onCode: HomeMessage.ClickedWhatsApp()
+          }),
           model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
           // Someone's own words are never replaced by a tap here.
           h.ul.attr("aria-label", COPY.site.ideasLabel).class("prompts").children(
             COPY.site.ideas.map(({ label, request }) =>
               h.li.key(label).children(
-                h.button.attrs({ type: "button", disabled: ownWords ? "" : undefined, "aria-pressed": model.request === request ? "true" : "false" })
+                h.button.attrs({ type: "button", disabled: own ? "" : undefined, "aria-pressed": model.request === request ? "true" : "false" })
                   .on("click", HomeMessage.PickedIdea({ value: request })).class("prompt press").children(
                     h.span.class("truncate font-medium").children(label),
                     h.span.class("line-clamp-2 text-muted-foreground").children(request.startsWith(`${label}. `) ? request.slice(label.length + 2) : request)
@@ -424,20 +400,7 @@ export const HomePage = Html.component({
       h.p.attrs({ role: "alert", "data-shown": model.noticed ? "" : undefined })
         .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
         .children(model.notice),
-      Sheet(h, {
-        key: "whatsapp",
-        open: model.whatsapp,
-        title: COPY.site.whatsapp,
-        onClose: HomeMessage.ClosedWhatsApp(),
-        children: [
-          h.div.class("flex flex-col items-center gap-4").children(
-            code !== null && h.svg.attrs({ viewBox: `0 0 ${code.size} ${code.size}`, "aria-hidden": "true", "shape-rendering": "crispEdges" })
-              .class("chat-code size-64 rounded-box").children(h.path.attrs({ d: `M0 0h${code.size}v${code.size}H0z`, fill: "#fff" }), h.path.attrs({ d: code.path, fill: "#000" })),
-            h.p.class("text-sm text-muted-foreground").children(COPY.site.whatsappScan),
-            h.a.attrs({ href: whatsappLink(model.request), target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: "secondary" })).children(COPY.site.whatsappOpen)
-          )
-        ]
-      }),
+      WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: HomeMessage.ClosedWhatsApp() }),
       PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }

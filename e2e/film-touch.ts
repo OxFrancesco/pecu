@@ -11,7 +11,7 @@ const dir = "test-output/film-touch"
 await rm(dir, { recursive: true, force: true })
 await mkdir(dir, { recursive: true })
 const { context, page } = await phone("Fran")
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 const key = (await page.evaluate(() => localStorage.getItem("pecu.key")))!
 const list = await compile(`import { Html, IconButton, List, Page, Row, Schema, table, Tabs, UiSchema, Button } from "pecu"
 const Things = table("things", { name: Schema.String, day: Schema.String })
@@ -170,7 +170,7 @@ await $`ffmpeg -v error -y -f concat -safe 0 -i ${dir}/list.txt -vf fps=30,scale
 await $`ffmpeg -v error -y -i test-output/film-touch.mp4 -vf fps=1.5,scale=150:-1,tile=12x4 -frames:v 1 test-output/film-touch-sheet.png`.quiet()
 log(`${frames.length} pictures`)
 // The apps belong to the account that was just made, so the signed-in page deletes them.
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 await page.locator(".cards > li").first().waitFor()
 const client = new ConvexHttpClient(process.env.VITE_CONVEX_URL!)
 for (const slug of slugs) await client.mutation(api.apps.remove, { slug, key }).catch(() => undefined)

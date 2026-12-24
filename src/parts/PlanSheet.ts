@@ -72,7 +72,7 @@ class LeaveAccount extends Command.Service<LeaveAccount>()("plan/LeaveAccount", 
       backend.signOut.pipe(
         Effect.andThen(Effect.sync(() => {
           forgetDevice()
-          globalThis.location.assign("/")
+          globalThis.location.assign("/dashboard")
         })),
         Effect.as(PlanMessage.OpenedPage())
       )
@@ -140,7 +140,7 @@ export const PlanSheet = Html.component({
         model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
         (account === null || model.signing) && SignIn(h, {
           key: "sign-in",
-          props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/" : `/a/${slug}` },
+          props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/dashboard" : `/a/${slug}` },
           onEmit: { Started: () => PlanMessage.StartedSignIn(), SignedIn: () => PlanMessage.SignedInHere(), Stopped: () => PlanMessage.StoppedSignIn() }
         }),
         account !== null && !model.signing && h.div.class("flex flex-col gap-2").children(

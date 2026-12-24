@@ -145,7 +145,7 @@ export const checkout = action({
         }
         const open = await client.checkout.sessions.list({ customer, status: "open", limit: 20 })
         for (const one of open.data) if (one.metadata?.app === TAG) await client.checkout.sessions.expire(one.id).catch(() => undefined)
-        const back = slug === null ? site() : `${site()}/a/${slug}`
+        const back = slug === null ? `${site()}/dashboard` : `${site()}/a/${slug}`
         const metadata = { app: TAG, user: id, ...(slug === null ? {} : { slug }) }
         const session = await client.checkout.sessions.create({
           mode: "subscription",
@@ -198,7 +198,7 @@ export const manage = action({
     if (who?.customer === undefined) throw sorry("There's no plan to manage yet.")
     return (await stripe().billingPortal.sessions.create({
       customer: who.customer,
-      return_url: site(),
+      return_url: `${site()}/dashboard`,
       ...(process.env.STRIPE_PORTAL === undefined ? {} : { configuration: process.env.STRIPE_PORTAL })
     })).url
   }

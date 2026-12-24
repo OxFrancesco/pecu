@@ -4,7 +4,7 @@ import { finish, phone, sees, site } from "./lib.ts"
 
 const address = process.argv[2]!
 const { page } = await phone("Asker", { passkeys: false })
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 await page.getByRole("button", { name: COPY.signIn.title }).tap()
 await page.getByRole("button", { name: COPY.signIn.useEmail }).tap()
 await page.getByLabel(COPY.signIn.email).fill(address)

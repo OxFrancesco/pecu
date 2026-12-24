@@ -114,5 +114,7 @@ export const rememberPlace = (path: string) => save("pecu.back", path)
 export const takePlace = (): string | null => {
   const path = read("pecu.back")
   forget("pecu.back")
-  return path !== null && /^\/(a\/[a-z0-9]{10})?$/.test(path) ? path : null
+  // Until 24 December 2026 apps were made at "/", and a link in an email may still lead there.
+  if (path === "/") return "/dashboard"
+  return path !== null && /^\/(dashboard|a\/[a-z0-9]{10})$/.test(path) ? path : null
 }

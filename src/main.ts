@@ -34,8 +34,11 @@ Sentry.init({
   }
 })
 
+// A payment that began when apps were still made at "/" comes back there.
+if (globalThis.location.pathname === "/" && new URLSearchParams(globalThis.location.search).has("paid")) history.replaceState(history.state, "", `/dashboard${globalThis.location.search}`)
+
 // Pictures this device doesn't have yet are asked for at once, not after everything else has asked its questions.
-if (globalThis.location.pathname === "/") {
+if (globalThis.location.pathname === "/dashboard") {
   for (const { art } of (keptApps() ?? []) as ReadonlyArray<{ readonly art?: string | null }>) if (typeof art === "string" && artOf(art) !== null) void loadPicture(art)
 }
 

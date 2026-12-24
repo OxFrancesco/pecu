@@ -13,7 +13,7 @@ const { slug } = JSON.parse(await new Response(child.stdout).text()) as { slug: 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium" })
 await Promise.all((["light", "dark"] as const).flatMap((colorScheme) => ([[390, 780], [1280, 800]] as const).map(async ([width, height]) => {
   const page = await (await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: width < 500, isMobile: width < 500 })).newPage()
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.getByLabel("What do you need?").waitFor()
   await page.screenshot({ path: `${out}/home-${colorScheme}-${width}.png` })
   await page.goto(`${site}/a/${slug}`)

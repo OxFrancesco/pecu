@@ -227,7 +227,7 @@ const RoomDef = Html.component({
 
 const topBar = RoomDef.fragment((h, room: Room, now: number) =>
   h.header.key("bar").attr("data-changing", room.step === null ? undefined : "").class("bar mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-2 pr-2 pl-4").children(
-    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press rounded-box").children(LiveMark(h, { changing: room.step !== null })),
+    h.a.attrs({ href: AppRoute.Dashboard.href(), "aria-label": "Pecu" }).class("press rounded-box").children(LiveMark(h, { changing: room.step !== null })),
     h.div.class("bar-title flex min-w-0 flex-1 items-baseline gap-2 pl-1").children(
       h.h1.class("truncate text-base font-semibold").children(room.title),
       h.span.key(room.step === null ? "left" : "working").class("swap shrink-0 text-xs text-muted-foreground").children(room.step === null ? timeLeft(room.expiresAt, now) : COPY.site.changeStatus.working)
@@ -242,7 +242,7 @@ const topBar = RoomDef.fragment((h, room: Room, now: number) =>
 const lobbyBar = RoomDef.fragment((h, room: Room, code: boolean, copied: boolean) =>
   // Over the lobby. Clear while the mascot walks behind it, solid once there is something to scroll.
   h.header.key("before").class("relative z-10 mx-auto flex h-14 w-full max-w-xl shrink-0 items-center gap-1 pr-2 pl-4", room.version === 0 && room.status === "building" ? "" : "bg-background").children(
-    h.a.attrs({ href: AppRoute.Home.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Logo(h)),
+    h.a.attrs({ href: AppRoute.Dashboard.href(), "aria-label": "Pecu" }).class("press mr-auto rounded-box").children(Logo(h)),
     room.signedOut && !(room.guarded && room.version > 0) && IconButton(h, { icon: "user", label: COPY.signIn.title, onPress: RoomMessage.ClickedSignIn() }),
     room.version > 0 && room.me === null && h.div.class("rise flex items-center gap-1").children(
       IconButton(h, { icon: "save", label: COPY.site.saveCard, onPress: RoomMessage.ClickedSaveCard() }),

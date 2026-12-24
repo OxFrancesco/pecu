@@ -8,7 +8,7 @@ import type { Page } from "playwright-core"
 const built = await compile(await Bun.file("runtime/samples/pong.ts").text())
 if (!built.ok) throw new Error(built.errors.join("\n"))
 const ada = await phone("Ada")
-await ada.page.goto(site)
+await ada.page.goto(`${site}/dashboard`)
 const key = await ada.page.evaluate(() => localStorage.getItem("pecu.key"))
 const { slug } = await run("testing:plant", { title: "Pong", art: "ping pong", js: built.value.js, css: built.value.css, key })
 const grace = await phone("Grace")

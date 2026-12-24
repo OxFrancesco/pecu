@@ -2,7 +2,8 @@ import { Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { COPY } from "../shared/copy.ts"
-import { HomePage } from "./pages/HomePage.ts"
+import { DashboardPage } from "./pages/DashboardPage.ts"
+import { LandingPage } from "./pages/LandingPage.ts"
 import { LinkPage } from "./pages/LinkPage.ts"
 import { Nothing } from "./parts.ts"
 import { RoomPage } from "./pages/RoomPage.ts"
@@ -21,7 +22,8 @@ export const App = Html.component({
   subscriptions: ({ model }) => [Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route }))],
   view: (h, { route }) =>
     AppRoute.match(route, {
-      Home: () => HomePage(h, { key: "home" }),
+      Home: () => LandingPage(h, { key: "landing" }),
+      Dashboard: () => DashboardPage(h, { key: "dashboard" }),
       Room: ({ params }) => RoomPage(h, { key: params.slug, props: { slug: params.slug } }),
       Link: () => LinkPage(h, { key: "link" }),
       NotFound: () => Nothing(h, { text: COPY.site.notFound, action: COPY.site.makeNew })

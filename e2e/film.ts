@@ -37,7 +37,7 @@ const roll = async (page: Page, name: string, speed = 1) => {
 }
 
 const { context, page } = await phone("Fran")
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 await page.waitForTimeout(1200)
 let stop = await roll(page, "ask")
 await page.getByLabel(COPY.site.ask).pressSequentially("A pong game", { delay: 90 })
@@ -91,7 +91,7 @@ await page.waitForTimeout(800)
 await play(6)
 await stop()
 const home = await context.newPage()
-await home.goto(site)
+await home.goto(`${site}/dashboard`)
 await home.locator(".pass-small").first().waitFor()
 await home.bringToFront()
 await home.waitForTimeout(600)

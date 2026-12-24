@@ -67,6 +67,37 @@ export const COPY = {
     notFound: "There's nothing here.",
     makeNew: "Make a new one"
   },
+  landing: {
+    home: "Pecu home",
+    main: "Main",
+    skip: "Skip to the app description",
+    pricing: "Pricing",
+    dashboard: "Dashboard",
+    title: "Make an app for your group",
+    lead: "Describe what you need.",
+    leadMore: "Pecu writes it and tests it, then gives you a link.",
+    share: {
+      title: "Send the link",
+      text: "Everyone opens the app in their browser. When someone picks what they had for dinner, everyone else sees it too.",
+      shows: "Alex picks pizza. The choice appears on both screens."
+    },
+    change: {
+      title: "Change it as you go",
+      text: "Tell Pecu what to change. Everyone keeps what they've already added.",
+      request: "Add a 10% tip and split it between us.",
+      shows: "The dinner bill now includes a 10% tip. The group keeps its selections."
+    },
+    bill: { title: "Dinner bill", items: ["Pizza", "Pasta", "Water"], mine: "You picked pizza", theirs: "Alex picked pizza", tip: "Tip", tipIs: "10%" },
+    keep: {
+      title: "Free for a week",
+      text: "After seven days, Pecu deletes the app and everything in it.",
+      price: `${PLAN_PRICE} a month`,
+      plan: `Keep up to ${INCLUDED_APPS} apps with no end date. Each extra app costs ${EXTRA_PRICE} a month.`,
+      view: "View plan"
+    },
+    links: "Links",
+    source: "Source on GitHub"
+  },
   signIn: {
     title: "Sign in",
     join: "Join with a passkey",

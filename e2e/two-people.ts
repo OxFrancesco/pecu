@@ -14,7 +14,7 @@ const maker = await phone("Maker", { video: out })
 const guest = await phone("Guest", { video: out })
 const shot = (who: typeof maker, name: string) => picture(who.page, `${out}/${name}.png`)
 try {
-  await maker.page.goto(site)
+  await maker.page.goto(`${site}/dashboard`)
   await maker.page.getByLabel(COPY.site.ask).waitFor()
   await maker.page.waitForTimeout(1200)
   await shot(maker, "1-home")

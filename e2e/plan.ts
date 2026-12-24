@@ -24,7 +24,7 @@ const until = async (what: string, test: () => Promise<boolean>, seconds = 12) =
 }
 let subscription: string | undefined
 try {
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   const device = await page.evaluate(() => localStorage.getItem("pecu.key"))
   const { slug } = await run("testing:plant", { title: "Family calendar", art: "spiral calendar", ...compiled, key: device })
   await page.goto(`${site}/a/${slug}`)

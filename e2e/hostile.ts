@@ -47,7 +47,7 @@ const withApp = async (browser: Browser, title: string, js: string) => {
   const page = await context.newPage()
   const requests: Array<string> = []
   page.on("request", (request) => requests.push(request.url()))
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   const { slug } = await convex("testing:plant", { title, js, css: "" })
   await page.goto(`${site}/a/${slug}`)
   await page.getByLabel("Your name").fill("Eve")

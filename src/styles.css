@@ -1,6 +1,7 @@
 @import "../runtime/theme.css";
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
+@import "./landing.css";
 @source "./";
 @source "../runtime/kit.ts";
 @source "../runtime/icons.ts";

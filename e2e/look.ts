@@ -25,7 +25,7 @@ page.on("pageerror", (error) => log(`page error: ${error.message.slice(0, 300)}`
 page.on("console", (message) => { if (message.type() === "error") log(`console: ${message.text().slice(0, 240)}`) })
 const shot = (name: string, target: Page = page) => target.screenshot({ path: `${out}/${name}.png` })
 try {
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.getByLabel(COPY.site.ask).waitFor()
   await page.waitForTimeout(900)
   await shot("01-home")
@@ -100,7 +100,7 @@ try {
   await shot("13-plan")
   await page.getByRole("button", { name: "Close" }).last().click()
   await page.waitForTimeout(400)
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.waitForTimeout(1500)
   await shot("14-home-with-apps")
 } catch (error) {

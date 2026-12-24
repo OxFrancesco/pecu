@@ -9,7 +9,7 @@ const dir = "test-output/touch"
 await rm(dir, { recursive: true, force: true })
 await mkdir(dir, { recursive: true })
 const { context, page } = await phone("Marta")
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 const key = await page.evaluate(() => localStorage.getItem("pecu.key"))
 const source = `import { Button, Html, IconButton, List, Page, Row, Schema, table, Tabs, UiSchema } from "pecu"
 const Things = table("things", { name: Schema.String })
@@ -177,7 +177,7 @@ check("Alt and an arrow move a card", (await order()).join() === "Santa,Lisbon,P
 // With a mouse: a right click opens the settings, and a drag needs no hold.
 const desk = await context.browser()!.newContext({ viewport: { width: 1100, height: 900 } })
 const wide = await desk.newPage()
-await wide.goto(site)
+await wide.goto(`${site}/dashboard`)
 await wide.evaluate((key) => localStorage.setItem("pecu.key", key!), key)
 await wide.reload()
 await wide.getByText("Santa").first().waitFor()

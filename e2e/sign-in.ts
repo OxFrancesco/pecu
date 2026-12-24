@@ -13,7 +13,7 @@ const compiled = JSON.parse(await Bun.file("test-output/bill.json").text()) as {
 const marta = await phone("Marta")
 const luca = await phone("Luca", { passkeys: false })
 try {
-  await marta.page.goto(site)
+  await marta.page.goto(`${site}/dashboard`)
   const key = await marta.page.evaluate(() => localStorage.getItem("pecu.key"))
   const { slug } = await run("testing:plant", { title: "Dinner bill", art: "receipt", ...compiled, key })
   const app = `${site}/a/${slug}`
@@ -67,7 +67,7 @@ try {
   await appOf(guest.page).getByText("Tick what you had").waitFor({ timeout: 12_000 }).then(() => check("with the switch off a name is enough", true), () => check("with the switch off a name is enough", false))
 
   await marta.page.getByRole("button", { name: "Close" }).tap()
-  await marta.page.goto(site)
+  await marta.page.goto(`${site}/dashboard`)
   await marta.page.getByRole("button", { name: COPY.plan.account }).tap()
   await marta.page.getByRole("button", { name: COPY.plan.signOut }).tap()
   await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 })
@@ -87,7 +87,7 @@ try {
   await marta.page.getByRole("button", { name: COPY.signIn.havePasskey }).tap()
   await marta.page.getByRole("button", { name: COPY.site.edit, exact: true }).waitFor({ timeout: 8000 }).then(() => check("signed in there, it is hers again", true), () => check("signed in there, it is hers again", false))
   check("someone else's list is gone from this device", await marta.page.evaluate("localStorage.getItem('pecu.mine')") === null)
-  await marta.page.goto(site)
+  await marta.page.goto(`${site}/dashboard`)
   await marta.page.locator(".cards").getByText("Dinner bill").waitFor({ timeout: 8000 }).then(() => check("her passkey brings them back", true), () => check("her passkey brings them back", false))
   await marta.page.screenshot({ path: `${out}/back-home.png` })
 } catch (error) {

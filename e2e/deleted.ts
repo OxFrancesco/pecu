@@ -24,7 +24,7 @@ await context.addInitScript((mine) => {
 }, key)
 const page = await context.newPage()
 const slug = await client.mutation(api.apps.make, { request: "A list of who brings what to dinner", key })
-await page.goto(site)
+await page.goto(`${site}/dashboard`)
 await page.locator(`a[href='/a/${slug}']`).waitFor({ timeout: 10_000 })
 console.log("listed", slug)
 let failed = false

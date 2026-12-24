@@ -14,7 +14,7 @@ const shown = "[...document.querySelectorAll('.partners > a > svg')].map((svg) =
 
 const onPhone = async () => {
   const { page } = await phone("phone", { passkeys: false })
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   const chat = page.getByRole("link", { name: COPY.site.whatsapp })
   await chat.waitFor()
   await page.getByLabel(COPY.site.ask, { exact: true }).fill(wish)
@@ -55,7 +55,7 @@ const onComputer = async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, colorScheme: "dark" })
   const page = await context.newPage()
   page.on("pageerror", (error) => problems.push(`computer: ${error.message.slice(0, 300)}`))
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.getByLabel(COPY.site.ask, { exact: true }).fill(wish)
   check("a computer has no bare link", !await page.getByRole("link", { name: COPY.site.whatsapp }).isVisible())
   await page.getByRole("button", { name: COPY.site.whatsapp }).click()
@@ -73,7 +73,7 @@ const onComputer = async () => {
 const midway = async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 0.75, colorScheme: "light" })
   const page = await context.newPage()
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.locator(".partners").waitFor()
   await page.evaluate("scrollTo(0, document.body.scrollHeight)")
   await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 6000 })
@@ -96,7 +96,7 @@ const midway = async () => {
 const calmly = async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" })
   const page = await context.newPage()
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.locator(".partners[data-landed]").waitFor()
   await page.waitForTimeout(400)
   check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1,1" && await page.locator(".partners-dots").count() === 0)
@@ -107,7 +107,7 @@ const again = async () => {
   const { context, page } = await phone("again", { passkeys: false })
   const later = Date.now() + 86_400_000
   const app = (slug: string, art: string, expiresAt: number) => ({ slug, title: slug, status: "ready", expiresAt, art, changing: false, guarded: false, kept: false })
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.getByLabel(COPY.site.ask, { exact: true }).waitFor()
   check("a first visit shows no cards", await page.locator(".cards").count() === 0)
   await page.evaluate((list) => localStorage.setItem("pecu.mine", JSON.stringify(list)), [app("first00000", "receipt", later), app("second0000", "tennis", later), app("ended00000", "camping", Date.now() - 1000)])
@@ -155,7 +155,7 @@ const many = async () => {
   const look = "(() => { const { top, bottom } = document.querySelector('.built').getBoundingClientRect(); return { top: Math.round(top), under: Math.round(innerHeight - bottom), y: Math.round(scrollY), more: document.documentElement.scrollHeight - innerHeight, card: Math.round(document.querySelector('.cards > li:last-child').getBoundingClientRect().bottom) } })()"
   type Look = { top: number; under: number; y: number; more: number; card: number }
   const stays = async (name: string, page: Awaited<ReturnType<typeof phone>>["page"]) => {
-    await page.goto(site)
+    await page.goto(`${site}/dashboard`)
     await page.waitForFunction("document.querySelector('.partners')?.dataset.settled !== undefined && document.querySelectorAll('.partners > a[data-waving]').length === 0", undefined, { timeout: 9000 })
     await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 2000 }).catch(() => undefined)
     await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 9000 })
@@ -213,7 +213,7 @@ const damaged = async () => {
     localStorage.setItem("pecu.mine", "[null, 3, {}, {\"slug\": 1, \"expiresAt\": 9999999999999}]")
     localStorage.setItem("pecu.pictures", "[null, 7, [\"receipt\", 1], [\"tennis\", \"%%%\"]]")
   })
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   await page.getByLabel(COPY.site.ask, { exact: true }).waitFor({ timeout: 8000 }).then(() => check("damaged storage doesn't stop the page", true), () => check("damaged storage doesn't stop the page", false))
   await page.evaluate(() => {
     localStorage.setItem("pecu.pictures", JSON.stringify([["receipt", "A".repeat(200_000)]]))
@@ -236,7 +236,7 @@ const damaged = async () => {
 
 const prompts = async () => {
   const { page } = await phone("prompts", { passkeys: false })
-  await page.goto(site)
+  await page.goto(`${site}/dashboard`)
   const field = page.getByLabel(COPY.site.ask, { exact: true })
   const [first, second] = COPY.site.ideas
   const row = page.getByRole("list", { name: COPY.site.ideasLabel })
@@ -254,7 +254,7 @@ const prompts = async () => {
   await page.setViewportSize({ width: 320, height: 640 })
   check("the page itself doesn't scroll sideways", !await page.evaluate("document.documentElement.scrollWidth > innerWidth"))
   const wide = await (await browser.newContext({ viewport: { width: 1280, height: 860 } })).newPage()
-  await wide.goto(site)
+  await wide.goto(`${site}/dashboard`)
   await wide.getByRole("list", { name: COPY.site.ideasLabel }).waitFor()
   await wide.waitForTimeout(600)
   await wide.screenshot({ path: `${out}/computer-prompts.png` })
