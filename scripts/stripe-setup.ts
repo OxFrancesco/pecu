@@ -15,7 +15,7 @@ const price = async (key: string, name: string, description: string, cents: numb
   const found = (await stripe.prices.list({ lookup_keys: [key], active: true })).data[0]
   if (found !== undefined) {
     if (found.unit_amount !== cents) throw new Error(`${key} exists at another price. Archive it in Stripe first.`)
-    await stripe.products.update(typeof found.product === "string" ? found.product : found.product.id, { tax_code: TAX_CODE })
+    await stripe.products.update(typeof found.product === "string" ? found.product : found.product.id, { name, description, tax_code: TAX_CODE })
     return found.id
   }
   const product = await stripe.products.create({ name, description, tax_code: TAX_CODE, metadata: TAG })
