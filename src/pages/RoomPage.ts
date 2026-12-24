@@ -1,6 +1,6 @@
 import { Command, Component, Head, Mount, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Schedule, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
@@ -47,17 +47,25 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
     const backend = yield* Backend
     return ({ slug }) => {
       let code: { readonly version: number; readonly js: string; readonly css: string } = { version: 0, js: "", css: "" }
-      // The code is most of what an app is, so it comes once for each version and not with every change around it.
+      let crowd = 0
+      // The code is most of what an app is, so it comes once for each version and not with every change around it. Whatever
+      // happens in the room while it is on its way takes over from there, so nobody waits for the code of an app that is gone.
       return backend.watch(api.room.open, { slug, key: deviceKey, apart: true }).pipe(
-        Stream.mapEffect((room) =>
-          Effect.gen(function*() {
+        Stream.switchMap((room) =>
+          Stream.fromEffect(Effect.gen(function*() {
             if (room === null) return null
+            // Once someone is in, the server no longer counts the others for them.
+            crowd = room.me === null ? room.people.count : Math.max(crowd, room.people.count)
             if (room.current !== null && room.version !== code.version) {
-              const found = yield* backend.watch(api.room.code, { version: room.current }).pipe(Stream.runHead)
-              if (found._tag === "Some" && found.value !== null) code = { version: room.version, ...found.value }
+              const found = yield* backend.once(api.room.code, { version: room.current }).pipe(
+                Effect.retry(Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("5 seconds")])),
+                Effect.orDie
+              )
+              if (found === null) return null
+              code = { version: room.version, ...found }
             }
-            return { ...room, js: code.js, css: code.css }
-          })
+            return { ...room, people: { ...room.people, count: crowd }, js: code.js, css: code.css }
+          }))
         )
       ) as Stream.Stream<Room | null>
     }

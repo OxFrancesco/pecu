@@ -54,6 +54,8 @@ const ceremony = async <A>(work: () => Promise<A>): Promise<A> => {
 export class Backend extends Context.Service<Backend, {
   readonly watch: <Q extends Query>(query: Q, args: FunctionArgs<Q>) => Stream.Stream<FunctionReturnType<Q>>
   readonly onUpdate: <Q extends Query>(query: Q, args: FunctionArgs<Q>, use: (value: FunctionReturnType<Q>) => void) => () => void
+  /** Asks one time. Unlike `watch` it says when that failed. */
+  readonly once: <Q extends Query>(query: Q, args: FunctionArgs<Q>) => Effect.Effect<FunctionReturnType<Q>, Refused>
   readonly mutate: <M extends Mutation>(mutation: M, args: FunctionArgs<M>) => Effect.Effect<FunctionReturnType<M>, Refused>
   readonly act: <A extends Action>(action: A, args: FunctionArgs<A>) => Effect.Effect<FunctionReturnType<A>, Refused>
   /** Signs in with this device's passkey, or makes one. The device asks for a face, a finger or a PIN. */
@@ -148,6 +150,7 @@ export class Backend extends Context.Service<Backend, {
             (stop) => Effect.sync(() => stop())
           )
         )) as never,
+      once: ((query: Query, args: any) => trying(() => known.then(() => client.query(query, args)))) as never,
       mutate: ((mutation: Mutation, args: any) => trying(() => known.then(() => client.mutation(mutation, args)))) as never,
       act: ((action: Action, args: any) => trying(() => known.then(() => client.action(action, args)))) as never,
       passkey: (name) => trying(() => passkey(name)),
