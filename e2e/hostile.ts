@@ -70,7 +70,8 @@ try {
   const now = await out2.page.frameLocator("iframe").first().locator("body").innerText().catch(() => "")
   check("an app that leaves its frame is put back", !/Example Domain/.test(now))
   check("a crash is shown to the person", await out3.page.getByRole("alert").first().isVisible())
-  check("a crash is sent to Sentry", out3.requests.some((url) => url.includes("sentry.io")))
+  // The local site has no Sentry to send it to.
+  if (process.env.VITE_SENTRY_DSN) check("a crash is sent to Sentry", out3.requests.some((url) => url.includes("sentry.io")))
   await out3.page.screenshot({ path: `${out}/crash.png` })
   for (const { slug } of [out1, out2, out3]) await convex("testing:expireNow", { slug })
   await out3.page.getByText(COPY.site.gone).waitFor({ timeout: 8000 }).then(() => check("expiry closes the app for people in it", true), () => check("expiry closes the app for people in it", false))
