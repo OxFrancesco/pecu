@@ -2,6 +2,7 @@
 import { mkdir } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
 import { PARTNERS } from "../shared/partners.ts"
+import { SOURCE } from "../shared/source.ts"
 import { whatsappLink } from "../shared/whatsapp.ts"
 import { browser, check, finish, phone, picture, problems, site } from "./lib.ts"
 
@@ -33,19 +34,19 @@ const onPhone = async () => {
   await page.waitForTimeout(700)
   check("a wave goes through the logos after they land", Number(await page.evaluate(moving)) > 0)
   await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 8000 })
-  check("then all four are there and nothing moves", await page.evaluate(shown) === "1,1,1,1", String(await page.evaluate(shown)))
+  check("then all five are there and nothing moves", await page.evaluate(shown) === "1,1,1,1,1", String(await page.evaluate(shown)))
   const links = await page.locator(".partners > a").evaluateAll((all) => all.map((one) => `${one.getAttribute("aria-label")} ${one.getAttribute("href")}`))
-  check("each goes to its own site", links.join() === PARTNERS.map(({ name, link }) => `${name} ${link}`).join())
+  check("each goes to its own site", links.join() === [...PARTNERS, SOURCE].map(({ name, link }) => `${name} ${link}`).join())
   // Turned on its side while a wave is on: nothing may stay hidden.
   await page.locator(".partners > a").first().dispatchEvent("pointerdown")
   await page.waitForTimeout(150)
   await page.setViewportSize({ width: 780, height: 390 })
   await page.waitForTimeout(500)
-  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === "1,1,1,1" && await page.evaluate(moving) === 0)
+  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === "1,1,1,1,1" && await page.evaluate(moving) === 0)
   for (const width of [280, 320, 360]) {
     await page.setViewportSize({ width, height: 700 })
     await page.waitForTimeout(250)
-    const gaps = await page.locator(".partners > a").evaluateAll((all) => all.slice(1).map((one, at) => Math.round(one.getBoundingClientRect().left - all[at]!.getBoundingClientRect().right)))
+    const gaps = await page.locator(".partners > a > svg").evaluateAll((all) => all.slice(1).map((one, at) => Math.round(one.getBoundingClientRect().left - all[at]!.getBoundingClientRect().right)))
     check(`the logos fit at ${width}`, (width === 280 || gaps.every((gap) => gap >= 6)) && !await page.evaluate("document.documentElement.scrollWidth > innerWidth"), gaps.join(", "))
   }
 }
@@ -78,7 +79,7 @@ const midway = async () => {
   await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 6000 })
   await page.emulateMedia({ colorScheme: "dark" })
   await page.waitForTimeout(150)
-  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === "1,1,1,1")
+  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === "1,1,1,1,1")
   await page.locator(".partners > a").last().hover()
   await page.waitForTimeout(900)
   check("pointing at one still starts a wave", await page.evaluate(moving) === 1)
@@ -98,7 +99,7 @@ const calmly = async () => {
   await page.goto(site)
   await page.locator(".partners[data-landed]").waitFor()
   await page.waitForTimeout(400)
-  check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1" && await page.locator(".partners-dots").count() === 0)
+  check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1,1" && await page.locator(".partners-dots").count() === 0)
 }
 
 /** A second visit: the cards come from this device before the server says anything, and the server has the last word. */
@@ -140,7 +141,17 @@ const again = async () => {
   const { field, drawn } = await page.evaluate("({ field: globalThis.field, drawn: globalThis.drawn })") as { field: number; drawn?: number }
   check("the cards are drawn with the page, without the network", drawn !== undefined && drawn - field < 60, drawn === undefined ? "never" : `page ${Math.round(field)} ms, cards ${Math.round(drawn)} ms`)
   check("an app that ended since isn't among them", await page.locator("#card-ended00000").count() === 0 && await page.locator(".cards > li").count() === 2)
+  // With apps on the page the row is still on the screen, at the top of the page and at its end, and never over the last card.
+  const place = "(() => { const { top, bottom } = document.querySelector('.built').getBoundingClientRect(); return [Math.round(top), Math.round(innerHeight - bottom)] })()"
+  await page.waitForTimeout(2600)
   await picture(page, `${out}/phone-again.png`)
+  check("with apps the logos are on the screen at once", (await page.evaluate(place) as Array<number>)[1] === 0 && await page.locator(".partners[data-landed]").count() === 1, String(await page.evaluate(place)))
+  await page.evaluate("scrollTo(0, document.body.scrollHeight)")
+  await page.waitForTimeout(300)
+  await picture(page, `${out}/phone-again-end.png`)
+  const last = await page.evaluate("document.querySelector('.cards > li:last-child').getBoundingClientRect().bottom") as number
+  const [top, under] = await page.evaluate(place) as [number, number]
+  check("and at the end of the page, below the last card", under === 0 && last < top, `card ends at ${Math.round(last)}, logos start at ${top}`)
   await context.close()
 }
 
