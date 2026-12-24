@@ -3,14 +3,18 @@ import qrcode from "qrcode-generator"
 /** Pecu's own WhatsApp number. Anyone can write to it. */
 const NUMBER = "17754561192"
 
+/** Cut between characters, never inside one: half an emoji can't be part of an address. */
+const clean = (text: string) => Array.from(text.trim().replace(/\p{Surrogate}/gu, "")).slice(0, 1000).join("")
+
 /** Opens the chat with Pecu, with what was typed on the page already in it. */
-export const whatsappLink = (text: string) => `https://wa.me/${NUMBER}?text=${encodeURIComponent(text.trim().slice(0, 1000))}`
+export const whatsappLink = (text: string) => `https://wa.me/${NUMBER}?text=${encodeURIComponent(clean(text))}`
 
 /** The link as a QR code: one path on a grid of `size`, with the quiet edge that cameras need. */
 export const whatsappCode = (text: string): { readonly size: number; readonly path: string } => {
   const code = qrcode(0, "L")
-  // A long text would make dots too fine to scan from a screen.
-  code.addData(whatsappLink(encodeURIComponent(text).length > 400 ? "" : text))
+  const link = whatsappLink(text)
+  // A very long text would make dots too fine to scan from a screen, so then the chat opens empty.
+  code.addData(link.length > 900 ? whatsappLink("") : link)
   code.make()
   const count = code.getModuleCount()
   let path = ""

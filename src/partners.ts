@@ -30,15 +30,20 @@ const partners = (row: HTMLElement) => {
   const stop = new AbortController()
   const { signal } = stop
   const links = [...row.querySelectorAll<HTMLElement>("a")]
-  if (calm()) {
+  /** The logos as plain pictures, with nothing moving. */
+  const plain = () => {
     row.dataset.landed = ""
-    return () => stop.abort()
+    row.dataset.settled = ""
   }
   const canvas = document.createElement("canvas")
+  const context = canvas.getContext("2d")
+  if (calm() || context === null) {
+    plain()
+    return () => stop.abort()
+  }
   canvas.className = "partners-dots"
   canvas.setAttribute("aria-hidden", "true")
   row.append(canvas)
-  const context = canvas.getContext("2d")!
   const waits = new Set<ReturnType<typeof setTimeout>>()
   const waves = new Map<Shape, { readonly going: "in" | "out"; readonly began: number }>()
   let shapes: ReadonlyArray<Shape> = []
@@ -54,21 +59,43 @@ const partners = (row: HTMLElement) => {
     waits.add(id)
   }
 
-  /** Reads where everything is and in which colours, as late as possible: the theme or the width may have changed. */
-  const measure = () => {
+  /** Whatever was moving is over, and the pictures are there. */
+  const reset = () => {
+    cancelAnimationFrame(frame)
+    frame = 0
+    for (const id of waits) clearTimeout(id)
+    waits.clear()
+    for (const link of links) delete link.dataset.waving
+    waves.clear()
+    wipe()
+    landed = true
+    plain()
+  }
+
+  /** Reads where everything is and in which colours, as late as possible: the theme or the width may have changed. False when it can't be drawn. */
+  const measure = (): boolean => {
     const box = row.getBoundingClientRect()
     dense = Math.min(3, devicePixelRatio || 1)
     canvas.width = Math.round(box.width * dense)
     canvas.height = Math.round(box.height * dense)
     context.setTransform(dense, 0, 0, dense, 0, 0)
-    shapes = links.map((link) => {
+    try {
+      shapes = links.map(shapeOf(box))
+    } catch {
+      shapes = []
+    }
+    return shapes.length > 0
+  }
+  const shapeOf = (box: DOMRect) => (link: HTMLElement): Shape => {
       const svg = link.querySelector("svg")!
       const at = svg.getBoundingClientRect()
       const [, , wide = 1] = svg.getAttribute("viewBox")!.split(" ").map(Number)
+      if (at.width < 1 || at.height < 1) throw new Error("no size")
       const path = new Path2D(svg.querySelector("path")!.getAttribute("d")!)
       const paint = (fill: (pen: CanvasRenderingContext2D) => string | CanvasGradient) => {
         const sheet = Object.assign(document.createElement("canvas"), { width: Math.ceil(at.width * dense), height: Math.ceil(at.height * dense) })
-        const pen = sheet.getContext("2d")!
+        const pen = sheet.getContext("2d")
+        if (pen === null) throw new Error("no canvas")
         pen.scale(at.width / wide * dense, at.width / wide * dense)
         pen.fillStyle = fill(pen)
         pen.fill(path)
@@ -85,10 +112,9 @@ const partners = (row: HTMLElement) => {
           return sweep
         })
       }
-    })
   }
 
-  const wipe = () => context.clearRect(0, 0, canvas.width, canvas.height)
+  const wipe = () => context.clearRect(0, 0, canvas.width / dense, canvas.height / dense)
 
   /** One logo while the wave is at `t`, from 0 to 1: the new colour behind the front, dots of both in it, and the old one ahead. */
   const drawWave = (shape: Shape, t: number, before: HTMLCanvasElement, behind: HTMLCanvasElement) => {
@@ -134,16 +160,21 @@ const partners = (row: HTMLElement) => {
 
   const wave = (link: HTMLElement) => {
     if (!landed) return
-    if (waves.size === 0) measure()
+    if (waves.size === 0 && !measure()) return
     const shape = shapes.find((one) => one.link === link)
     if (shape === undefined || waves.has(shape)) return
     link.dataset.waving = ""
     go(shape, "in")
     rest(shape)
   }
-  /** The colour goes once nobody points at it any more. */
+  /** The colour goes once nobody points at it any more. After a tap a phone goes on saying `:hover`, so there it doesn't count. */
   const rest = (shape: Shape) =>
-    after(WAVE * 1000 + STAY, () => !waves.has(shape) ? undefined : shape.link.matches(":hover, :focus-visible, :active") ? rest(shape) : go(shape, "out"))
+    after(WAVE * 1000 + STAY, () => {
+      if (!waves.has(shape)) return
+      const held = shape.link.matches(matchMedia("(hover: hover) and (pointer: fine)").matches ? ":hover, :focus-visible, :active" : ":focus-visible, :active")
+      if (held) rest(shape)
+      else go(shape, "out")
+    })
 
   const land = () => {
     landed = true
@@ -152,18 +183,20 @@ const partners = (row: HTMLElement) => {
     // The canvas goes only after the pictures under it are there.
     after(200, () => {
       row.dataset.settled = ""
-      wipe()
+      if (waves.size === 0) wipe()
     })
   }
 
   const enter = () => {
-    measure()
+    if (landed) return
+    if (!measure()) return reset()
     const from: Array<number> = []
     const to: Array<number> = []
     const wide = Math.floor(row.clientWidth)
     for (const shape of shapes) {
       const small = Object.assign(document.createElement("canvas"), { width: Math.ceil(shape.width), height: Math.ceil(shape.height) })
-      const pen = small.getContext("2d", { willReadFrequently: true })!
+      const pen = small.getContext("2d", { willReadFrequently: true })
+      if (pen === null) return reset()
       pen.drawImage(shape.quiet, 0, 0, shape.width, shape.height)
       const { data } = pen.getImageData(0, 0, small.width, small.height)
       for (let y = 0; y < small.height; y++) {
@@ -198,23 +231,23 @@ const partners = (row: HTMLElement) => {
     link.addEventListener("pointerdown", () => wave(link), { signal })
     link.addEventListener("focus", () => link.matches(":focus-visible") && wave(link), { signal })
   }
-  // A new width moves the logos under the canvas, so whatever was moving is over.
+  // A new width or size moves the logos under the canvas, and a new theme changes their colours.
+  let wide = row.clientWidth
   const sized = new ResizeObserver(() => {
-    if (canvas.width === 0 || Math.abs(canvas.width / dense - row.clientWidth) < 1 || shapes.length === 0) return
-    cancelAnimationFrame(frame)
-    frame = 0
-    for (const [shape] of waves) delete shape.link.dataset.waving
-    waves.clear()
-    wipe()
-    landed = true
-    row.dataset.landed = ""
+    if (Math.abs(wide - row.clientWidth) < 1) return
+    wide = row.clientWidth
+    if (shapes.length > 0) reset()
   })
   sized.observe(row)
+  matchMedia("(min-width: 40rem)").addEventListener("change", () => shapes.length > 0 && reset(), { signal })
+  const themes = new MutationObserver(() => shapes.length > 0 && reset())
+  themes.observe(document.documentElement, { attributeFilter: ["class"] })
 
   return () => {
     stop.abort()
     seen.disconnect()
     sized.disconnect()
+    themes.disconnect()
     cancelAnimationFrame(frame)
     for (const id of waits) clearTimeout(id)
     canvas.remove()

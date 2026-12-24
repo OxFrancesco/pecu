@@ -1,7 +1,7 @@
 import qrcode from "qrcode-generator"
 import { artFile, type Picture, readArt } from "../shared/art.ts"
 import { chance, clamp, type Look, makeScene, smooth, type Tap, threshold } from "../shared/scene.ts"
-import { rememberPicture } from "./device.ts"
+import { keptPicture, rememberPicture } from "./device.ts"
 import { type Board, calm, CELL, clock, lightness, makeBoard, makeSwarm, packed, type Swarm } from "./dots.ts"
 
 export type Phase = "writing" | "testing" | "fixing" | "ready" | "failed" | "gone"
@@ -16,14 +16,32 @@ export interface CardLook {
 }
 
 const pictures = new Map<string, Promise<Picture | null>>()
+/** The ones that are here already, so a card can be drawn with its picture from the first frame. */
+const here = new Map<string, Picture>()
+const pictureNow = (name: string): Picture | null => {
+  const known = here.get(name)
+  if (known !== undefined) return known
+  const bytes = keptPicture(name)
+  if (bytes === null) return null
+  const picture = readArt(bytes)
+  here.set(name, picture)
+  return picture
+}
 export const loadPicture = (name: string): Promise<Picture | null> => {
   const known = pictures.get(name)
   if (known !== undefined) return known
-  const loading = fetch(artFile(name)).then(async (response) => response.ok ? readArt(new Uint8Array(await response.arrayBuffer())) : null)
-    .catch(() => null)
+  const now = pictureNow(name)
+  const loading = now !== null ? Promise.resolve(now) : fetch(artFile(name)).then(async (response) => {
+    if (!response.ok) return null
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const picture = readArt(bytes)
+    here.set(name, picture)
+    rememberPicture(name, bytes)
+    return picture
+  }).catch(() => null)
   pictures.set(name, loading)
   // A picture that didn't come may come the next time.
-  void loading.then((picture) => picture === null ? void pictures.delete(name) : rememberPicture(name))
+  void loading.then((picture) => picture === null && pictures.delete(name))
   return loading
 }
 
@@ -293,6 +311,13 @@ export const liveCard = (node: HTMLElement, options: {
     code = codeCells(look.code, width, height)
     face = "code"
     flip = dark ? 1 : 0
+  }
+  const ready = options.still === true && look.art !== null ? pictureNow(look.art) : null
+  if (ready !== null) {
+    picture = ready
+    scene.setPicture(ready)
+    formed = 1
+    printed = 1
   }
   usePicture(look.art)
   draw(clock())

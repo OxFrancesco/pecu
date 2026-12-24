@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Query, Router, Subscription, UiSchema } from "@effect/ui"
 import { Popover } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
@@ -10,7 +10,7 @@ import { COPY } from "../../shared/copy.ts"
 import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
-import { deviceKey } from "../device.ts"
+import { deviceKey, forgetApp, keptApps, rememberApps } from "../device.ts"
 import { cancelFlight, takeOff, warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
 import { Logo, Partners, SmallPass, timeLeft, WhatsApp } from "../parts.ts"
@@ -27,7 +27,12 @@ type Mine = typeof Mine.Type
 class MyApps extends Query.StreamService<MyApps>()("home/MyApps", { success: Schema.Array(Mine) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return () => backend.watch(api.apps.mine, { key: deviceKey }) as Stream.Stream<ReadonlyArray<typeof Mine.Type>>
+    const known = Schema.decodeUnknownOption(Schema.Array(Mine))
+    return () => {
+      const live = (backend.watch(api.apps.mine, { key: deviceKey }) as Stream.Stream<ReadonlyArray<Mine>>).pipe(Stream.tap((apps) => Effect.sync(() => rememberApps(apps))))
+      const before = known(keptApps())
+      return Option.isSome(before) && before.value.length > 0 ? Stream.concat(Stream.make(before.value), live) : live
+    }
   }))
 }
 
@@ -120,7 +125,7 @@ class Manage extends Command.Service<Manage>()("home/Manage", {
     return ({ slug, title, what }) => {
       const who = { slug, key: deviceKey }
       return act(
-        what === "remove" ? backend.mutate(api.apps.remove, who)
+        what === "remove" ? backend.mutate(api.apps.remove, who).pipe(Effect.tap(() => Effect.sync(() => forgetApp(slug))))
           : what === "letGo" ? backend.mutate(api.apps.letGo, who)
           : backend.mutate(api.apps.guard, { ...who, guarded: what === "guard" }),
         what === "remove" ? HomeMessage.Deleted({ title }) : HomeMessage.CompletedAction()
@@ -220,6 +225,8 @@ export const HomePage = Html.component({
     error: Schema.String,
     plan: Schema.Boolean,
     whatsapp: Schema.Boolean,
+    /** The QR code to the chat. Made when its sheet opens, and there until the next time, so the sheet never empties on its way out. */
+    code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
     /** The app the plan is opened to keep, or null for the account. */
     keeping: Schema.NullOr(Schema.String),
     /** Whose settings are open. The card stays when they close, because they still show it on their way out. */
@@ -246,7 +253,7 @@ export const HomePage = Html.component({
 }).make({
   init: ($) => {
     const start = $.set({
-      request: "", sending: false, error: "", plan: false, whatsapp: false, keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: false, whatsapp: false, code: null, keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
@@ -265,7 +272,7 @@ export const HomePage = Html.component({
         : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
     SucceededMakeApp: ($, { slug }) => $.evolve({ sending: false }).run(Go.Room.push({ params: { slug } }).pipe(Command.asNoop)),
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
-    ClickedWhatsApp: ($) => $.evolve({ whatsapp: true }),
+    ClickedWhatsApp: ($) => $.evolve({ whatsapp: true, code: () => whatsappCode($.model.request) }),
     ClosedWhatsApp: ($) => $.evolve({ whatsapp: false }),
     ClickedPlan: ($) => $.evolve({ plan: true, keeping: null }),
     RequestedClosePlan: ($) =>
@@ -319,8 +326,8 @@ export const HomePage = Html.component({
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
     const signedIn = AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null
-    // Kept while the sheet closes too, or it would go empty on its way out. Only this page's own typing changes it.
-    const code = whatsappCode(model.request)
+    const { code } = model
+    const ownWords = model.request.trim() !== "" && !COPY.site.ideas.some(({ request }) => request === model.request)
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
@@ -345,7 +352,19 @@ export const HomePage = Html.component({
               Button(h, { type: "submit", disabled: model.sending || model.request.trim() === "" }).children(COPY.site.make)
             )
           ),
-          model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error)
+          model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
+          // Someone's own words are never replaced by a tap here.
+          h.ul.attr("aria-label", COPY.site.ideasLabel).class("prompts").children(
+            COPY.site.ideas.map(({ label, request }) =>
+              h.li.key(label).children(
+                h.button.attrs({ type: "button", disabled: ownWords ? "" : undefined, "aria-pressed": model.request === request ? "true" : "false" })
+                  .on("click", HomeMessage.PickedIdea({ value: request })).class("prompt press").children(
+                    h.span.class("truncate font-medium").children(label),
+                    h.span.class("line-clamp-2 text-muted-foreground").children(request.startsWith(`${label}. `) ? request.slice(label.length + 2) : request)
+                  )
+              )
+            )
+          )
         ),
         // Nothing until the list is here, so an empty page never flashes past someone who has apps.
         mine !== null && mine.length > 0 && Section(h, {
@@ -373,19 +392,7 @@ export const HomePage = Html.component({
               )
             )
           ]
-        }),
-        mine !== null && model.request === "" && h.ul.attr("aria-label", COPY.site.ideasLabel).class(mine.length === 0 ? "grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3" : "flex flex-wrap gap-2").children(
-          COPY.site.ideas.map(({ art, label, request }) =>
-            h.li.key(label).children(
-              mine.length === 0
-                ? h.button.attr("type", "button").on("click", HomeMessage.PickedIdea({ value: request })).class(card, "w-full").children(
-                  SmallPass(h, { art, phase: "ready" }),
-                  h.span.class("flex items-center gap-1.5 px-0.5 font-medium").children(h.span.class("min-w-0 flex-1 truncate").children(label), Icon(h, { name: "plus", className: "size-4 text-muted-foreground" }))
-                )
-                : Button(h, { variant: "secondary", size: "sm", onPress: HomeMessage.PickedIdea({ value: request }) }).children(label)
-            )
-          )
-        )
+        })
       ),
       Partners(h),
       cardSettings(h, held, model, { first: mine?.[0]?.slug === model.card, last: mine?.at(-1)?.slug === model.card }),
@@ -418,8 +425,8 @@ export const HomePage = Html.component({
         onClose: HomeMessage.ClosedWhatsApp(),
         children: [
           h.div.class("flex flex-col items-center gap-4").children(
-            h.svg.attrs({ viewBox: `0 0 ${code.size} ${code.size}`, role: "img", "aria-label": COPY.site.whatsappScan, "shape-rendering": "crispEdges" })
-              .class("size-56 rounded-box").children(h.path.attrs({ d: `M0 0h${code.size}v${code.size}H0z`, fill: "#fff" }), h.path.attrs({ d: code.path, fill: "#000" })),
+            code !== null && h.svg.attrs({ viewBox: `0 0 ${code.size} ${code.size}`, "aria-hidden": "true", "shape-rendering": "crispEdges" })
+              .class("chat-code size-64 rounded-box").children(h.path.attrs({ d: `M0 0h${code.size}v${code.size}H0z`, fill: "#fff" }), h.path.attrs({ d: code.path, fill: "#000" })),
             h.p.class("text-sm text-muted-foreground").children(COPY.site.whatsappScan),
             h.a.attrs({ href: whatsappLink(model.request), target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: "secondary" })).children(COPY.site.whatsappOpen)
           )

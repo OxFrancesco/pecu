@@ -17,7 +17,7 @@ export const COPY = {
     ideasLabel: "Ideas",
     builtWith: "Built with",
     whatsapp: "Ask on WhatsApp",
-    whatsappScan: "Scan it with your phone",
+    whatsappScan: "Scan with your phone",
     whatsappOpen: "Open WhatsApp here",
     yours: "Yours",
     beingMade: "Making it",

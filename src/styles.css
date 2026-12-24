@@ -118,11 +118,21 @@ html { overscroll-behavior: none; }
   .card-settings[data-starting-style], .card-settings[data-ending-style] { scale: 1; }
 }
 
+/* Prompts to start from. On a phone they are one row that goes past the edge of the screen, so it is clear there are more. */
+.prompts { display: flex; gap: 0.5rem; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 1rem; scrollbar-width: none; }
+.prompts::-webkit-scrollbar { display: none; }
+.prompts > li { flex: 0 0 13.5rem; scroll-snap-align: start; }
+.prompt { display: flex; flex-direction: column; gap: 0.125rem; width: 100%; height: 100%; padding: 0.625rem 0.75rem; text-align: left; font-size: 0.8125rem; line-height: 1.125rem; border: 1px solid var(--border); border-radius: 0.625rem; corner-shape: squircle; transition: border-color var(--duration-fast) var(--ease-out), opacity var(--duration-ui) var(--ease-out), scale var(--duration-press) var(--ease-out); }
+.prompt[aria-pressed="true"] { border-color: var(--ring); }
+.prompt:disabled { opacity: 0.4; }
+@media (hover: hover) and (pointer: fine) { .prompt:not(:disabled):hover { border-color: var(--ring); } }
+@media (min-width: 40rem) { .prompts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-inline: 0; padding-inline: 0; overflow: visible; } }
+
 @media (hover: hover) and (pointer: fine) { .by-touch { display: none; } }
 @media not ((hover: hover) and (pointer: fine)) { .by-mouse { display: none; } }
 
 /* Who Pecu is built with. Quiet at rest; src/partners.ts moves them. */
-.partners { position: relative; display: flex; align-items: center; justify-content: space-between; color: var(--foreground); }
+.partners { position: relative; display: flex; flex-wrap: wrap; column-gap: 0.375rem; align-items: center; justify-content: space-between; color: var(--foreground); }
 .partners > a { display: flex; align-items: center; height: 3.5rem; border-radius: 0.625rem; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .partners > a > svg { display: block; height: var(--size); width: auto; fill: currentColor; color: var(--muted-foreground); opacity: 0; transition: opacity 160ms var(--ease-out); }
 .partners[data-landed] > a > svg { opacity: 1; }

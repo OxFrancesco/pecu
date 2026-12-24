@@ -30,7 +30,7 @@ if (known === null) save("pecu.key", deviceKey)
  * The next person to use this device is not its last one. The key stays: it opens nothing that belongs to an account, and
  * an app nobody has claimed yet would be lost with it.
  */
-export const forgetDevice = () => ["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures"].forEach(forget)
+export const forgetDevice = () => ["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine"].forEach(forget)
 
 export const rememberedName = (): string => read("pecu.name") ?? ""
 export const rememberName = (name: string) => save("pecu.name", name)
@@ -45,9 +45,49 @@ export const newPasskeyName = (name: string): string => `${name.trim().replace(/
 export const linkSecret = (): string | null => read("pecu.link")
 export const keepLinkSecret = (secret: string | null) => secret === null ? forget("pecu.link") : save("pecu.link", secret)
 
-/** The names of the last pictures shown here, so the next visit can ask for them before it knows which apps there are. */
-export const recentPictures = (): ReadonlyArray<string> => (read("pecu.pictures") ?? "").split("|").filter((name) => name !== "")
-export const rememberPicture = (name: string) => save("pecu.pictures", [name, ...recentPictures().filter((one) => one !== name)].slice(0, 12).join("|"))
+const parse = <A>(name: string, or: A): A => {
+  try {
+    return (JSON.parse(read(name) ?? "null") as A | null) ?? or
+  } catch {
+    return or
+  }
+}
+
+/** The last pictures shown here, newest first, so the next visit draws them without asking for them. About 8 KB each. */
+let kept: ReadonlyArray<readonly [name: string, bytes: string]> | null = null
+const keptPictures = () => {
+  if (kept === null) {
+    const read = parse<unknown>("pecu.pictures", [])
+    kept = Array.isArray(read) ? read : []
+  }
+  return kept
+}
+export const keptPicture = (name: string): Uint8Array | null => {
+  const found = keptPictures().find(([one]) => one === name)
+  try {
+    return found === undefined ? null : Uint8Array.from(atob(found[1]), (letter) => letter.charCodeAt(0))
+  } catch {
+    return null
+  }
+}
+export const rememberPicture = (name: string, bytes: Uint8Array) => {
+  kept = [[name, btoa(String.fromCharCode(...bytes))] as const, ...keptPictures().filter(([one]) => one !== name)].slice(0, 24)
+  save("pecu.pictures", JSON.stringify(kept))
+}
+
+/** Someone's apps as they last were, so their cards are there before the server answers. It always has the last word. */
+interface KeptApp { readonly slug: string; readonly expiresAt: number }
+export const rememberApps = (apps: ReadonlyArray<KeptApp>) => save("pecu.mine", JSON.stringify(apps))
+/** Without the ones that ended since. Null on a device that never had a list. */
+export const keptApps = (): ReadonlyArray<KeptApp> | null => {
+  const apps = parse<unknown>("pecu.mine", null)
+  return Array.isArray(apps) ? (apps as ReadonlyArray<KeptApp>).filter((app) => app.expiresAt > Date.now()) : null
+}
+/** An app that is gone must not show up again for the moment before the server answers. */
+export const forgetApp = (slug: string) => {
+  const apps = keptApps()
+  if (apps?.some((app) => app.slug === slug) === true) rememberApps(apps.filter((app) => app.slug !== slug))
+}
 
 /** Where a sign-in link should bring someone back to: the app they were joining. */
 export const rememberPlace = (path: string) => save("pecu.back", path)

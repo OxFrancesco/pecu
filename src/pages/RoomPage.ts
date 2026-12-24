@@ -8,7 +8,7 @@ import { Button, Form, IconButton, Sheet, TextArea, TextField, Toggle } from "..
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
 import { takeJoin, takePayment } from "../arrival.ts"
-import { deviceKey, rememberedName, rememberName } from "../device.ts"
+import { deviceKey, forgetApp, rememberedName, rememberName } from "../device.ts"
 import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SignIn } from "../parts/SignIn.ts"
@@ -63,6 +63,7 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
         Stream.switchMap((room) =>
           Stream.fromEffect(Effect.gen(function*() {
             if (room === null) {
+              forgetApp(slug)
               yield* stopComing
               return null
             }
@@ -161,7 +162,7 @@ class Manage extends Command.Service<Manage>()("room/Manage", {
     return ({ slug, what }) => {
       const who = { slug, key: deviceKey }
       return act(
-        what === "remove" ? backend.mutate(api.apps.remove, who)
+        what === "remove" ? backend.mutate(api.apps.remove, who).pipe(Effect.tap(() => Effect.sync(() => forgetApp(who.slug))))
           : what === "letGo" ? backend.mutate(api.apps.letGo, who)
           : backend.mutate(api.apps.guard, { ...who, guarded: what === "guard" }),
         RoomMessage.CompletedAction()

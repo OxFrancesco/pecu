@@ -5,9 +5,8 @@ import { Cause, Effect, Layer } from "effect"
 import { App } from "./App.ts"
 import { Backend } from "./Backend.ts"
 import { artOf } from "../shared/art.ts"
-import { COPY } from "../shared/copy.ts"
 import { loadPicture } from "./card.ts"
-import { deviceKey, recentPictures } from "./device.ts"
+import { deviceKey, keptApps } from "./device.ts"
 import { AppRoute } from "./routes.ts"
 import "./styles.css"
 
@@ -35,8 +34,10 @@ Sentry.init({
   }
 })
 
-// The home page's pictures come at once, not after everything else has asked its questions.
-if (globalThis.location.pathname === "/") for (const name of new Set([...recentPictures(), ...COPY.site.ideas.map(({ art }) => art)])) if (artOf(name) !== null) void loadPicture(name)
+// Pictures this device doesn't have yet are asked for at once, not after everything else has asked its questions.
+if (globalThis.location.pathname === "/") {
+  for (const { art } of (keptApps() ?? []) as ReadonlyArray<{ readonly art?: string | null }>) if (typeof art === "string" && artOf(art) !== null) void loadPicture(art)
+}
 
 const Main = BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("root")!).pipe(
   Layer.provide([BrowserRouter.layer({ routes: AppRoute }), Backend.layer])
