@@ -2,7 +2,7 @@
 import { mkdir } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
 import { SOURCE } from "../shared/source.ts"
-import { browser, check, finish, phone, picture, problems, site } from "./lib.ts"
+import { browser, check, finish, phone, picture, problems, run, site } from "./lib.ts"
 
 const out = "test-output/landing-test"
 await mkdir(out, { recursive: true })
@@ -57,11 +57,14 @@ const reading = async () => {
   const rows = () => page.locator(".one-bill .bill-item").evaluateAll((all) => all.map((one) => one.textContent + (one.hasAttribute("data-picked") ? "*" : "")).join())
   const first = await rows()
   const phase = (name: string, seconds = 9) => page.locator(`.one-bill[data-state="${name}"]`).waitFor({ timeout: seconds * 1000 })
+  const long = () => page.evaluate(() => document.documentElement.scrollHeight)
+  const whole = await long()
   for (const { request, rows: want } of SAY.change.steps) {
     await phase("folded")
     check(`"${request}" folds the bill shut`, await page.locator(".folding-bill").evaluate((one) => Number(getComputedStyle(one).getPropertyValue("--shut")) > 0.9))
     await phase("open")
     check("and it opens with the change, the pizza still ticked", await rows() === want.map(([name, value]) => name + value + (name === "Pizza" ? "*" : "")).join(), await rows())
+    check("nothing on the page moves for it", await long() === whole, `${whole}, then ${await long()}`)
   }
   check("the last change leads back to the first bill", await rows() === first && first === "Pizza*,Pasta,Water", first)
   check("the source link goes to the code", await page.getByRole("link", { name: SAY.source, exact: true }).getAttribute("href") === SOURCE.link)
@@ -100,7 +103,42 @@ const syncing = async () => {
   check("and the other screen stays as it was", await ticks("theirs") === agreed)
   await context.setOffline(false)
   await becomes("back online it arrives after all", "theirs", await ticks("mine"))
+  // An hour later the bill is deleted while the page is still open. Not tried on the real site, where it would be everyone's.
+  if (site.startsWith("http://localhost")) {
+    await run("testing:dropDemos", {})
+    await becomes("when the bill is deleted both screens start again", "mine", "---")
+    await page.waitForTimeout(300)
+    check("without calling that a lost connection", await ticks("theirs") === "---" && await page.getByText(SAY.share.offline).count() === 0)
+    await row("theirs", "Water").tap()
+    await becomes("and the next tap arrives", "mine", "--x")
+    check("on both alike", await ticks("theirs") === "--x")
+  }
   await context.close()
+
+  // Only the top of it is on the screen, and someone taps already.
+  const early = await phone("early", { passkeys: false })
+  await early.page.goto(site)
+  await early.page.locator("[data-side=mine] button").first().evaluate((one) => scrollBy({ top: one.getBoundingClientRect().bottom - innerHeight + 4, behavior: "instant" }))
+  await early.page.locator("[data-side=mine] button").first().dispatchEvent("click")
+  await early.page.locator('[data-side=theirs] button[aria-pressed="true"]').first().waitFor({ timeout: 5000 }).then(() => check("a tap before all of it is in view arrives too", true), () => check("a tap before all of it is in view arrives too", false))
+  await early.context.close()
+
+  // The longest lines there are, on the narrowest screens.
+  for (const width of [280, 320, 360]) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true })
+    const page = await context.newPage()
+    await page.goto(site)
+    const both = page.locator(".two-bills")
+    const high = () => both.evaluate((one) => one.getBoundingClientRect().height)
+    const before = await high()
+    await both.evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
+    await page.locator('[data-side=theirs] button[aria-pressed="true"]').waitFor({ timeout: 6000 })
+    const ticked = await high()
+    await page.locator("[data-side=mine] button").first().tap()
+    await page.waitForTimeout(400)
+    check(`at ${width} the two cards keep their height`, before === ticked && await high() === before, `${before} ${ticked} ${await high()}`)
+    await context.close()
+  }
 }
 
 /** The picture keeps its shape and stays off the header, however low the window is. */

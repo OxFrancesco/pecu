@@ -10,7 +10,7 @@ import { side } from "./schema"
 
 const ITEMS = 3
 /** More taps than anyone makes in one visit. Counted on the bill, so nothing about a visitor stays when it is deleted. */
-const MOST = 500
+const MOST = 2000
 const isKey = (key: string) => /^[0-9a-f]{32}$/.test(key)
 
 const bill = v.object({
@@ -34,11 +34,11 @@ export const tick = mutation({
   returns: v.null(),
   handler: async (ctx, { key, side, item, on, tap }) => {
     if (!isKey(key) || !Number.isInteger(item) || item < 0 || item >= ITEMS || !Number.isSafeInteger(tap) || tap < 1) throw sorry("Reload the page and try again.")
-    if (!(await limits.limit(ctx, "demoEveryone")).ok) throw sorry("Slow down a little.")
-    const found = await ctx.db.query("demos").withIndex("by_key", (q) => q.eq("key", key)).unique()
-    if (found !== null && found.done[side] >= tap) return null
     // `tap` counts for both screens together.
     if (tap > MOST) throw sorry("Slow down a little.")
+    const found = await ctx.db.query("demos").withIndex("by_key", (q) => q.eq("key", key)).unique()
+    if (found !== null && found.done[side] >= tap) return null
+    if (!(await limits.limit(ctx, "demoEveryone")).ok) throw sorry("Slow down a little.")
     const picked = Array.from({ length: ITEMS }, (_, at) => at === item ? on : found?.picked[at] ?? false)
     const done = { mine: 0, theirs: 0, ...found?.done, [side]: tap }
     if (found === null) {

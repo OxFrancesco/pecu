@@ -86,6 +86,16 @@ export const replace = internalMutation({
   }
 })
 
+/** What happens to the bills on the landing page an hour after their first tap. */
+export const dropDemos = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    for (const { _id } of await ctx.db.query("demos").take(100)) await ctx.db.delete(_id)
+    return null
+  }
+})
+
 export const row = internalQuery({
   args: { slug: v.string(), rid: v.string() },
   returns: v.any(),

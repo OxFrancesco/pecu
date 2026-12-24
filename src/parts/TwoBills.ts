@@ -19,17 +19,27 @@ const Bill = Schema.Struct({
   picked: Schema.Array(Schema.Boolean),
   last: Schema.NullOr(Tick),
   done: Schema.Struct({ mine: Schema.Number, theirs: Schema.Number }),
-  /** When this browser heard it from Convex. */
-  heard: Schema.Number
+  /** When this browser heard of its last tap from Convex. */
+  heard: Schema.Number,
+  /** When the bill was deleted, an hour after it was made. Taps from before that are gone with it. */
+  since: Schema.Number
 })
-const EMPTY: typeof Bill.Type = { picked: SAY.bill.items.map(() => false), last: null, done: { mine: 0, theirs: 0 }, heard: 0 }
+const EMPTY: typeof Bill.Type = { picked: SAY.bill.items.map(() => false), last: null, done: { mine: 0, theirs: 0 }, heard: 0, since: 0 }
 
 /** The bill as Convex has it. Nobody asks for it before the two screens come into view. */
 class SharedBill extends Query.StreamService<SharedBill>()("landing/SharedBill", { args: { key: Schema.String, wanted: Schema.Boolean }, success: Bill }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
     return ({ key, wanted }) => wanted
-      ? (backend.watch(api.demo.open, { key }) as Stream.Stream<Omit<typeof Bill.Type, "heard"> | null>).pipe(Stream.map((bill) => bill === null ? EMPTY : { ...bill, heard: performance.now() }))
+      ? Stream.suspend(() => {
+        let known = EMPTY
+        return (backend.watch(api.demo.open, { key }) as Stream.Stream<Omit<typeof Bill.Type, "heard" | "since"> | null>).pipe(Stream.map((bill) => {
+          if (bill === null) return known = known.last === null ? known : { ...EMPTY, since: performance.now() }
+          // Coming back from the background, Convex says the same again. That is no news.
+          const news = bill.done.mine !== known.done.mine || bill.done.theirs !== known.done.theirs
+          return known = { ...bill, heard: news ? performance.now() : known.heard, since: known.since }
+        }))
+      })
       : Stream.succeed(EMPTY)
   }))
 }
@@ -55,9 +65,11 @@ class SendTick extends Command.Service<SendTick>()("landing/SendTick", { args: {
 const Tap = Schema.Struct({ side: Side, item: Schema.Number, on: Schema.Boolean, tap: Schema.Number, at: Schema.Number })
 interface Known { readonly bill: typeof Bill.Type; readonly taps: ReadonlyArray<typeof Tap.Type> }
 
+const onItsWay = (bill: typeof Bill.Type, one: typeof Tap.Type) => one.tap > bill.done[one.side] && one.at > bill.since
+
 /** What one screen shows: what Convex says, and on the screen that was tapped also what is still on its way there. */
 const screen = ({ bill, taps }: Known, side: Side) => {
-  const sent = taps.filter((one) => one.side === side && one.tap > bill.done[side])
+  const sent = taps.filter((one) => one.side === side && onItsWay(bill, one))
   const picked = bill.picked.map((on, item) => sent.findLast((one) => one.item === item)?.on ?? on)
   const own = sent.at(-1)
   const last = own ?? bill.last
@@ -87,9 +99,14 @@ export const TwoBills = Html.component({
     Tapped: ($, { side, item }) => {
       const bill = AsyncResult.isSuccess($.queries.bill) ? $.queries.bill.value : EMPTY
       const tick = { side, item, on: !screen({ bill, taps: $.model.taps }, side).picked[item]!, tap: $.model.count + 1 }
-      return $.evolve({ count: tick.tap, refused: false, taps: (taps) => [...taps.slice(-11), { ...tick, at: performance.now() }] }).run(SendTick.make({ key: $.model.key, ...tick }))
+      return $.evolve({
+        // Someone who taps has seen it, however little of it is on their screen.
+        seen: true, count: tick.tap, refused: false,
+        // Whatever is still on its way stays, and the last one that arrived, for its time.
+        taps: (taps) => [...taps.filter((one) => onItsWay(bill, one) || one.tap === bill.done[one.side]), { ...tick, at: performance.now() }]
+      }).run(SendTick.make({ key: $.model.key, ...tick }))
     },
-    Sent: ($) => $.model,
+    Sent: ($) => $.evolve({ refused: false }),
     Waited: ($, { tap }) => $.evolve({ late: tap }),
     // It never got there, so it isn't on the screen that was tapped either.
     Refused: ($, { tap }) => $.evolve({ refused: true, taps: (taps) => taps.filter((one) => one.tap !== tap) })
@@ -100,7 +117,7 @@ export const TwoBills = Html.component({
   ],
   view: (h, model) => {
     const bill = AsyncResult.isSuccess(h.queries.bill) ? h.queries.bill.value : EMPTY
-    const lost = model.refused || (model.late === model.count && model.taps.some((one) => one.tap === model.late && one.tap > bill.done[one.side]))
+    const lost = model.refused || (model.late === model.count && model.taps.some((one) => one.tap === model.late && onItsWay(bill, one)))
     const one = (side: Side) => {
       const { picked, last, took } = screen({ bill, taps: model.taps }, side)
       const heard = last !== null && last.side !== side
@@ -116,7 +133,7 @@ export const TwoBills = Html.component({
                 h.span.key("check").class("bill-check").children(Icon(h, { name: "check" }))
               ))
         ),
-        h.div.class("bill-note").attr("data-shown", last !== null || lost ? "" : undefined).children(
+        h.div.class("bill-note").attrs({ "data-shown": last !== null || lost ? "" : undefined, "aria-atomic": "true", "aria-live": model.count > 1 ? "polite" : "off" }).children(
           lost && side === "mine"
             ? SAY.share.offline
             : last !== null && h.span.children(SAY.share.note(SAY.bill.items[last.item]!.toLowerCase(), last.on, heard, last.side)),

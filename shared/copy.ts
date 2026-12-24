@@ -95,6 +95,7 @@ export const COPY = {
         { request: "Alex paid for tiramisu and tip. Remove both.", rows: [["Pizza", ""], ["Pasta", ""], ["Water", ""]] }
       ] as ReadonlyArray<{ readonly request: string; readonly rows: ReadonlyArray<readonly [name: string, value: string]> }>,
       ticked: "Pizza",
+      showsOne: "The dinner bill now includes a 10% tip. The group keeps its selections.",
       shows: "In a loop, Pecu adds a 10% tip to the dinner bill, adds shared tiramisu, then removes both after Alex pays for them. Pizza stays ticked the whole time."
     },
     bill: { title: "Dinner bill", items: ["Pizza", "Pasta", "Water"] },

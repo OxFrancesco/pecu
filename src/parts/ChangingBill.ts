@@ -16,11 +16,20 @@ const InView = Mount.makeStream(
   (node: HTMLElement) => Stream.callback<boolean>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const watching = new IntersectionObserver((entries) => { Queue.offerUnsafe(queue, entries.at(-1)!.isIntersecting) }, { threshold: 0.4 })
+        let near = false
+        const say = () => { Queue.offerUnsafe(queue, near && !document.hidden) }
+        const watching = new IntersectionObserver((entries) => {
+          near = entries.at(-1)!.isIntersecting
+          say()
+        }, { threshold: 0.4 })
         watching.observe(node)
-        return watching
+        document.addEventListener("visibilitychange", say)
+        return () => {
+          watching.disconnect()
+          document.removeEventListener("visibilitychange", say)
+        }
       }),
-      (watching) => Effect.sync(() => watching.disconnect())
+      (stop) => Effect.sync(stop)
     ).pipe(Effect.andThen(Effect.never), Effect.scoped))
 )
 
@@ -76,7 +85,7 @@ export const ChangingBill = Html.component({
         strip(at + 1)
       )]
     }
-    return h.div.attrs({ role: "img", "aria-label": SAY.change.shows, "data-state": phase }).class("one-bill")
+    return h.div.attrs({ role: "img", "aria-label": calm() ? SAY.change.showsOne : SAY.change.shows, "data-state": phase }).class("one-bill")
       .onMount(InView({}).pipe(Mount.map((seen) => LoopMessage.Moved({ seen })))).children(
         h.p.key("request").class("bill-request").attr("data-typing", phase === "typing" ? "" : undefined).children(
           h.span.key(String(step)).children(
