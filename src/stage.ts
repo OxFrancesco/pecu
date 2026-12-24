@@ -2,22 +2,25 @@ import type { Colours } from "./paint-canvas.ts"
 import type { Gpu } from "./paint-gpu.ts"
 
 type Painters = typeof import("./paint-gpu.ts")
-interface Studio { readonly gpu: Gpu; readonly painters: Painters; readonly lost: Promise<unknown> }
+/** `users` hear it when the GPU is gone. */
+interface Studio { readonly gpu: Gpu; readonly painters: Painters; readonly users: Set<() => void> }
 
 let studio: Promise<Studio | null> | null = null
 /** One GPU for the whole page, or null where the browser has none. One that the processor plays is slower than a canvas. */
 const openStudio = (): Promise<Studio | null> =>
   studio ??= (async () => {
-    const maker = (navigator as { gpu?: { requestAdapter: () => Promise<{ info?: { isFallbackAdapter?: boolean } } | null> } }).gpu
-    const adapter = await maker?.requestAdapter()
-    if (adapter == null || adapter.info?.isFallbackAdapter === true) return null
+    interface Adapter { readonly isFallbackAdapter?: boolean; readonly info?: { readonly isFallbackAdapter?: boolean } }
+    const adapter = await (navigator as { gpu?: { requestAdapter: () => Promise<Adapter | null> } }).gpu?.requestAdapter()
+    if (adapter == null || adapter.info?.isFallbackAdapter === true || adapter.isFallbackAdapter === true) return null
     const painters = await import("./paint-gpu.ts")
     const gpu = await painters.start()
-    const lost = gpu.lost.then(() => {
+    const open: Studio = { gpu, painters, users: new Set() }
+    void gpu.lost.then(() => {
       studio = Promise.resolve(null)
       gpu.dispose()
+      for (const goOn of [...open.users]) goOn()
     })
-    return { gpu, painters, lost }
+    return open
   })().catch(() => null)
 
 interface Painter<Shot> {
@@ -44,56 +47,89 @@ export const perform = <Shot, P extends Painter<Shot>>(node: HTMLElement, make: 
   let round = 0
   let play: Play<Shot, P>
   let painter: P | null = null
+  let onGpu = false
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  /** The studio it is a user of. */
+  let mine: Studio | null = null
+  let gpuFailed = false
 
-  const show = (fresh: P, by: "canvas" | "gpu") => {
+  const show = (fresh: P, gpu: boolean) => {
     fresh.draw(play.shot())
     node.prepend(fresh.canvas)
     painter?.stop()
     painter = fresh
-    node.dataset.stage = by
+    onGpu = gpu
+    node.dataset.stage = gpu ? "gpu" : "canvas"
   }
   const draw = () => {
     frame = 0
     if (stopped) return
     try {
       painter?.draw(play.shot())
-    } catch {
-      // The GPU went away in the middle of a frame. The canvas takes over as soon as that is known, below.
+    } catch (error) {
+      if (!onGpu) throw error
+      return goOn()
     }
     run()
   }
   const run = () => { if (frame === 0 && !stopped && !still && seen && !document.hidden) frame = requestAnimationFrame(draw) }
-  const begin = () => {
-    const mine = ++round
+  /** The GPU is gone, or it can't do this. The canvas goes on from the same moment, for good. */
+  const goOn = () => {
+    if (stopped) return
+    gpuFailed = true
+    begin()
+  }
+  const moveToGpu = async (now: number, colours: Colours) => {
+    const open = await openStudio()
+    if (open === null || stopped || now !== round) return
+    const fresh = await play.onGpu(open.painters, open.gpu, colours)
+    if (stopped || now !== round) return fresh.stop()
+    try {
+      show(fresh, true)
+    } catch {
+      fresh.stop()
+      return goOn()
+    }
+    mine = open
+    open.users.add(goOn)
+  }
+  /** `after` is how long to wait for the GPU: while someone drags the window's edge, a new size comes with every frame. */
+  const begin = (after = 0) => {
+    const now = ++round
+    clearTimeout(waiting)
     play = make()
     const colours = { ink: getComputedStyle(node).color, paper: getComputedStyle(document.body).backgroundColor }
-    show(play.onCanvas(colours), "canvas")
+    show(play.onCanvas(colours), false)
     run()
-    if (still) return
-    void openStudio().then(async (open) => {
-      if (open === null || stopped || mine !== round) return
-      const fresh = await play.onGpu(open.painters, open.gpu, colours)
-      if (stopped || mine !== round) return fresh.stop()
-      show(fresh, "gpu")
-      void open.lost.then(() => { if (!stopped && mine === round) begin() })
-    }).catch(() => undefined)
+    if (!still && !gpuFailed) waiting = setTimeout(() => void moveToGpu(now, colours).catch(() => { gpuFailed = true }), after)
   }
   begin()
 
-  let [wide, high, dense] = [node.clientWidth, node.clientHeight, devicePixelRatio]
+  let [wide, high] = [node.clientWidth, node.clientHeight]
   const sized = new ResizeObserver(() => {
-    if (Math.abs(node.clientWidth - wide) < 1 && Math.abs(node.clientHeight - high) < 1 && dense === devicePixelRatio) return
-    ;[wide, high, dense] = [node.clientWidth, node.clientHeight, devicePixelRatio]
-    begin()
+    if (Math.abs(node.clientWidth - wide) < 1 && Math.abs(node.clientHeight - high) < 1) return
+    ;[wide, high] = [node.clientWidth, node.clientHeight]
+    begin(250)
   })
   sized.observe(node)
+  // The window moved to a screen with finer or coarser pixels.
+  let density: MediaQueryList
+  const denser = () => {
+    begin(250)
+    watchDensity()
+  }
+  const watchDensity = () => {
+    density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+    density.addEventListener("change", denser, { once: true })
+  }
+  watchDensity()
   const watching = new IntersectionObserver((entries) => {
     seen = entries.at(-1)?.isIntersecting ?? true
     run()
   })
   watching.observe(node)
   document.addEventListener("visibilitychange", run)
-  const themes = new MutationObserver(begin)
+  const themes = new MutationObserver(() => begin(250))
   themes.observe(document.documentElement, { attributeFilter: ["class"] })
   return {
     painter: () => painter!,
@@ -101,10 +137,13 @@ export const perform = <Shot, P extends Painter<Shot>>(node: HTMLElement, make: 
     stop: () => {
       stopped = true
       cancelAnimationFrame(frame)
+      clearTimeout(waiting)
       sized.disconnect()
       watching.disconnect()
       themes.disconnect()
+      density.removeEventListener("change", denser)
       document.removeEventListener("visibilitychange", run)
+      mine?.users.delete(goOn)
       painter?.stop()
       delete node.dataset.stage
     }

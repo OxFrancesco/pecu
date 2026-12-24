@@ -63,7 +63,7 @@ const hero = (node: HTMLElement) => {
         made.dots(dots)
         return made
       },
-      shot: () => ({ place: placeNow(), lit: 1 - (1 - clamp((clock() - began) / DAWN)) ** 3, since: clock() - left, carries: load !== null })
+      shot: () => ({ place: placeNow(), lit: 1 - (1 - clamp((clock() - began) / DAWN)) ** 3, since: Math.min(clock() - left, 60), carries: load !== null })
     }
   }, still)
 

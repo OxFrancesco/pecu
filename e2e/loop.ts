@@ -29,7 +29,25 @@ const open = async (browser: Browser, width: number, gpu: boolean): Promise<Page
     const maker = (globalThis as unknown as { GPUAdapter?: { prototype: { requestDevice: (...args: Array<unknown>) => Promise<unknown> } } }).GPUAdapter
     if (maker === undefined) return
     const ask = maker.prototype.requestDevice
-    maker.prototype.requestDevice = async function(...args) { return (globalThis as unknown as { device: unknown }).device = await ask.apply(this, args) }
+    const note = globalThis as unknown as { device: unknown; buffers: number }
+    note.buffers = 0
+    maker.prototype.requestDevice = async function(...args) {
+      const device = await ask.apply(this, args) as { createBuffer: (...args: Array<unknown>) => { destroy: () => void } }
+      const make = device.createBuffer.bind(device)
+      device.createBuffer = (...sizes) => {
+        const buffer = make(...sizes)
+        const destroy = buffer.destroy.bind(buffer)
+        let there = true
+        note.buffers++
+        buffer.destroy = () => {
+          if (there) note.buffers--
+          there = false
+          destroy()
+        }
+        return buffer
+      }
+      return note.device = device
+    }
   })
   await page.goto(site)
   await page.locator(`.hero-dots[data-stage=${gpu ? "gpu" : "canvas"}]`).waitFor({ timeout: 20_000 }).catch(() => problems.push(`the top isn't drawn by the ${gpu ? "GPU" : "canvas"}`))
@@ -88,6 +106,25 @@ await Promise.all(widths.map(async (width) => {
       await Bun.write(`${out}/${width}-${name}${what.replaceAll(/[. ]+/g, "-")}.png`, PNG.sync.write(one))
     }
   }
+  // New sizes leave nothing behind on the GPU, and the picture is the GPU's again after each.
+  const buffers = () => gpu.evaluate(() => (globalThis as unknown as { buffers: number }).buffers)
+  await gpu.evaluate(() => { delete (globalThis as unknown as { still?: number }).still })
+  await gpu.evaluate(() => scrollTo(0, 0))
+  const resize = async (to: number) => {
+    await gpu.setViewportSize({ width: to, height: 900 })
+    await gpu.waitForTimeout(700)
+    await gpu.locator(".hero-dots[data-stage=gpu]").waitFor({ timeout: 8000 }).catch(() => problems.push(`${width}: not on the GPU after a new size`))
+  }
+  await resize(width - 40)
+  await resize(width)
+  const before = await buffers()
+  for (let n = 0; n < 4; n++) {
+    await resize(width - 40)
+    await resize(width)
+  }
+  const after = await buffers()
+  check(`${width}: eight new sizes leave no buffers behind`, after <= before + 2, `${before}, then ${after}`)
+
   // A driver that restarts takes the GPU away. The canvas goes on from the same moment.
   await gpu.evaluate(() => {
     scrollTo(0, 0)

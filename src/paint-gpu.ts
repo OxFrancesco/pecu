@@ -21,31 +21,60 @@ const four = (colour: string): [number, number, number, number] => {
 }
 const bytes = (numbers: Float32Array) => numbers as Float32Array<ArrayBuffer>
 
+/** Everything one painter made on the GPU. vgpu keeps a buffer until it is destroyed, so nothing may be forgotten here. */
+const makeShelf = (canvas: HTMLCanvasElement) => {
+  const all: Array<() => void> = []
+  const keep = <A extends { dispose: () => void }>(one: A): A => {
+    all.push(() => one.dispose())
+    return one
+  }
+  const buffer = (gpu: Gpu, size: number) => {
+    const one = storage(gpu, size, "read")
+    all.push(() => (one as unknown as { destroy: () => void }).destroy())
+    return one
+  }
+  const clear = () => {
+    canvas.remove()
+    for (const drop of all.splice(0).reverse()) drop()
+  }
+  /** What doesn't get finished leaves nothing behind. */
+  const orClear = async (work: Promise<unknown>) => {
+    try {
+      await work
+    } catch (error) {
+      clear()
+      throw error
+    }
+  }
+  return { keep, buffer, clear, orClear }
+}
+
 export const heroOnGpu = async (gpu: Gpu, scene: Scene, colours: Colours, first: Dots): Promise<HeroPainter> => {
   const canvas = makeCanvas(scene.width * CELL, scene.height * CELL)
   const size: [number, number] = [canvas.width, canvas.height]
-  const screen = surface(gpu, canvas, { autoResize: false, size, dpr: 1, alphaMode: "opaque" })
+  const shelf = makeShelf(canvas)
+  const screen = shelf.keep(surface(gpu, canvas, { autoResize: false, size, dpr: 1, alphaMode: "opaque" }))
   const [ink, paper] = [four(colours.ink), four(colours.paper)]
   const scale = CELL * devicePixelRatio
   const unit = scene.size / 64 * scale
   const extent = [scene.width, scene.height]
 
-  const lightAndGround = effect(gpu, groundShader)
+  const lightAndGround = shelf.keep(effect(gpu, groundShader))
   // Enough for any picture: a square of dots on its side.
   const room = Math.max(first.length / 4, Math.ceil(scene.size * 0.86) ** 2, scene.size * 12)
-  const places = storage(gpu, room * 16, "read")
+  const places = shelf.buffer(gpu, room * 16)
   let count = 0
   const put = (list: Dots) => {
     count = Math.min(room, list.length / 4)
     places.write(bytes(list.subarray(0, count * 4)))
   }
   put(first)
-  const bareGround = draw(gpu, { shader: dotsShader, vertices: 6, blend: "premultiplied", set: { dots: places } })
-  const dots = draw(gpu, { shader: dotsShader, vertices: 6, blend: "premultiplied", set: { dots: places } })
+  const bareGround = shelf.keep(draw(gpu, { shader: dotsShader, vertices: 6, blend: "premultiplied", set: { dots: places } }))
+  const dots = shelf.keep(draw(gpu, { shader: dotsShader, vertices: 6, blend: "premultiplied", set: { dots: places } }))
   const shapes = new Float32Array(SHAPES * 8)
-  const corners = storage(gpu, shapes.byteLength, "read")
-  const mascot = draw(gpu, { shader: mascotShader, vertices: 6, blend: "premultiplied", set: { corners } })
-  await Promise.all([lightAndGround.compile(screen), bareGround.compile(screen), dots.compile(screen), mascot.compile(screen)])
+  const corners = shelf.buffer(gpu, shapes.byteLength)
+  const mascot = shelf.keep(draw(gpu, { shader: mascotShader, vertices: 6, blend: "premultiplied", set: { corners } }))
+  await shelf.orClear(Promise.all([lightAndGround.compile(screen), bareGround.compile(screen), dots.compile(screen), mascot.compile(screen)]))
   return {
     canvas,
     dots: put,
@@ -74,24 +103,21 @@ export const heroOnGpu = async (gpu: Gpu, scene: Scene, colours: Colours, first:
         })
       })
     },
-    stop: () => {
-      canvas.remove()
-      for (const one of [lightAndGround, bareGround, dots, mascot]) one.dispose()
-      screen.dispose()
-    }
+    stop: shelf.clear
   }
 }
 
 export const walkerOnGpu = async (gpu: Gpu, width: number, height: number, unit: number, colours: Colours): Promise<WalkerPainter> => {
   const canvas = makeCanvas(width, height)
   const size: [number, number] = [canvas.width, canvas.height]
-  const screen = surface(gpu, canvas, { autoResize: false, size, dpr: 1, alphaMode: "premultiplied" })
+  const shelf = makeShelf(canvas)
+  const screen = shelf.keep(surface(gpu, canvas, { autoResize: false, size, dpr: 1, alphaMode: "premultiplied" }))
   const [ink, paper] = [four(colours.ink), four(colours.paper)]
   const scale = unit * devicePixelRatio
   const shapes = new Float32Array(SHAPES * 8)
-  const corners = storage(gpu, shapes.byteLength, "read")
-  const mascot = draw(gpu, { shader: mascotShader, vertices: 6, blend: "premultiplied", set: { corners } })
-  await mascot.compile(screen)
+  const corners = shelf.buffer(gpu, shapes.byteLength)
+  const mascot = shelf.keep(draw(gpu, { shader: mascotShader, vertices: 6, blend: "premultiplied", set: { corners } }))
+  await shelf.orClear(mascot.compile(screen))
   return {
     canvas,
     draw: ({ x, pose }) => {
@@ -101,10 +127,6 @@ export const walkerOnGpu = async (gpu: Gpu, width: number, height: number, unit:
         now.pass({ target: screen, clear: [0, 0, 0, 0] }, (pass) => { pass.draw(mascot) })
       })
     },
-    stop: () => {
-      canvas.remove()
-      mascot.dispose()
-      screen.dispose()
-    }
+    stop: shelf.clear
   }
 }

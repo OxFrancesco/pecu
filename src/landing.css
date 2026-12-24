@@ -86,7 +86,7 @@
 .two-bills > .bill .bill-check, .two-bills > .bill .bill-note { transition-delay: 900ms; }
 .two-bills > .bill:last-child .bill-check, .two-bills > .bill:last-child .bill-note { transition-delay: 1080ms; }
 .crosser { position: absolute; left: 0; right: 0; top: 0; height: 35px; --unit: 0.55; }
-.crosser > svg { position: absolute; left: 75%; bottom: 0; width: 32px; height: auto; translate: -50% 0; }
+.crosser > svg { position: absolute; left: 25%; bottom: 0; width: 32px; height: auto; translate: -50% 0; }
 .crosser-way { position: absolute; inset: 0; }
 /* The one that walks is drawn over the one that stands still: never both. */
 .crosser:has(> [data-stage]) > svg, .kept-row > span:has(> [data-stage]) > .kept { visibility: hidden; }
@@ -137,7 +137,7 @@
 }
 /* The first folded card gets up, takes two steps and sits down again. src/hero.ts draws it here, and it needs room to do so. */
 .kept-row > span { position: relative; }
-.kept-walks { position: absolute; z-index: 1; left: -24px; bottom: 0; width: 220px; height: 60px; pointer-events: none; --unit: 0.875; }
+.kept-walks { position: absolute; z-index: 1; left: -24px; bottom: 0; width: calc(220px * var(--unit)); height: calc(64px * var(--unit)); pointer-events: none; --unit: 0.875; }
 @media (max-width: 359px) { .kept-walks { --unit: 0.75; } }
 @media (min-width: 960px) { .kept-walks { --unit: 1; } }
 
@@ -153,6 +153,7 @@
 .landing > * , .landing-first > *, .landing-hero > * { transition: opacity var(--duration-ui) var(--ease-out); }
 html[data-flight] .landing > *, html[data-flight] .landing-first > *, html[data-flight] .landing-hero > * { opacity: 0; transition-duration: var(--duration-exit); }
 @media (prefers-reduced-motion: reduce) {
+  .crosser > svg { left: 75%; }
   .bill-check, .bill-note, .bill-tip { transition: none !important; }
   .bill-tip { translate: 0 0 !important; }
 }
