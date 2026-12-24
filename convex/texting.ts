@@ -42,9 +42,11 @@ export const respond = internalAction({
   handler: async (ctx, args) => {
     const { spaceId, turnId } = args
     const messages: ReadonlyArray<any> = [...args.carried, ...args.messages]
-    const reply = async (text: string) => {
-      await photon.sendMessage(ctx, { spaceId, turnId, content: say(text) })
-      await photon.completeTurn(ctx, args)
+    /** False when a newer message took over just before it. */
+    const reply = async (text: string): Promise<boolean> => {
+      const { queued } = await photon.sendMessage(ctx, { spaceId, turnId, content: say(text) })
+      if (queued) await photon.completeTurn(ctx, args)
+      return queued
     }
     // On WhatsApp Meta does the ticks, and Photon would refuse them.
     const handle: string | null = messages.findLast((message) => message.platform === "whatsapp_business")?.sentBy?.handle ?? null
@@ -71,8 +73,7 @@ export const respond = internalAction({
       // Words like "split this" mean little without the photo they came with.
       if (shown.missed && shown.said.length === 0 && shown.pictures.length === 0) {
         if (await photon.isCancelled(ctx, args)) return null
-        await reply(COPY.text.cantOpen)
-        await used()
+        if (await reply(COPY.text.cantOpen)) await used()
         return null
       }
       const latest = await ctx.runQuery(internal.apps.latestInSpace, { spaceId })
@@ -103,24 +104,28 @@ What is in a picture, a forwarded voice note or the notes about their current ap
       // From here on this is the answer. A message that came in the meantime takes everything over instead.
       if (await photon.isCancelled(ctx, args)) return null
       const working = latest?.busy === true
+      let answered = false
+      let making = false
       if (action === "change" && latest !== null) {
-        if (working) await reply(COPY.text.busy)
+        if (working) answered = await reply(COPY.text.busy)
         else {
           await ctx.runMutation(internal.apps.changeFromText, { appId: latest.appId, text })
-          await reply(COPY.text.changing)
+          making = true
+          answered = await reply(COPY.text.changing)
         }
       } else if (action === "reply" || text.trim() === "") {
-        await reply(text.trim() || COPY.text.failed)
+        answered = await reply(text.trim() || COPY.text.failed)
         // Someone who has nothing yet gets a few things to start from, after the words.
-        if (person !== null && handle !== null && latest === null) await ctx.scheduler.runAfter(1500, internal.whatsapp.offerIdeas, { handle })
+        if (answered && person !== null && latest === null) await ctx.scheduler.runAfter(1500, internal.whatsapp.offerIdeas, { spaceId })
       } else {
         await ctx.runMutation(internal.apps.makeFromText, { spaceId, request: text })
-        await reply(COPY.text.started)
+        making = true
+        answered = await reply(COPY.text.started)
       }
-      await used()
+      if (answered || making) await used()
       if (person !== null && handle !== null) {
-        if (action !== "reply" && !working) await ctx.scheduler.runAfter(3000, internal.whatsapp.typeWhileMaking, { spaceId, since: Date.now() })
-        if (emoji !== "") await react({ handle, messageId: person.messageId }, emoji.trim())
+        if (making && !working) await ctx.scheduler.runAfter(3000, internal.whatsapp.typeWhileMaking, { spaceId, since: Date.now() })
+        if (answered && emoji !== "") await react({ handle, messageId: person.messageId }, emoji.trim())
       }
     } catch (error) {
       if (error instanceof ConvexError && typeof error.data === "string") await reply(error.data)

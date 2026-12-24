@@ -56,7 +56,9 @@ export const webhook = httpAction(async (ctx, request) => {
   const mark = request.headers.get("x-hub-signature-256")
   if (!/^sha256=[0-9a-f]{64}$/.test(mark ?? "")) return new Response("Bad signature", { status: 401 })
   if (Number(request.headers.get("content-length") ?? 0) > MOST_WEBHOOK) return new Response("Too big", { status: 413 })
-  const body = await request.text()
+  const read = await readUpTo(request, MOST_WEBHOOK)
+  if (read === null) return new Response("Too big", { status: 413 })
+  const body = new TextDecoder().decode(read)
   if (!await signed(own.secret, body, mark)) return new Response("Bad signature", { status: 401 })
   for (const message of messagesIn(body, own.number)) await ctx.runMutation(internal.whatsapp.arrived, message)
   return new Response(null, { status: 200 })
@@ -70,8 +72,8 @@ interface Arrived {
 
 /** What someone says or shows. A reaction or a notice from WhatsApp is nothing to answer. */
 const KINDS: Record<string, "words" | "voice" | "picture" | "other"> = {
-  text: "words", interactive: "words", button: "words", audio: "voice", image: "picture",
-  video: "other", document: "other", sticker: "other", location: "other", contacts: "other"
+  text: "words", interactive: "words", button: "words", location: "words", contacts: "words", audio: "voice", image: "picture",
+  video: "other", document: "other", sticker: "other"
 }
 
 /** What people sent to this number. Reports about delivery, and anything of another shape, are left out. */
@@ -230,11 +232,14 @@ export const react = async (person: { readonly handle: string; readonly messageI
 
 /** Things to start from, as buttons. A tap comes back as a message with the button's own words. */
 export const offerIdeas = internalAction({
-  args: { handle: v.string() },
+  args: { spaceId: v.string() },
   returns: v.null(),
-  handler: async (_ctx, { handle }) => {
+  handler: async (ctx, { spaceId }) => {
+    const [app, person] = await Promise.all([ctx.runQuery(internal.apps.latestInSpace, { spaceId }), ctx.runQuery(internal.whatsapp.reach, { spaceId })])
+    // They may have asked for something in the meantime.
+    if (app !== null || person === null) return null
     await send({
-      ...to(handle),
+      ...to(person.handle),
       type: "interactive",
       interactive: {
         type: "button",
@@ -281,7 +286,7 @@ export const sayWithCard = async (handle: string, card: { readonly text: string;
 const isMeta = (url: URL) => (url.protocol === "https:" && /(^|\.)(fbcdn\.net|fbsbx\.com|facebook\.com)$/.test(url.hostname)) || (process.env.WHATSAPP_GRAPH !== undefined && url.origin === new URL(GRAPH).origin)
 
 /** Reads a file, but never more than `most` of it. Null when there is more. */
-const readUpTo = async (answer: Response, most: number): Promise<Uint8Array | null> => {
+const readUpTo = async (answer: Request | Response, most: number): Promise<Uint8Array | null> => {
   if (Number(answer.headers.get("content-length") ?? 0) > most || answer.body === null) return null
   const reader = answer.body.getReader()
   const parts: Array<Uint8Array> = []
