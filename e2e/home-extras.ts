@@ -2,7 +2,6 @@
 import { mkdir } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
 import { PARTNERS } from "../shared/partners.ts"
-import { SOURCE } from "../shared/source.ts"
 import { whatsappLink } from "../shared/whatsapp.ts"
 import { browser, check, finish, phone, picture, problems, site } from "./lib.ts"
 
@@ -28,21 +27,24 @@ const onPhone = async () => {
   check("the link is big enough for a finger", box.width >= 32 && box.height >= 32, `${box.width} by ${box.height}`)
   await picture(page, `${out}/phone-typed.png`)
   await page.getByLabel(COPY.site.ask, { exact: true }).fill("")
+  // The logos are on the landing page only.
+  check("the dashboard has no logos", await page.locator(".partners").count() === 0)
+  await page.goto(site)
   await page.locator(".partners").waitFor()
-  await page.evaluate("scrollTo(0, document.body.scrollHeight)")
+  await page.locator(".partners").scrollIntoViewIfNeeded()
   await page.waitForFunction("document.querySelector('.partners').dataset.landed !== undefined", undefined, { timeout: 6000 })
   await page.waitForTimeout(700)
   check("a wave goes through the logos after they land", Number(await page.evaluate(moving)) > 0)
   await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 8000 })
-  check("then all five are there and nothing moves", await page.evaluate(shown) === "1,1,1,1,1", String(await page.evaluate(shown)))
+  check("then all four are there and nothing moves", await page.evaluate(shown) === "1,1,1,1", String(await page.evaluate(shown)))
   const links = await page.locator(".partners > a").evaluateAll((all) => all.map((one) => `${one.getAttribute("aria-label")} ${one.getAttribute("href")}`))
-  check("each goes to its own site", links.join() === [...PARTNERS, SOURCE].map(({ name, link }) => `${name} ${link}`).join())
+  check("each goes to its own site", links.join() === PARTNERS.map(({ name, link }) => `${name} ${link}`).join())
   // Turned on its side while a wave is on: nothing may stay hidden.
   await page.locator(".partners > a").first().dispatchEvent("pointerdown")
   await page.waitForTimeout(150)
   await page.setViewportSize({ width: 780, height: 390 })
   await page.waitForTimeout(500)
-  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === "1,1,1,1,1" && await page.evaluate(moving) === 0)
+  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === "1,1,1,1" && await page.evaluate(moving) === 0)
   for (const width of [280, 320, 360]) {
     await page.setViewportSize({ width, height: 700 })
     await page.waitForTimeout(250)
@@ -73,13 +75,13 @@ const onComputer = async () => {
 const midway = async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 0.75, colorScheme: "light" })
   const page = await context.newPage()
-  await page.goto(`${site}/dashboard`)
+  await page.goto(site)
   await page.locator(".partners").waitFor()
-  await page.evaluate("scrollTo(0, document.body.scrollHeight)")
+  await page.locator(".partners").scrollIntoViewIfNeeded()
   await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 6000 })
   await page.emulateMedia({ colorScheme: "dark" })
   await page.waitForTimeout(150)
-  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === "1,1,1,1,1")
+  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === "1,1,1,1")
   await page.locator(".partners > a").last().hover()
   await page.waitForTimeout(900)
   check("pointing at one still starts a wave", await page.evaluate(moving) === 1)
@@ -96,10 +98,10 @@ const midway = async () => {
 const calmly = async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" })
   const page = await context.newPage()
-  await page.goto(`${site}/dashboard`)
+  await page.goto(site)
   await page.locator(".partners[data-landed]").waitFor()
   await page.waitForTimeout(400)
-  check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1,1" && await page.locator(".partners-dots").count() === 0)
+  check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1" && await page.locator(".partners-dots").count() === 0)
 }
 
 /** A second visit: the cards come from this device before the server says anything, and the server has the last word. */
@@ -144,64 +146,29 @@ const again = async () => {
   await context.close()
 }
 
-/** With more apps than fit, the logos stay on the screen wherever the page is, and give way only on a low screen. */
+/** With more apps than fit, a card that is held near the edge takes the page along. */
 const many = async () => {
   const arts = ["receipt", "tennis", "camping", "pizza", "bicycle", "guitar", "trophy", "kite", "tent", "drum"]
   const apps = arts.map((art, at) => ({ slug: `many00000${at}`, title: art, status: "ready", expiresAt: Date.now() + 86_400_000, art, changing: false, guarded: false, kept: false }))
-  const filled = async (context: Awaited<ReturnType<typeof phone>>["context"]) => {
-    await context.routeWebSocket(/.*/, () => undefined)
-    await context.addInitScript((list) => localStorage.setItem("pecu.mine", JSON.stringify(list)), apps)
-  }
-  const look = "(() => { const { top, bottom } = document.querySelector('.built').getBoundingClientRect(); return { top: Math.round(top), under: Math.round(innerHeight - bottom), y: Math.round(scrollY), more: document.documentElement.scrollHeight - innerHeight, card: Math.round(document.querySelector('.cards > li:last-child').getBoundingClientRect().bottom) } })()"
-  type Look = { top: number; under: number; y: number; more: number; card: number }
-  const stays = async (name: string, page: Awaited<ReturnType<typeof phone>>["page"]) => {
-    await page.goto(`${site}/dashboard`)
-    await page.waitForFunction("document.querySelector('.partners')?.dataset.settled !== undefined && document.querySelectorAll('.partners > a[data-waving]').length === 0", undefined, { timeout: 9000 })
-    await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 2000 }).catch(() => undefined)
-    await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 9000 })
-    const seen: Array<Look> = []
-    for (const part of [0, 0.5, 1]) {
-      await page.evaluate(`scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * ${part})`)
-      await page.waitForTimeout(150)
-      seen.push(await page.evaluate(look) as Look)
-    }
-    const end = seen[2]!
-    check(`${name}: with ten apps all five logos stay on the screen`, end.more > 250 && end.y > 250 && seen.every(({ under }) => under === 0) && await page.evaluate(shown) === "1,1,1,1,1", JSON.stringify(seen))
-    check(`${name}: the last card ends above them`, end.card < end.top, `${end.card}, ${end.top}`)
-    check(`${name}: nothing makes the page wider`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth"))
-  }
-  const onTouch = async () => {
-    const { context, page } = await phone("many", { passkeys: false })
-    await filled(context)
-    await stays("phone", page)
-    // Held just above the logos, a card takes the page along.
-    await page.evaluate("scrollTo(0, 150)")
-    await page.waitForTimeout(200)
-    const box = (await page.locator(".cards > li").first().boundingBox())!
-    const { top, y } = await page.evaluate(look) as Look
-    const cdp = await context.newCDPSession(page)
-    const finger = (type: "touchStart" | "touchMove" | "touchEnd", x: number, at: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: at }] })
-    const from = { x: box.x + box.width / 2, y: box.y + box.height / 3 }
-    await finger("touchStart", from.x, from.y)
-    await page.waitForTimeout(700)
-    for (let step = 1; step <= 12; step++) { await finger("touchMove", from.x, from.y + (top - 32 - from.y) * step / 12); await page.waitForTimeout(16) }
-    await page.waitForTimeout(700)
-    const after = await page.evaluate(look) as Look
-    await picture(page, `${out}/phone-drag.png`)
-    await finger("touchEnd", 0, 0)
-    check("a card dragged to just above the logos scrolls the page", after.y > y + 60, `${y} to ${after.y}`)
-    await page.waitForTimeout(600)
-    await page.setViewportSize({ width: 780, height: 390 })
-    await page.evaluate("scrollTo(0, 0)")
-    await page.waitForTimeout(200)
-    check("on a low screen they go back to the end of the page", (await page.evaluate(look) as Look).under < -250)
-  }
-  const onMouse = async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 700 } })
-    await filled(context)
-    await stays("computer", await context.newPage())
-  }
-  await Promise.all([onTouch(), onMouse()])
+  const { context, page } = await phone("many", { passkeys: false })
+  await context.routeWebSocket(/.*/, () => undefined)
+  await context.addInitScript((list) => localStorage.setItem("pecu.mine", JSON.stringify(list)), apps)
+  await page.goto(`${site}/dashboard`)
+  await page.locator(".cards > li").nth(9).waitFor()
+  await page.waitForTimeout(600)
+  await page.evaluate("scrollTo(0, 150)")
+  await page.waitForTimeout(200)
+  const box = (await page.locator(".cards > li").first().boundingBox())!
+  const cdp = await context.newCDPSession(page)
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", x: number, at: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: at }] })
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 3 }
+  await finger("touchStart", from.x, from.y)
+  await page.waitForTimeout(700)
+  for (let step = 1; step <= 12; step++) { await finger("touchMove", from.x, from.y + (740 - from.y) * step / 12); await page.waitForTimeout(16) }
+  await page.waitForTimeout(700)
+  const after = Number(await page.evaluate("scrollY"))
+  await finger("touchEnd", 0, 0)
+  check("a card dragged to the edge scrolls the page", after > 210, `150 to ${after}`)
 }
 
 /** What the device keeps is damaged, or there is no room for more. The page and signing in go on. */

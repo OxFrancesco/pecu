@@ -520,7 +520,7 @@ export const RoomPage = RoomDef.make({
       (room.signedOut || model.sheet === "account") && PlanSheet(h, {
         key: "account", props: { open: model.sheet === "account", slug: null }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }
       }),
-      room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
+      room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug, title: room.title }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
 }).pipe(Component.provide([OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

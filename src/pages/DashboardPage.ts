@@ -5,15 +5,16 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
-import { Button, Form, IconButton, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
+import { Button, Form, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { whatsappCode } from "../../shared/whatsapp.ts"
-import { takePayment } from "../arrival.ts"
+import { takeChosen, takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
-import { deviceKey, forgetApp, keptApps, rememberApps } from "../device.ts"
+import { deviceKey, forgetApp, keptApps, keptFace, rememberApps } from "../device.ts"
+import { Face } from "../face.ts"
 import { warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
-import { Logo, Partners, SmallPass, timeLeft } from "../parts.ts"
+import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
@@ -221,6 +222,8 @@ export const DashboardPage = Html.component({
     code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
     /** The app the plan is opened to keep, or null for the account. */
     keeping: Schema.NullOr(Schema.String),
+    /** The plan they had chosen before they signed in by email. */
+    chosen: Schema.NullOr(Schema.Literals(["each", "three", "seven"])),
     /** The apps this device last saw, for the time before the server answers. */
     before: Schema.NullOr(Schema.Array(Mine)),
     /** Whose settings are open. The card stays when they close, because they still show it on their way out. */
@@ -246,8 +249,9 @@ export const DashboardPage = Html.component({
   restore: false
 }).make({
   init: ($) => {
+    const chosen = takeChosen()
     const start = $.set({
-      request: "", sending: false, error: "", plan: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: chosen !== null, chosen, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
@@ -319,13 +323,14 @@ export const DashboardPage = Html.component({
     const listed = mineOf(h.queries.mine, model.before)
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
-    const signedIn = AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null
     const own = ownWords(model.request)
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": COPY.landing.home }).class("press mr-auto rounded-box").children(Logo(h)),
-        AsyncResult.isSuccess(h.queries.account) && IconButton(h, { icon: "user", label: signedIn ? COPY.plan.account : COPY.signIn.title, onPress: HomeMessage.ClickedPlan() })
+        h.button.attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.plan.openAccount, title: COPY.plan.openAccount }).on("click", HomeMessage.ClickedPlan()).class("press face-button").children(
+          Face(h, { face: AsyncResult.isSuccess(h.queries.account) && h.queries.account.value !== null ? h.queries.account.value.face : keptFace(), size: 36 })
+        )
       ),
       h.main.class("flex flex-col gap-10 pt-[7dvh] pb-12").children(
         h.form.class("flex flex-col gap-3").on("submit", HomeMessage.SubmittedRequest()).children(
@@ -376,7 +381,6 @@ export const DashboardPage = Html.component({
           ]
         })
       ),
-      Partners(h),
       cardSettings(h, held, model, { first: mine?.[0]?.slug === model.card, last: mine?.at(-1)?.slug === model.card }),
       h.p.attr("role", "status").class("sr-only").children(model.said),
       Sheet(h, {
@@ -401,7 +405,7 @@ export const DashboardPage = Html.component({
         .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
         .children(model.notice),
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: HomeMessage.ClosedWhatsApp() }),
-      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
+      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "", chosen: model.chosen }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
 }).pipe(Component.provide([MyApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))

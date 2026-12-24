@@ -5,7 +5,7 @@ import { Icon } from "../../runtime/icons.ts"
 import { buttonClass } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { MASCOT } from "../../shared/logo.ts"
-import { INCLUDED_APPS } from "../../shared/plan.ts"
+import { PLANS } from "../../shared/plan.ts"
 import { SOURCE } from "../../shared/source.ts"
 import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { Backend } from "../Backend.ts"
@@ -169,7 +169,7 @@ export const LandingPage = Html.component({
             )
           )
         ),
-        Partners(h, { pinned: false })
+        Partners(h)
       ),
       h.section.class("landing-row").children(
         h.div.class("landing-words").children(h.h2.children(SAY.share.title), h.p.children(SAY.share.text)),
@@ -192,15 +192,24 @@ export const LandingPage = Html.component({
             )
         )
       ),
-      h.section.attr("id", "pricing").class("landing-keep").children(
-        h.div.class("landing-words").children(h.h2.children(SAY.keep.title), h.p.children(SAY.keep.text)),
-        h.div.class("landing-price").children(
-          h.div.attrs({ "aria-hidden": "true", "data-seen": model.kept ? "" : undefined }).class("kept-row").onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawKeep()))).children(
-            Array.from({ length: INCLUDED_APPS }, (_, at) => h.span.key(String(at)).children(FoldedCard(h, { walks: at === 2 })))
+      h.section.attrs({ id: "pricing", "aria-label": SAY.keep.label }).class("landing-keep").children(
+        h.div.class("landing-words").children(h.h2.children(SAY.keep.title), h.p.children(SAY.keep.text), h.p.children(SAY.keep.paid)),
+        h.div.class("landing-price").attr("data-seen", model.kept ? "" : undefined).onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawKeep()))).children(
+          // As many folded cards as apps: that is the whole comparison.
+          h.dl.children(
+            PLANS.map(({ id, included, price }) =>
+              h.div.key(id).class("price").children(
+                h.div.class("kept-row").attr("aria-hidden", "true").children(
+                  Array.from({ length: Math.max(1, included) }, (_, at) => h.span.key(String(at)).children(FoldedCard(h, { walks: id === "each" })))
+                ),
+                h.dt.children(COPY.plan.names[id]),
+                h.dd.children(price, h.span.children(id === "each" ? COPY.plan.unitEach : COPY.plan.unit)),
+                id === "each" && h.dd.class("price-note").children(COPY.plan.each)
+              ))
           ),
-          h.h3.children(SAY.keep.price),
-          h.p.children(SAY.keep.plan),
-          h.button.attrs({ type: "button", "aria-haspopup": "dialog" }).on("click", LandingMessage.ClickedPlan()).class(buttonClass({ variant: "secondary" })).children(SAY.keep.view)
+          h.p.class("price-note").children(COPY.plan.extra),
+          h.p.class("price-note").children(COPY.plan.switching),
+          h.button.attrs({ type: "button", "aria-haspopup": "dialog" }).on("click", LandingMessage.ClickedPlan()).class(buttonClass({ variant: "secondary" }), "price-button").children(SAY.keep.view)
         )
       ),
       h.footer.class("landing-end").children(

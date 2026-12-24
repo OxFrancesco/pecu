@@ -46,7 +46,7 @@ if (known === null) save("pecu.key", deviceKey)
 export const forgetDevice = () => {
   left = true
   kept = []
-  ;["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine"].forEach(forget)
+  ;["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine", "pecu.face", "pecu.plan"].forEach(forget)
 }
 
 export const rememberedName = (): string => read("pecu.name") ?? ""
@@ -89,6 +89,24 @@ export const rememberPicture = (name: string, bytes: Uint8Array) => {
   if (left) return
   kept = [[name, btoa(String.fromCharCode(...bytes))] as const, ...keptPictures().filter(([one]) => one !== name)].slice(0, 24)
   while (kept.length > 0 && !put("pecu.pictures", JSON.stringify(kept))) kept = kept.slice(0, -4)
+}
+
+/** The number this device folds its paper face from. Once someone is signed in it is their account's. */
+export const keptFace = (): number => {
+  const face = parse<unknown>("pecu.face", null)
+  if (typeof face === "number" && Number.isInteger(face) && face >= 0 && face <= 0xffffffff) return face
+  const made = crypto.getRandomValues(new Uint32Array(1))[0]!
+  rememberFace(made)
+  return made
+}
+export const rememberFace = (face: number) => { if (!left) save("pecu.face", String(face)) }
+
+/** The plan someone had chosen when they went to their email to sign in. */
+export const rememberChoice = (plan: string | null) => plan === null ? forget("pecu.plan") : save("pecu.plan", plan)
+export const takeChoice = (): string | null => {
+  const plan = read("pecu.plan")
+  forget("pecu.plan")
+  return plan
 }
 
 /** Someone's apps as they last were, so their cards are there before the server answers. It always has the last word. */

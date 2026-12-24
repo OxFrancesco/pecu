@@ -51,7 +51,7 @@ bun run dev
 
 The deployment needs `OPENROUTER_API_KEY`, `INSTABOX_BUILDER_URL`, `PECU_BUILDER_SECRET` and `SITE_URL`. Pecu uses `SITE_URL` for sign-in, billing returns and texted links. `PASSKEY_DOMAIN` is optional and defaults to the domain of `SITE_URL`. `PECU_MODEL` and `PECU_THINKING` are optional and pick another model or effort.
 
-For sign-in emails, set `PECU_EDGE_SECRET` to match the Cloudflare worker in `edge/worker.js` in front of the Convex site. For the plan, run `scripts/stripe-setup.ts` and set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PLAN`, `STRIPE_PRICE_EXTRA` and `STRIPE_PORTAL`. For crash reports and texting, set `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`.
+For sign-in emails, set `PECU_EDGE_SECRET` to match the Cloudflare worker in `edge/worker.js` in front of the Convex site. For the plan, run `scripts/stripe-setup.ts` and set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_THREE`, `STRIPE_PRICE_SEVEN`, `STRIPE_PRICE_EXTRA` and `STRIPE_PORTAL`. For crash reports and texting, set `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`.
 
 ## Tests
 

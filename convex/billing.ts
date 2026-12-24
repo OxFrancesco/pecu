@@ -1,7 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server"
 import { v } from "convex/values"
 import Stripe from "stripe"
-import { INCLUDED_APPS } from "../shared/plan"
+import { COPY } from "../shared/copy"
+import { type PlanId, planOf } from "../shared/plan"
 import { components, internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { action, type ActionCtx, httpAction, internalAction, internalMutation, internalQuery } from "./_generated/server"
@@ -9,6 +10,7 @@ import { expireAt, keptBy } from "./apps"
 import { LIFE, NEVER, sorry } from "./lib"
 import { limits } from "./limits"
 import { report } from "./report"
+import { planId } from "./schema"
 
 // The Stripe account also sells other products, and its events reach every product's webhook. Everything Pecu makes there
 // carries `app: pecu`, and an event about anything else is let go unread. That is also why this is not the Stripe
@@ -21,6 +23,16 @@ const stripe = () => {
   return new Stripe(key, { httpClient: Stripe.createFetchHttpClient() })
 }
 const site = () => process.env.SITE_URL ?? "http://localhost:5180"
+/**
+ * The prices on Stripe. The two monthly ones are a line of their own; what an extra app costs is also what each app costs for
+ * someone who pays by the app, so that plan is only ever that one line.
+ */
+const prices = () => ({ three: process.env.STRIPE_PRICE_THREE!, seven: process.env.STRIPE_PRICE_SEVEN!, extra: process.env.STRIPE_PRICE_EXTRA! })
+const planIn = (subscription: Stripe.Subscription): PlanId => {
+  const { three, extra } = prices()
+  const lines = subscription.items.data.map((item) => item.price.id)
+  return lines.includes(three) ? "three" : lines.every((price) => price === extra) ? "each" : "seven"
+}
 const PAYING = new Set(["active", "trialing", "past_due"])
 
 export const user = internalQuery({
@@ -51,20 +63,21 @@ export const mayCheckout = internalMutation({
 
 /** What Stripe says about someone's plan, and what follows from it for their apps. */
 export const setPlan = internalMutation({
-  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), endsAt: v.union(v.number(), v.null()), slug: v.union(v.string(), v.null()) },
+  args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), slug: v.union(v.string(), v.null()) },
   returns: v.null(),
-  handler: async (ctx, { user, customer, subscription, paying, endsAt, slug }) => {
+  handler: async (ctx, { user, customer, subscription, paying, plan, endsAt, slug }) => {
     const known = await ctx.db.get(user)
     if (known === null) return null
     // An older plan that ended says nothing about the one they have now.
     if (!paying && known.subscription !== undefined && known.subscription !== subscription) return null
-    await ctx.db.patch(user, { customer, subscription, paying, endsAt })
+    await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt })
     const apps = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user)).order("desc").take(300)
     const live = apps.filter((app) => app.expiresAt > Date.now())
     if (paying && known.paying !== true) {
-      // The app they were in when they paid comes first, then the newest.
-      const first = [...live.filter((app) => app.slug === slug), ...live.filter((app) => app.slug !== slug)]
-      for (const app of first.slice(0, INCLUDED_APPS)) if (app.kept !== true) await expireAt(ctx, app, NEVER)
+      // The app they were in when they paid comes first, then the newest. Paying by the app, it is only that one.
+      const asked = live.filter((app) => app.slug === slug)
+      const first = plan === "each" ? asked : [...asked, ...live.filter((app) => app.slug !== slug)].slice(0, planOf(plan).included)
+      for (const app of first) if (app.kept !== true) await expireAt(ctx, app, NEVER)
     }
     if (!paying) for (const app of live) if (app.kept === true) await expireAt(ctx, app, Date.now() + LIFE)
     // A plan that comes back after an unpaid bill may still carry extras for apps it no longer keeps.
@@ -98,6 +111,7 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
       customer: typeof plan.customer === "string" ? plan.customer : plan.customer.id,
       subscription: plan.id,
       paying: PAYING.has(plan.status),
+      plan: planIn(plan),
       endsAt: ends === null ? null : ends * 1000,
       slug: plan.metadata.slug ?? null
     })
@@ -113,10 +127,13 @@ const signedIn = async (ctx: ActionCtx) => {
 
 /** Opens Stripe's page to pay for the plan. Gives its address. */
 export const checkout = action({
-  args: { slug: v.union(v.string(), v.null()), key: v.string() },
+  // Without a plan it is the largest: a page from before there was a choice shows that one.
+  args: { slug: v.union(v.string(), v.null()), key: v.string(), plan: v.optional(planId) },
   returns: v.string(),
-  handler: async (ctx, { slug, key }): Promise<string> => {
+  handler: async (ctx, { slug, key, plan: wanted = "seven" }): Promise<string> => {
     const id = await signedIn(ctx)
+    // Paying by the app needs an app to pay for.
+    if (wanted === "each" && slug === null) throw sorry("Choose an app to keep first.")
     if (slug !== null && !/^[a-z0-9]{10}$/.test(slug)) throw sorry("Reload the page and try again.")
     if (!await ctx.runMutation(internal.billing.mayCheckout, { user: id })) throw sorry("Slow down a little.")
     // The app they are paying for has to be theirs before the plan looks for what to keep.
@@ -151,7 +168,7 @@ export const checkout = action({
           mode: "subscription",
           customer,
           client_reference_id: id,
-          line_items: [{ price: process.env.STRIPE_PRICE_PLAN!, quantity: 1 }],
+          line_items: [{ price: wanted === "each" ? prices().extra : prices()[wanted], quantity: 1 }],
           automatic_tax: { enabled: true },
           billing_address_collection: "required",
           customer_update: { address: "auto", name: "auto" },
@@ -247,32 +264,93 @@ const alone = async <A>(ctx: ActionCtx, id: Id<"users">, work: (still: () => Pro
   }
 }
 
+/** The lines a plan has on Stripe with this many apps kept. */
+const linesFor = (plan: PlanId, kept: number): ReadonlyArray<{ readonly price: string; readonly quantity: number }> => {
+  const { three, seven, extra } = prices()
+  const more = Math.max(0, kept - planOf(plan).included)
+  return [
+    ...(plan === "each" ? [] : [{ price: plan === "three" ? three : seven, quantity: 1 }]),
+    ...(more === 0 ? [] : [{ price: extra, quantity: more }])
+  ]
+}
+/** What has to change on Stripe to get those lines, in one go. Null when nothing has to. */
+const changesTo = (now: Stripe.Subscription, wanted: ReturnType<typeof linesFor>): Array<Stripe.SubscriptionUpdateParams.Item> | null => {
+  const left = [...wanted]
+  const changes: Array<Stripe.SubscriptionUpdateParams.Item> = []
+  for (const item of now.items.data) {
+    const at = left.findIndex((line) => line.price === item.price.id)
+    const [line] = at < 0 ? [] : left.splice(at, 1)
+    if (line === undefined) changes.push({ id: item.id, deleted: true })
+    else if (item.quantity !== line.quantity) changes.push({ id: item.id, quantity: line.quantity })
+  }
+  for (const line of left) changes.push({ price: line.price, quantity: line.quantity })
+  return changes.length === 0 ? null : changes
+}
+
 /**
- * Makes the plan's extras match the apps kept beyond the included ones. Every change to those apps ends in a call of this,
- * so the last one always sees how things are. False when they were still changing at the end.
+ * Makes the plan on Stripe match the apps kept. Every change to those apps ends in a call of this, so the last one always sees
+ * how things are. False when they were still changing at the end. Someone who pays by the app and keeps none any more has
+ * nothing left to pay for, so the plan ends there.
  */
 const matchExtras = (ctx: ActionCtx, id: Id<"users">): Promise<boolean> =>
   alone(ctx, id, async (still) => {
     const client = stripe()
-    const price = process.env.STRIPE_PRICE_EXTRA!
     // Again until nothing moved while Stripe was being told.
     for (let round = 0; round < 5; round++) {
       await still()
       const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
       if (who?.subscription === undefined || who.paying !== true) return true
-      const wanted = Math.max(0, await ctx.runMutation(internal.billing.keptCount, { user: id }) - INCLUDED_APPS)
-      const plan = await client.subscriptions.retrieve(who.subscription)
-      const [item, ...spare] = plan.items.data.filter((one) => one.price.id === price)
-      if ((item?.quantity ?? 0) === wanted && spare.length === 0) return true
-      for (const one of spare) await client.subscriptionItems.del(one.id, { proration_behavior: "create_prorations" })
+      const kept = await ctx.runMutation(internal.billing.keptCount, { user: id })
+      const now = await client.subscriptions.retrieve(who.subscription)
+      if (!PAYING.has(now.status)) {
+        await readPlan(ctx, client, now.id, true)
+        return true
+      }
+      const wanted = linesFor(planIn(now), kept)
+      if (wanted.length === 0) {
+        await still()
+        await client.subscriptions.cancel(now.id, { prorate: true })
+        await readPlan(ctx, client, now.id, true)
+        return true
+      }
+      const items = changesTo(now, wanted)
+      if (items === null) return true
       await still()
-      if (item === undefined) {
-        if (wanted > 0) await client.subscriptionItems.create({ subscription: plan.id, price, quantity: wanted, proration_behavior: "create_prorations" })
-      } else if (wanted === 0) await client.subscriptionItems.del(item.id, { proration_behavior: "create_prorations" })
-      else if (item.quantity !== wanted) await client.subscriptionItems.update(item.id, { quantity: wanted, proration_behavior: "create_prorations" })
+      await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
     }
     return false
   })
+
+/** Another of the plans, for someone who has one. Their apps stay as they are, and Stripe settles the difference on the next bill. */
+export const change = action({
+  args: { plan: planId },
+  returns: v.null(),
+  handler: async (ctx, { plan }) => {
+    const id = await signedIn(ctx)
+    if (!await ctx.runMutation(internal.billing.mayPay, { user: id })) throw sorry("Slow down a little.")
+    try {
+      await alone(ctx, id, async (still) => {
+        const client = stripe()
+        const who = await ctx.runQuery(internal.billing.user, { user: id }) as Doc<"users"> | null
+        if (who?.subscription === undefined || who.paying !== true) throw sorry("There's no plan to change yet.")
+        const now = await client.subscriptions.retrieve(who.subscription)
+        if (planIn(now) === plan) throw sorry(COPY.plan.samePlan(COPY.plan.names[plan]))
+        const wanted = linesFor(plan, await ctx.runMutation(internal.billing.keptCount, { user: id }))
+        if (wanted.length === 0) throw sorry("Keep an app first, or cancel the plan instead.")
+        const items = changesTo(now, wanted)
+        await still()
+        if (items !== null) await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
+        await readPlan(ctx, client, now.id, true)
+      })
+    } catch (error) {
+      if (error instanceof Busy) throw sorry("Something else is changing your plan. Try again in a moment.")
+      throw error
+    }
+    // An app kept or let go in the meantime is taken in now.
+    await ctx.scheduler.runAfter(0, internal.billing.settle, { user: id })
+    return null
+  }
+})
 
 /** Takes away an app's end date. `extra` is their yes to the price of one more than the plan includes. */
 export const keep = action({

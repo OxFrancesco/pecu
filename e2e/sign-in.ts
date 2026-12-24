@@ -68,9 +68,9 @@ try {
 
   await marta.page.getByRole("button", { name: "Close" }).tap()
   await marta.page.goto(`${site}/dashboard`)
-  await marta.page.getByRole("button", { name: COPY.plan.account }).tap()
+  await marta.page.getByRole("button", { name: COPY.plan.openAccount }).tap()
   await marta.page.getByRole("button", { name: COPY.plan.signOut }).tap()
-  await marta.page.getByRole("button", { name: COPY.signIn.title }).waitFor({ timeout: 8000 })
+  await marta.page.waitForFunction("!(localStorage.getItem('pecu.mine') ?? '').includes('Dinner') && document.querySelector('.face-button') !== null && document.querySelector('.cards') === null", undefined, { timeout: 8000 })
   await marta.page.waitForTimeout(800)
   const cards = await marta.page.locator(".cards").allInnerTexts()
   const stored = String(await marta.page.evaluate("localStorage.getItem('pecu.mine')"))

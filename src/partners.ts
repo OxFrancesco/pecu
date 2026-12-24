@@ -91,26 +91,24 @@ const partners = (row: HTMLElement) => {
       const at = svg.getBoundingClientRect()
       const [, , wide = 1] = svg.getAttribute("viewBox")!.split(" ").map(Number)
       if (at.width < 1 || at.height < 1) throw new Error("no size")
-      const path = new Path2D(svg.querySelector("path")!.getAttribute("d")!)
-      const paint = (fill: (pen: CanvasRenderingContext2D) => string | CanvasGradient) => {
+      const parts = [...svg.querySelectorAll("path")].map((one) => ({ path: new Path2D(one.getAttribute("d")!), colour: one.dataset.colour ?? "" }))
+      const paint = (fill: (colour: string) => string) => {
         const sheet = Object.assign(document.createElement("canvas"), { width: Math.ceil(at.width * dense), height: Math.ceil(at.height * dense) })
         const pen = sheet.getContext("2d")
         if (pen === null) throw new Error("no canvas")
         pen.scale(at.width / wide * dense, at.width / wide * dense)
-        pen.fillStyle = fill(pen)
-        pen.fill(path)
+        for (const { path, colour } of parts) {
+          pen.fillStyle = fill(colour)
+          pen.fill(path)
+        }
         return sheet
       }
-      const brand = getComputedStyle(link).getPropertyValue("--brand").split("|").map((part) => part.trim()).filter((part) => part !== "")
+      const grey = getComputedStyle(svg).color
+      const ink = getComputedStyle(row).color
       return {
         link, left: at.left - box.left, top: at.top - box.top, width: at.width, height: at.height,
-        quiet: paint(() => getComputedStyle(svg).color),
-        loud: paint((pen) => {
-          if (brand.length < 2) return brand[0] ?? getComputedStyle(row).color
-          const sweep = pen.createLinearGradient(0, 0, wide, 0)
-          brand.forEach((colour, step) => sweep.addColorStop(step / (brand.length - 1), colour))
-          return sweep
-        })
+        quiet: paint(() => grey),
+        loud: paint((colour) => colour === "" ? ink : colour)
       }
   }
 

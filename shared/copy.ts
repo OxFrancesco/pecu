@@ -1,5 +1,5 @@
 // Every sentence people read outside a generated app, in one place.
-import { EXTRA_PRICE, INCLUDED_APPS, PLAN_PRICE } from "./plan"
+import { EXTRA_PRICE, type PlanId, planOf } from "./plan"
 
 export const COPY = {
   site: {
@@ -91,9 +91,9 @@ export const COPY = {
     keep: {
       title: "Free for a week",
       text: "After seven days, Pecu deletes the app and everything in it.",
-      price: `${PLAN_PRICE} a month`,
-      plan: `Keep up to ${INCLUDED_APPS} apps with no end date. Each extra app costs ${EXTRA_PRICE} a month.`,
-      view: "View plan"
+      paid: "Paid apps have no end date.",
+      view: "Choose a plan",
+      label: "Plans for keeping apps"
     },
     links: "Links",
     source: "Source on GitHub"
@@ -121,19 +121,35 @@ export const COPY = {
     oldLink: "This link expired, was already used, or opened in the wrong browser. Ask for a new one."
   },
   plan: {
-    keepTitle: "Keep it",
-    account: "Your plan",
-    price: PLAN_PRICE,
-    each: "a month",
-    includes: `Keep up to ${INCLUDED_APPS} apps with no end date. Each extra app is ${EXTRA_PRICE} a month. Without the plan, an app stays a week.`,
-    pay: "Continue to payment",
+    account: "Account",
+    openAccount: "Open account",
+    choose: "Choose a plan",
+    keepTitle: (title: string) => title === "" ? "Keep it" : `Keep ${title}`,
+    options: "Available plans",
+    names: { each: "Pay as you go", three: `Up to ${planOf("three").included} apps`, seven: `Up to ${planOf("seven").included} apps` } satisfies Record<PlanId, string>,
+    prices: { each: planOf("each").price, three: planOf("three").price, seven: planOf("seven").price } satisfies Record<PlanId, string>,
+    unit: "/month",
+    unitEach: "/month per app",
+    each: "No base fee. Payments stop when you let your last app go.",
+    eachNoApp: "Available from \"Keep it\" on an app.",
+    extra: `Extra apps cost ${EXTRA_PRICE}/month each.`,
+    switching: "Switch plans any time. Stripe settles the difference on your next bill.",
+    pay: "Continue to checkout",
+    kept: (count: number) => count === 1 ? "1 kept app" : `${count} kept apps`,
+    total: (amount: string) => `${amount}/month`,
+    summary: "Current plan summary",
+    projected: (total: string, count: number) => `${total}/month ${count === 1 ? "for 1 kept app" : `for ${count} kept apps`}`,
+    switchTo: (name: string) => `Switch to ${name}`,
+    manage: "Manage billing",
+    signOut: "Sign out",
+    included: "Your plan includes this app. Your monthly total stays the same.",
+    oneMore: (total: string) => `Keeping this app adds ${EXTRA_PRICE}/month. Your new total will be ${total}/month.`,
     keep: "Keep it",
-    keepExtra: `Keep for ${EXTRA_PRICE} monthly`,
-    oneMore: (included: number) => `Your plan already keeps ${included} apps. One more adds ${EXTRA_PRICE} a month until you let it go.`,
-    keeping: (kept: number, included: number) => `Keeping ${kept} of ${included} apps`,
+    keepExtra: `Keep for ${EXTRA_PRICE}/month`,
+    samePlan: (name: string) => `You are already on ${name}.`,
     endsOn: (day: string) => `Your plan ends on ${day}. Your apps stay a week after that.`,
-    manage: "Manage plan and billing",
-    signOut: "Sign out"
+    newFace: "New face",
+    newFaceLabel: "Generate another folded paper face"
   },
   mail: {
     subject: "Your sign-in link",

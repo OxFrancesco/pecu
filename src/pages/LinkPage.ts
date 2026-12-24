@@ -4,9 +4,9 @@ import { Effect, Schema } from "effect"
 import { api } from "../../convex/_generated/api"
 import { buttonClass } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
-import { joinNext } from "../arrival.ts"
+import { chooseNext, joinNext } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
-import { deviceKey, takePlace } from "../device.ts"
+import { deviceKey, keptFace, takeChoice, takePlace } from "../device.ts"
 import { Pass } from "../parts.ts"
 import { AppRoute } from "../routes.ts"
 
@@ -20,7 +20,7 @@ class OpenLink extends Command.Service<OpenLink>()("link/OpenLink", { args: { co
         Effect.andThen(Effect.suspend(() => {
           const place = takePlace() ?? "/dashboard"
           const done = LinkMessage.SucceededOpenLink({ place })
-          return place === "/dashboard" ? backend.mutate(api.users.claim, { key: deviceKey }).pipe(Effect.as(done)) : Effect.succeed(done)
+          return place === "/dashboard" ? backend.mutate(api.users.claim, { key: deviceKey, face: keptFace() }).pipe(Effect.as(done)) : Effect.succeed(done)
         })),
         Effect.catch(({ reason }) => Effect.succeed(LinkMessage.FailedOpenLink({ reason })))
       )
@@ -47,6 +47,8 @@ export const LinkPage = Html.component({
   update: {
     SucceededOpenLink: ($, { place }) => {
       const slug = /^\/a\/([a-z0-9]{10})$/.exec(place)?.[1]
+      const plan = takeChoice()
+      if (slug === undefined) chooseNext(plan)
       if (slug === undefined) return $.evolve({}).run(Go.Dashboard.replace().pipe(Command.asNoop))
       joinNext(slug)
       return $.evolve({}).run(Go.Room.replace({ params: { slug } }).pipe(Command.asNoop))

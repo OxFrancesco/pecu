@@ -1,0 +1,197 @@
+/// Folds a paper face from a number. The same number always gives the same face.
+///
+/// `fold` writes shapes into `out`, the furthest back first, each as: tone, number of corners, then x and y of every corner,
+/// on a square of 64. Tones: 0 the ground, 1 the front of the paper, 2 a fold, 3 a fold behind a fold.
+namespace avatar
+
+/// The next random number. It is only here to look varied, never to keep a secret.
+@overflow(wrap)
+priv fn next(mut state: u32) -> u32 {
+    state += 0x9e3779b9
+    let z: u32 = state
+    z = (z ^ (z >> 16)) * 0x85ebca6b
+    z = (z ^ (z >> 13)) * 0xc2b2ae35
+    z ^ (z >> 16)
+}
+
+priv fn pick(mut state: u32, count: u32) -> u32 { next(mut state) % count }
+
+/// One shape, mirrored when `flip` says so. A shape that doesn't fit any more is left out.
+priv fn shape(mut out: [u8], mut at: u64, flip: bool, tone: u8, corners: [u8]) {
+    if at + 2 + corners.len() > out.len() { return }
+    out[at] = tone
+    out[at + 1] = (corners.len() / 2).to_u8()
+    for i in 0..corners.len() {
+        out[at + 2 + i] = if flip && i % 2 == 0 { 64 - corners[i] } else { corners[i] }
+    }
+    at += 2 + corners.len()
+}
+
+/// The same shape on both sides of the middle.
+priv fn both(mut out: [u8], mut at: u64, near: u8, far: u8, corners: [u8]) {
+    shape(mut out, mut at, false, near, corners)
+    shape(mut out, mut at, true, far, corners)
+}
+
+priv fn body(mut out: [u8], mut at: u64, kind: u32) {
+    match kind {
+        0 => {
+            shape(mut out, mut at, false, 2, [8, 64, 18, 48, 46, 48, 56, 64])
+            shape(mut out, mut at, false, 3, [20, 64, 32, 50, 44, 64])
+        }
+        1 => {
+            both(mut out, mut at, 2, 3, [32, 50, 32, 64, 12, 64])
+        }
+        2 => {
+            both(mut out, mut at, 2, 3, [32, 54, 16, 47, 16, 61])
+        }
+        3 => {
+            shape(mut out, mut at, false, 1, [26, 46, 38, 46, 38, 56, 26, 56])
+            shape(mut out, mut at, false, 2, [28, 56, 48, 56, 48, 64, 36, 64])
+        }
+        _ => {}
+    }
+}
+
+priv fn ears(mut out: [u8], mut at: u64, kind: u32, folded: bool) {
+    match kind {
+        0 => { both(mut out, mut at, 2, 2, [15, 28, 15, 6, 32, 21]) }
+        1 => {
+            shape(mut out, mut at, false, 2, [19, 26, 14, 2, 25, 4, 30, 24])
+            if folded {
+                shape(mut out, mut at, true, 2, [19, 26, 16, 12, 27, 12, 30, 24])
+                shape(mut out, mut at, true, 3, [16, 12, 27, 12, 10, 22])
+            } else {
+                shape(mut out, mut at, true, 2, [19, 26, 14, 2, 25, 4, 30, 24])
+            }
+        }
+        2 => { both(mut out, mut at, 2, 3, [14, 32, 6, 8, 30, 20]) }
+        3 => {
+            both(mut out, mut at, 3, 3, [24, 22, 8, 16, 10, 3, 30, 18])
+            both(mut out, mut at, 2, 2, [24, 22, 8, 16, 20, 14])
+        }
+        4 => { both(mut out, mut at, 2, 3, [18, 18, 5, 26, 9, 46, 20, 32]) }
+        5 => {
+            shape(mut out, mut at, false, 2, [24, 20, 32, 3, 32, 20])
+            shape(mut out, mut at, false, 3, [32, 3, 40, 20, 32, 20])
+        }
+        _ => { both(mut out, mut at, 2, 2, [16, 26, 12, 12, 24, 12, 30, 22]) }
+    }
+}
+
+/// The left half and the right half, so a crease can run down the middle. Without one the halves overlap, or a thin line would show.
+priv fn head(mut out: [u8], mut at: u64, kind: u32, creased: bool) {
+    let far: u8 = if creased { 2 } else { 1 }
+    let m: u8 = if creased { 32 } else { 33 }
+    match kind {
+        0 => { both(mut out, mut at, 1, far, [m, 18, 15, 18, 15, 48, m, 48]) }
+        1 => { both(mut out, mut at, 1, far, [m, 18, 13, 18, 13, 36, 32, 54, m, 54]) }
+        2 => { both(mut out, mut at, 1, far, [m, 13, 32, 13, 13, 28, 19, 50, m, 50]) }
+        3 => { both(mut out, mut at, 1, far, [m, 18, 20, 18, 11, 49, m, 49]) }
+        _ => { both(mut out, mut at, 1, far, [m, 18, 22, 18, 12, 28, 12, 40, 22, 50, m, 50]) }
+    }
+}
+
+/// `creased`: the right half is a fold already, so what lies on it goes one tone deeper.
+priv fn brow(mut out: [u8], mut at: u64, kind: u32, creased: bool) {
+    match kind {
+        0 => { shape(mut out, mut at, false, 3, [22, 18, 42, 18, 32, 27]) }
+        1 => {
+            shape(mut out, mut at, false, 0, [15, 18, 25, 18, 15, 28])
+            shape(mut out, mut at, false, if creased { 3 } else { 2 }, [25, 18, 25, 28, 15, 28])
+        }
+        _ => {}
+    }
+}
+
+priv fn eyes(mut out: [u8], mut at: u64, kind: u32) {
+    match kind {
+        0 => { both(mut out, mut at, 0, 0, [22, 28, 26, 28, 26, 37, 22, 37]) }
+        1 => { both(mut out, mut at, 0, 0, [21, 30, 26, 30, 26, 35, 21, 35]) }
+        2 => { both(mut out, mut at, 0, 0, [19, 33, 27, 33, 27, 36, 19, 36]) }
+        3 => { both(mut out, mut at, 0, 0, [19, 29, 28, 34, 19, 36]) }
+        4 => {
+            shape(mut out, mut at, false, 0, [22, 28, 26, 28, 26, 37, 22, 37])
+            shape(mut out, mut at, true, 0, [19, 33, 27, 33, 27, 36, 19, 36])
+        }
+        _ => { both(mut out, mut at, 0, 0, [23, 28, 27, 33, 23, 38, 19, 33]) }
+    }
+}
+
+priv fn nose(mut out: [u8], mut at: u64, kind: u32) {
+    match kind {
+        0 => {
+            shape(mut out, mut at, false, 3, [27, 38, 32, 38, 32, 47])
+            shape(mut out, mut at, false, 0, [32, 38, 37, 38, 32, 47])
+        }
+        1 => {
+            both(mut out, mut at, 2, 3, [32, 38, 24, 41, 27, 50, 32, 50])
+            shape(mut out, mut at, false, 0, [28, 39, 36, 39, 32, 43])
+        }
+        2 => { shape(mut out, mut at, false, 0, [29, 40, 35, 40, 32, 44]) }
+        3 => {
+            shape(mut out, mut at, false, 3, [32, 34, 48, 41, 32, 41])
+            shape(mut out, mut at, false, 0, [32, 41, 48, 41, 32, 46])
+        }
+        _ => {}
+    }
+}
+
+/// The face for a number. Gives how many bytes of `out` it used.
+pub fn face(mut out: [u8], seed: u32) -> u64 {
+    let state: u32 = seed
+    let at: u64 = 0
+    let creased = pick(mut state, 5) != 0
+    let looks_left = pick(mut state, 2) == 0
+    body(mut out, mut at, pick(mut state, 5))
+    let kind = pick(mut state, 7)
+    let folded = pick(mut state, 2) == 0
+    ears(mut out, mut at, kind, folded)
+    let skull = pick(mut state, 5)
+    head(mut out, mut at, skull, creased)
+    // The fold in the corner only fits a square sheet, and the fringe one with a flat top.
+    let fringe = pick(mut state, 4)
+    if skull != 2 && (fringe != 1 || skull == 0) { brow(mut out, mut at, fringe, creased) }
+    eyes(mut out, mut at, pick(mut state, 6))
+    nose(mut out, mut at, pick(mut state, 5))
+    if looks_left {
+        let i: u64 = 0
+        while i < at {
+            let corners = out[i + 1].to_u64()
+            for c in 0..corners { out[i + 2 + c * 2] = 64 - out[i + 2 + c * 2] }
+            i += 2 + corners * 2
+        }
+    }
+    at
+}
+
+/// What the browser calls.
+@export("fold")
+pub fn fold(mut out: [u8], seed: u32) -> u32 { face(mut out, seed).to_u32() }
+
+test "every face fits and is well formed" (seed: u32) {
+    let out: [u8; 512] = [0; 512]
+    let used = face(mut out, seed)
+    assert used > 40 && used < 400
+    let i: u64 = 0
+    while i < used {
+        assert out[i] < 4
+        let corners = out[i + 1].to_u64()
+        assert corners >= 3
+        for c in 0..corners * 2 { assert out[i + 2 + c] <= 64 }
+        i += 2 + corners * 2
+    }
+    assert i == used
+}
+
+test "the same number gives the same face" (seed: u32) {
+    let a: [u8; 512] = [0; 512]
+    let b: [u8; 512] = [0; 512]
+    assert face(mut a, seed) == face(mut b, seed)
+    for i in 0..512u64 { assert a[i] == b[i] }
+}
+
+test "too small a sheet is never written past" (seed: u32) {
+    let out: [u8; 60] = [9; 60]
+    assert face(mut out, seed) <= 60
+}

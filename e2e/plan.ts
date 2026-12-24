@@ -41,6 +41,11 @@ try {
   await other.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
   await page.bringToFront()
   const pay = (one: typeof page) => one.getByRole("button", { name: COPY.plan.pay }).dispatchEvent("click").then(() => one.waitForURL(/checkout\.stripe\.com/, { timeout: 30_000 }))
+  // Paying by the app is chosen already, because one app is what she came to keep. She takes the plan for seven.
+  for (const one of [page, other]) {
+    check("one app comes with paying by the app", await one.getByRole("radio", { name: COPY.plan.names.each }).isChecked())
+    await one.getByRole("radio", { name: COPY.plan.names.seven }).dispatchEvent("click")
+  }
   await Promise.all([pay(page), pay(other)])
   const { customer } = await run("testing:owner", { slug })
   const sessions = await stripe.checkout.sessions.list({ customer, status: "open" })
@@ -95,7 +100,7 @@ try {
   const user = await run("testing:owner", { slug })
   subscription = user.subscription
   check("the plan is on", user.paying === true)
-  check(`Stripe has only the plan (${await quantities(user)})`, await quantities(user) === "pecu_plan_monthly x1")
+  check(`Stripe has only the plan (${await quantities(user)})`, await quantities(user) === "pecu_seven_monthly x1")
 
   // Six more fill the plan. The eighth has to ask.
   await run("testing:fill", { slug, count: 6 })
@@ -106,27 +111,59 @@ try {
   await page.getByText("7 days left").waitFor()
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
-  await sees("the eighth shows what it adds to the price", page, COPY.plan.oneMore(7))
+  await sees("the eighth shows what it adds to the price", page, COPY.plan.oneMore("$23.98"))
   await page.waitForTimeout(400)
   await shot("3-eighth")
-  check("nothing is charged before the yes", await quantities(user) === "pecu_plan_monthly x1")
+  check("nothing is charged before the yes", await quantities(user) === "pecu_seven_monthly x1")
   await page.getByRole("button", { name: COPY.plan.keepExtra }).tap()
-  await until("the yes adds one extra app on Stripe", async () => await quantities(user) === "pecu_extra_app_monthly x1, pecu_plan_monthly x1")
+  await until("the yes adds one extra app on Stripe", async () => await quantities(user) === "pecu_extra_app_monthly x1, pecu_seven_monthly x1")
   await until("the eighth has no end date", async () => await page.getByText("days left").count() === 0)
 
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
   await page.getByRole("button", { name: COPY.site.letGo }).tap()
-  await until("letting it go takes the extra off again", async () => await quantities(user) === "pecu_plan_monthly x1")
+  await until("letting it go takes the extra off again", async () => await quantities(user) === "pecu_seven_monthly x1")
   await until("and it has a week left", async () => await page.getByText("7 days left").count() > 0)
 
   // Ten kept apps, and four jobs that all want to tell Stripe at the same moment.
   await run("testing:fill", { slug, count: 3 })
   await Promise.all([1, 2, 3, 4].map(() => run("billing:settle", { user: user._id })))
-  await until("four changes at once still make one line of three extras", async () => await quantities(user) === "pecu_extra_app_monthly x3, pecu_plan_monthly x1")
+  await until("four changes at once still make one line of three extras", async () => await quantities(user) === "pecu_extra_app_monthly x3, pecu_seven_monthly x1")
+
+  // Ten kept apps on each of the others, and back. The change is made the way the sheet does it.
+  await page.goto(`${site}/dashboard`)
+  const switchTo = async (plan: "each" | "three" | "seven") => {
+    await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
+    await page.getByRole("radio", { name: COPY.plan.names[plan] }).dispatchEvent("click")
+    await shot(`4-switch-${plan}`)
+    await page.getByRole("button", { name: COPY.plan.switchTo(COPY.plan.names[plan]) }).tap()
+  }
+  await switchTo("three")
+  await until("ten apps on the plan for three", async () => await quantities(user) === "pecu_extra_app_monthly x7, pecu_three_monthly x1")
+  await sees("the sheet says what that costs", page, COPY.plan.total("$37.92"))
+  await page.reload()
+  await switchTo("each")
+  await until("and paying by the app", async () => await quantities(user) === "pecu_extra_app_monthly x10")
+  await sees("with its own total", page, COPY.plan.total("$39.90"))
+  check("the plan is known here too", (await run("testing:owner", { slug })).plan === "each")
+
+  // The last app goes: nothing is left to pay for.
+  await run("testing:dropKept", { slug })
+  await run("billing:settle", { user: user._id })
+  await until("without apps, paying by the app ends", async () => (await stripe.subscriptions.retrieve(subscription!)).status === "canceled")
+  await until("and Pecu knows", async () => (await run("testing:owner", { slug })).paying === false)
+
+  // Paying by the app keeps the one app that was paid for, and no other.
+  const again = await stripe.subscriptions.create({
+    customer: (await run("testing:owner", { slug })).customer, items: [{ price: (await stripe.prices.list({ lookup_keys: ["pecu_extra_app_monthly"] })).data[0]!.id, quantity: 1 }],
+    metadata: { app: "pecu", user: user._id, slug: eighth }
+  })
+  subscription = again.id
+  await until("one app paid for is one app kept", async () => (await run("testing:owner", { slug: eighth })).appExpiresAt > 4e15 && (await run("testing:owner", { slug })).appExpiresAt < 4e15, 20)
+  check("and Stripe still has one", await quantities({ subscription }) === "pecu_extra_app_monthly x1")
 
   await stripe.subscriptions.cancel(subscription!)
   await until("when the plan ends, kept apps get a week", async () => {
-    const left = (await run("testing:owner", { slug })).appExpiresAt - Date.now()
+    const left = (await run("testing:owner", { slug: eighth })).appExpiresAt - Date.now()
     return left > 6.9 * 86_400_000 && left < 7.1 * 86_400_000
   }, 15)
 } catch (error) {

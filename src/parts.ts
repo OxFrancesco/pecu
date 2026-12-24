@@ -51,15 +51,16 @@ export const WhatsApp = <M>(h: Html.H<M>) =>
 
 /** GitHub's mark, for the link to Pecu's own code. */
 export const GitHub = <M>(h: Html.H<M>) =>
-  h.svg.attrs({ viewBox: `0 0 ${SOURCE.width} ${SOURCE.height}`, "aria-hidden": "true" }).class("size-5 shrink-0 fill-current").children(h.path.attr("d", SOURCE.path))
+  h.svg.attrs({ viewBox: `0 0 ${SOURCE.width} ${SOURCE.height}`, "aria-hidden": "true" }).class("size-5 shrink-0 fill-current").children(SOURCE.parts.map(({ path }) => h.path.attr("d", path)))
 
-/** Who Pecu is built with. Pinned, it is always at the bottom of the screen, however many apps are above it, with the link to the code at its end. */
-export const Partners = <M>(h: Html.H<M>, options: { readonly pinned: boolean } = { pinned: true }) =>
-  h[options.pinned ? "footer" : "div"].class(options.pinned ? "built" : "built-loose").children(
-    h.nav.attr("aria-label", COPY.site.builtWith).class("partners").onMount(ShowPartners({})).children(
-      (options.pinned ? [...PARTNERS, SOURCE] : PARTNERS).map(({ name, link, width, height, size, brand, path }) =>
-        h.a.key(name).attrs({ href: link, target: "_blank", rel: "noreferrer", "aria-label": name }).style({ "--brand": brand, "--size": `${size}px` }).children(
-          h.svg.attrs({ viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }).children(h.path.attr("d", path))
+/** Who Pecu is built with, at the end of the landing page's first screen. */
+export const Partners = <M>(h: Html.H<M>) =>
+  h.div.class("built").children(
+    h.p.attr("id", "built-with").class("built-title").children(COPY.site.builtWith),
+    h.nav.attr("aria-labelledby", "built-with").class("partners").onMount(ShowPartners({})).children(
+      PARTNERS.map(({ name, link, width, height, size, parts }) =>
+        h.a.key(name).attrs({ href: link, target: "_blank", rel: "noreferrer", "aria-label": name }).style({ "--size": `${size}px` }).children(
+          h.svg.attrs({ viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }).children(parts.map(({ path, colour }) => h.path.attrs({ d: path, "data-colour": colour })))
         )
       )
     )

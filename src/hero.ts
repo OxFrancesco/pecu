@@ -6,11 +6,13 @@ import type { Picture } from "../shared/art.ts"
 import { loadPicture } from "./card.ts"
 import { calm, CELL, clock, lightness, makeBoard, makeSwarm, packed, type Swarm } from "./dots.ts"
 
-/** Two steps, each a change of legs. */
-const STEPS = 4
-const STEP = 0.15
-const STRIDE = 7
+/** Each step is a change of legs. It walks on the spot, and the ground and what trails behind it go by. */
+const STEP = 0.24
+/** Cells the ground passes in a second. */
+const PACE = 15
 const DAWN = 1.1
+/** Drawings a second. It is paper, so it moves like it. */
+const FRAMES = 1 / 24
 
 /** The mascot in cells: 1 is ink, 2 is ink on every other dot, 3 is bare ground kept free around it. */
 const mascotCells = (size: number, turned: boolean): Uint8Array => {
@@ -58,8 +60,8 @@ const mascotCells = (size: number, turned: boolean): Uint8Array => {
 }
 
 /**
- * The top of the landing page: the mascot walks in out of a light made of dots, and stops. Behind it trail the dots it is made
- * of. When someone picks an idea they become that app's picture. Nothing moves after that until another idea is picked.
+ * The top of the landing page: the mascot walks in out of a light made of dots, and goes on walking. Behind it trail the dots it
+ * is made of. When someone picks an idea they become that app's picture, and it takes that along. It rests while nobody sees it.
  */
 const hero = (node: HTMLElement) => {
   let stopped = false
@@ -68,12 +70,17 @@ const hero = (node: HTMLElement) => {
   let size = 0
   let poses: ReadonlyArray<Uint8Array> = []
   let glow = new Float32Array(0)
-  let trail: ReadonlyArray<number> = []
-  let resting: ReadonlyArray<number> = []
-  let swarm: { readonly dots: Swarm; readonly from: number; readonly to: ReadonlyArray<number> } | null = null
+  /** The light, once it is all there: the same for every drawing. */
+  let sky: Uint32Array | null = null
+  /** The picture it takes along. Null: the dots of its trail. */
+  let load: ReadonlyArray<number> | null = null
+  let swarm: { readonly dots: Swarm; readonly from: number; readonly to: ReadonlyArray<number> | null } | null = null
   let ink = 0
   let began = calm() ? -Infinity : clock()
   let art: string | null = null
+  let seen = true
+  let drawn = 0
+  const still = calm()
 
   /** The mascot's feet are on the horizon, and there is a little water or ground in front of it. */
   const ground = () => board.height - (size > 60 ? 22 : 15)
@@ -102,28 +109,45 @@ const hero = (node: HTMLElement) => {
           const dy = (line - y) / tall
           const far = Math.sqrt(dx * dx + dy * dy)
           glow[at] = (Math.exp(-far * far * 2.6) * 0.8 + Math.exp(-far * 1.9) * 0.1 - 0.05) * edge
-        } else if (y > line + 1) {
-          // What it throws on the ground: broken lines, shorter and fewer the closer they are.
-          const down = (y - line) / (height - line)
-          const row = Math.floor((y - line) / 3)
-          const piece = chance(row * 131 + Math.floor((x + chance(row) * 40) / (7 + row * 2)) * 17)
-          const bright = Math.exp(-dx * dx * (3 + down * 9)) * (1 - down) ** 1.2
-          glow[at] = (y - line) % 3 === 0 && piece < bright * 1.15 ? 0.55 + bright * 0.4 : 0
         }
       }
     }
-    // Low behind its back foot, thinner the further away.
-    const dots: Array<number> = []
-    for (let n = 0; n < size * 9; n++) {
-      const far = chance(n) ** 1.7
-      const x = Math.round(cx - size * (0.42 + far * 1.5))
-      if (chance(n + 9000) > smooth(0, 26, x)) continue
-      dots.push(x, Math.round(line - 2 - chance(n + 4000) ** 1.6 * size * (0.16 + far * 0.3)))
-    }
-    trail = dots
-    resting = trail
+    sky = null
+    load = null
     swarm = null
     ink = packed(getComputedStyle(node).color)
+  }
+
+  /** What the light throws on the ground: broken lines, shorter and fewer the closer they are, and they go by. */
+  const drawGround = (time: number, lit: number, plot: (x: number, y: number) => void) => {
+    const { width, height } = board
+    const { x: cx } = middle()
+    const line = ground()
+    const wide = Math.min(size * 3.4, width * 0.6)
+    for (let y = line + 3, row = 1; y < height; y += 3, row++) {
+      const down = (y - line) / (height - line)
+      const passed = Math.floor(time * PACE * (1 + row * 0.12)) + chance(row) * 40
+      for (let x = 0; x < width; x++) {
+        const dx = (x - cx) / wide
+        const bright = Math.exp(-dx * dx * (3 + down * 9)) * (1 - down) ** 1.2 * lit
+        const piece = chance(row * 131 + Math.floor((x + passed) / (7 + row * 2)) * 17)
+        if (piece < bright * 1.15 && 0.55 + bright * 0.4 > threshold(x, y)) plot(x, y)
+      }
+    }
+  }
+  /** The dots behind its back foot. They stay where they fell, so they get further away, and thin out. */
+  const trailAt = (time: number): Array<number> => {
+    const { x: cx } = middle()
+    const line = ground()
+    const cells: Array<number> = []
+    for (let n = 0; n < size * 12; n++) {
+      const far = (chance(n) + time * PACE / (size * 1.5)) % 1
+      if (chance(n + 7000) < far * 0.92) continue
+      const x = Math.round(cx - size * (0.42 + far * 1.5))
+      if (chance(n + 9000) > smooth(0, 26, x)) continue
+      cells.push(x, Math.round(line - 2 - chance(n + 4000) ** 1.6 * size * (0.16 + far * 0.3)))
+    }
+    return cells
   }
 
   /** The picked idea's picture, once it is here. */
@@ -150,45 +174,56 @@ const hero = (node: HTMLElement) => {
     frame = 0
     if (stopped) return
     const now = clock()
+    // Drawn about as often as a paper toy moves. Dots on the move get every frame.
+    if (swarm === null && now - drawn < FRAMES && drawn !== 0) return run()
+    drawn = now
+    const time = still ? 0 : now
     const { width, height, pixels } = board
     const { x: cx, y: cy } = middle()
-    pixels.fill(0)
-    const since = now - began
-    const dawn = clamp(since / DAWN)
+    const dawn = clamp((now - began) / DAWN)
     const lit = 1 - (1 - dawn) ** 3
-    for (let y = 0, at = 0; y < height; y++) {
-      for (let x = 0; x < width; x++, at++) {
-        // It opens from the middle outwards.
-        const reach = Math.hypot((x - cx) / width, (y - cy) / height / 1.6)
-        if (glow[at]! * clamp((lit * 1.3 - reach) * 3) > threshold(x, y)) pixels[at] = ink
-      }
-    }
-    const plot = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < width && y < height) pixels[y * width + x] = ink }
-    const clear = (cells: ReadonlyArray<number>) => {
-      for (let at = 0; at < cells.length; at += 2) {
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-          const x = cells[at]! + dx
-          const y = cells[at + 1]! + dy
-          if (x >= 0 && y >= 0 && x < width && y < height) pixels[y * width + x] = 0
+    if (sky !== null) pixels.set(sky)
+    else {
+      pixels.fill(0)
+      for (let y = 0, at = 0; y < height; y++) {
+        for (let x = 0; x < width; x++, at++) {
+          // It opens from the middle outwards.
+          const reach = Math.hypot((x - cx) / width, (y - cy) / height / 1.6)
+          if (glow[at]! * clamp((lit * 1.3 - reach) * 3) > threshold(x, y)) pixels[at] = ink
         }
       }
+      if (dawn === 1) sky = pixels.slice()
     }
-    const step = Math.min(STEPS, Math.floor(since / STEP) - 1)
-    const back = (STEPS - Math.max(0, step)) * STRIDE
-    if (swarm !== null) {
-      if (swarm.dots.draw(now - swarm.from, plot)) {
-        resting = swarm.to
-        swarm = null
-      }
+    const plot = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < width && y < height) pixels[y * width + x] = ink }
+    drawGround(time, lit, plot)
+    const step = Math.floor(time / STEP)
+    const lift = still || time / STEP - step < 0.5 ? 0 : 1
+    const back = Math.round((1 - lit) * 30)
+    if (swarm !== null && swarm.dots.draw(now - swarm.from, plot)) {
+      load = swarm.to
+      swarm = null
     }
     if (swarm === null) {
-      if (resting !== trail) clear(resting)
-      for (let at = 0; at < resting.length; at += 2) if (resting !== trail || chance(at) < lit) plot(resting[at]! - (resting === trail ? back : 0), resting[at + 1]!)
+      if (load === null) {
+        const cells = trailAt(time)
+        for (let at = 0; at < cells.length; at += 2) if (chance(at) < lit) plot(cells[at]! - back, cells[at + 1]!)
+      } else {
+        // It hops along a moment after the feet do.
+        const hop = lift === 1 && step % 2 === 0 ? 1 : 0
+        for (let at = 0; at < load.length; at += 2) {
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+            const x = load[at]! + dx
+            const y = load[at + 1]! + dy - hop
+            if (x >= 0 && y >= 0 && x < width && y < height) pixels[y * width + x] = 0
+          }
+        }
+        for (let at = 0; at < load.length; at += 2) plot(load[at]!, load[at + 1]! - hop)
+      }
     }
     const side = size + 6
-    const pose = poses[step % 2 === 1 && step < STEPS ? 1 : 0]
+    const pose = poses[step % 2]
     const left = Math.round(cx - size * 0.52) - 3 - back
-    const top = Math.round(cy - size / 2) - 3 - (step % 2 === 1 ? 1 : 0)
+    const top = Math.round(cy - size / 2) - 3 - lift
     if (pose !== undefined) {
       for (let y = 0; y < side; y++) {
         for (let x = 0; x < side; x++) {
@@ -201,28 +236,29 @@ const hero = (node: HTMLElement) => {
       }
     }
     board.show()
-    if (dawn < 1 || step < STEPS || swarm !== null) run()
+    if (!still) run()
   }
-  const run = () => { if (frame === 0 && !stopped) frame = requestAnimationFrame(draw) }
+  const run = () => { if (frame === 0 && !stopped && seen && !document.hidden) frame = requestAnimationFrame(draw) }
 
-  const go = (to: ReadonlyArray<number>) => {
-    if (calm()) {
-      resting = to
-      swarm = null
-    } else {
-      swarm = { dots: makeSwarm(resting, to, { travel: 0.3, spread: 0.12, bend: 12 }), from: clock(), to }
+  const go = (to: ReadonlyArray<number> | null) => {
+    if (still) {
+      load = to
+      return draw()
     }
+    // The trail is somewhere else by the time they land.
+    const from = load ?? trailAt(clock())
+    swarm = { dots: makeSwarm(from, to ?? trailAt(clock() + 0.42), { travel: 0.3, spread: 0.12, bend: 12 }), from: clock(), to }
     run()
   }
   const set = (name: string | null) => {
     if (name === art) return
     art = name
     picture = null
-    if (name === null) return go(trail)
+    if (name === null) return go(null)
     void loadPicture(name).then((loaded) => {
       if (stopped || art !== name) return
       picture = loaded
-      go(loaded === null ? trail : cellsOf(loaded))
+      go(loaded === null ? null : cellsOf(loaded))
     })
   }
 
@@ -230,9 +266,10 @@ const hero = (node: HTMLElement) => {
   const again = () => {
     make()
     began = -Infinity
-    if (picture !== null) resting = cellsOf(picture)
+    if (picture !== null) load = cellsOf(picture)
     // At once, so there is never an empty frame: a phone's keyboard changes the height too.
     cancelAnimationFrame(frame)
+    drawn = 0
     draw()
   }
   make()
@@ -246,6 +283,12 @@ const hero = (node: HTMLElement) => {
     again()
   })
   sized.observe(node)
+  const watching = new IntersectionObserver(([entry]) => {
+    seen = entry?.isIntersecting ?? true
+    run()
+  })
+  watching.observe(node)
+  document.addEventListener("visibilitychange", run)
   const themes = new MutationObserver(again)
   themes.observe(document.documentElement, { attributeFilter: ["class"] })
   return {
@@ -255,6 +298,8 @@ const hero = (node: HTMLElement) => {
       cancelAnimationFrame(frame)
       sized.disconnect()
       themes.disconnect()
+      watching.disconnect()
+      document.removeEventListener("visibilitychange", run)
       board.canvas.remove()
     }
   }

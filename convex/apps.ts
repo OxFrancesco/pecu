@@ -1,5 +1,5 @@
 import { v } from "convex/values"
-import { INCLUDED_APPS } from "../shared/plan"
+import { planOf } from "../shared/plan"
 import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
@@ -22,6 +22,9 @@ const cleanRequest = (text: string): string => {
 
 const isPaying = async (ctx: MutationCtx, user: Id<"users"> | null | undefined): Promise<boolean> =>
   user != null && (await ctx.db.get(user))?.paying === true
+
+/** How many apps someone's plan keeps for its price. */
+const includedFor = async (ctx: MutationCtx, user: Id<"users">): Promise<number> => planOf((await ctx.db.get(user))?.plan).included
 
 const spend = async (ctx: MutationCtx, who: string, user: Id<"users"> | null | undefined) => {
   const mine = await limits.limit(ctx, "buildPerPerson", { key: who })
@@ -60,7 +63,7 @@ const create = async (ctx: MutationCtx, options: { request: string; ownerHash: s
   const slug = newSlug()
   const user = options.user ?? null
   // On the plan the first apps stay by themselves. One that would cost extra stays only when its maker says so.
-  const stays = user !== null && await isPaying(ctx, user) && await keptBy(ctx, user) < INCLUDED_APPS
+  const stays = user !== null && await isPaying(ctx, user) && await keptBy(ctx, user) < await includedFor(ctx, user)
   const expiresAt = stays ? NEVER : Date.now() + LIFE
   const appId = await ctx.db.insert("apps", {
     slug,
@@ -236,7 +239,7 @@ export const mayKeep = internalMutation({
     if (!(await isPaying(ctx, user))) return { kind: "plan" as const }
     if (app.kept === true) return { kind: "already" as const, user }
     // Nothing that costs more happens before its maker has seen the price and said yes.
-    if (await keptBy(ctx, user) >= INCLUDED_APPS && !extra) return { kind: "extra" as const }
+    if (await keptBy(ctx, user) >= await includedFor(ctx, user) && !extra) return { kind: "extra" as const }
     const keptAt = Math.max(Date.now(), (app.keptAt ?? 0) + 1)
     await ctx.db.patch(app._id, { ownerId: user, keptAt })
     await expireAt(ctx, app, NEVER)

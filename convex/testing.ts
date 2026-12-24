@@ -59,6 +59,20 @@ export const fill = internalMutation({
   }
 })
 
+/** The maker of an app keeps none of theirs any more. */
+export const dropKept = internalMutation({
+  args: { slug: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug }) => {
+    const owner = (await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique())?.ownerId
+    if (owner === undefined) throw new Error("Nobody owns that one")
+    for (const app of await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", owner).eq("kept", true)).take(100)) {
+      await ctx.db.patch(app._id, { kept: false, expiresAt: Date.now() + LIFE })
+    }
+    return null
+  }
+})
+
 /** Puts out other code as the app's new version. */
 export const replace = internalMutation({
   args: { slug: v.string(), js: v.string(), css: v.string() },

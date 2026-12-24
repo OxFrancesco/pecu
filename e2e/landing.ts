@@ -39,11 +39,20 @@ const reading = async () => {
   check("the partners are on the first screen", await page.locator(".landing .partners > a").count() === 4 && await page.evaluate("document.querySelector('.landing .partners').getBoundingClientRect().bottom <= innerHeight") as boolean)
   await page.getByRole("link", { name: SAY.pricing }).click()
   await page.waitForTimeout(1200)
-  check("Pricing goes to the price", await page.getByRole("heading", { name: SAY.keep.price }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())
+  check("Pricing goes to the price", await page.getByText(COPY.plan.names.seven, { exact: true }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())
   await page.getByRole("button", { name: SAY.keep.view }).click()
-  await page.getByRole("dialog").waitFor({ timeout: 4000 }).then(async () => check("View plan shows the price before signing in", (await page.getByRole("dialog").innerText()).includes(COPY.plan.price)), () => check("View plan shows the price before signing in", false))
+  await page.getByRole("dialog").waitFor({ timeout: 4000 }).then(async () => {
+    const text = await page.getByRole("dialog").innerText()
+    check("Choose a plan shows the prices before signing in", [COPY.plan.prices.each, COPY.plan.prices.three, COPY.plan.prices.seven].every((price) => text.includes(price)) && await page.getByRole("radio").count() === 2)
+  }, () => check("Choose a plan shows the prices before signing in", false))
+  check("as many folded cards as apps", (await page.locator(".kept-row").evaluateAll((all) => all.map((one) => one.children.length))).join() === "1,3,7")
   await page.keyboard.press("Escape")
   await page.waitForTimeout(600)
+  // The mascot goes on walking.
+  await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
+  const steps = new Set<string>()
+  for (let at = 0; at < 8; at++) { steps.add(await page.evaluate("document.querySelector('.hero-dots canvas').toDataURL()") as string); await page.waitForTimeout(170) }
+  check("the mascot keeps walking", steps.size >= 6, `${steps.size} different pictures`)
   await page.locator(".one-bill").evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
   await page.locator('.one-bill[data-state="after"]').waitFor({ timeout: 7000 }).then(() => check("the bill gets its tip", true), () => check("the bill gets its tip", false))
   check("and keeps the pizza", await page.locator(".one-bill .bill-item[data-picked]").innerText() === "Pizza" && await page.locator(".one-bill .bill-tip").isVisible())
@@ -136,7 +145,7 @@ const calmly = async () => {
     await page.setViewportSize({ width, height: 800 })
     await page.waitForTimeout(200)
     // What is cut off at the edge doesn't make the page wider, so each part is measured too.
-    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .bill, .landing-words, .landing-price, .landing-form, .landing-nav > a")].filter((one) => one.getBoundingClientRect().right > innerWidth - (one.matches(".landing-source") ? 0 : 8)).map((one) => one.className))
+    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .price, .bill, .landing-words, .landing-price, .landing-form, .landing-nav > a")].filter((one) => one.getBoundingClientRect().right > innerWidth - (one.matches(".landing-source") ? 0 : 8)).map((one) => one.className))
     check(`nothing is wider than ${width}`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth") && out.length === 0, out.join())
   }
   await context.close()

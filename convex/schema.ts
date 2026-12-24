@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
+export const planId = v.union(v.literal("each"), v.literal("three"), v.literal("seven"))
 export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.literal("fixing"))
 
 export default defineSchema({
@@ -9,6 +10,10 @@ export default defineSchema({
     customer: v.optional(v.string()),
     subscription: v.optional(v.string()),
     paying: v.optional(v.boolean()),
+    /** Which one, from shared/plan.ts. */
+    plan: v.optional(planId),
+    /** The number their paper face is folded from. */
+    face: v.optional(v.number()),
     /** Set once they cancel: when the paid time runs out. */
     endsAt: v.optional(v.union(v.number(), v.null())),
     /** The one job that may touch their plan on Stripe right now, and until when. */

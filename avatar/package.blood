@@ -1,0 +1,5 @@
+Package {
+    name: "avatar"
+    caps: []
+    ffi: Ffi { symbols: ["fold"] }
+}
