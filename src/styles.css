@@ -5,6 +5,10 @@
 @source "../runtime/kit.ts";
 @source "../runtime/icons.ts";
 
+/* The page is an app: it doesn't bounce or reload when a finger pulls past its end. Everything on it is live anyway. */
+html { overscroll-behavior: none; }
+.home { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
 @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
 
 /* An app being changed. The mark in its bar unfolds and folds up again, and makes room for itself while it does. */
@@ -71,6 +75,47 @@
 .pass-small[data-folding] > .dots { visibility: hidden; }
 .pass-small[data-folding]::after { display: none; }
 @media (hover: hover) and (pointer: fine) { .group:hover > .pass-small { transform: translateY(-3px); } }
+
+/* Cards that can be held. The finger writes `translate`, so that never has a transition on the one that is held. The others
+   make room, and the lift is a scale of its own. */
+.cards > li { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: scale var(--duration-press) var(--ease-out), opacity var(--duration-ui) var(--ease-out); }
+.cards > li > a, .cards > li > a * { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* For a keyboard, a screen reader and a mouse. A finger holds the card, so there the button takes no taps. */
+.cards > li > .card-more { position: absolute; z-index: 1; top: 0.375rem; inset-inline-end: 0.375rem; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-out); }
+/* The card is black in both themes, so the ring on it is white. */
+.cards > li > .card-more:focus-visible { opacity: 1; outline-color: var(--pass-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .cards > li > .card-more { pointer-events: auto; }
+  .cards:not([data-sorting]) > li:hover > .card-more { opacity: 1; }
+}
+/* Dragging does the same, so these show only to someone who gets to them with a keyboard. */
+.card-settings .by-key:not(:focus-visible) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cards > li[data-lifted] { scale: 1.05; }
+.cards > li[data-lifted], .cards > li[data-moving] { z-index: 3; }
+.cards > li[data-lifted] > a { scale: 1; }
+.cards > li > a > .pass-small { transition: transform var(--duration-ui) var(--ease-out), box-shadow var(--duration-ui) var(--ease-out); }
+.cards > li[data-lifted] > a > .pass-small { transform: none; box-shadow: 0 14px 28px -10px oklch(0 0 0 / 0.45); }
+.cards[data-sorting] { cursor: grabbing; }
+.cards[data-sorting] > li:not([data-moving]) { transition: translate var(--duration-ui) var(--ease-in-out); }
+/* While one card's settings are open, everything but that card steps back. */
+.cards[data-open] > li:not([data-lifted]), .home:has(.cards[data-open]) > header, .home:has(.cards[data-open]) form { opacity: 0.35; }
+.home form, .home > header { transition: opacity var(--duration-ui) var(--ease-out); }
+.card-settings {
+  transform-origin: var(--transform-origin);
+  transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
+}
+.card-settings[data-starting-style], .card-settings[data-ending-style] { opacity: 0; scale: 0.95; }
+.card-settings[data-ending-style] { transition-duration: var(--duration-exit); }
+/* The big card gives when it is pulled. Up and down stays with the page. It has a layer of its own: without one a phone draws
+   the whole card and its shadow again for every step, while its dots are turning too. */
+.toss { will-change: transform; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.toss > .pass { transition: scale var(--duration-press) var(--ease-out); }
+.toss[data-lifted] > .pass { scale: 1.03; }
+@media (prefers-reduced-motion: reduce) {
+  .cards > li[data-lifted], .toss[data-lifted] > .pass { scale: 1; }
+  .cards[data-sorting] > li:not([data-moving]) { transition: none; }
+  .card-settings[data-starting-style], .card-settings[data-ending-style] { scale: 1; }
+}
 
 /* The mascot stands on the card's top edge and comes up from there. It is in front of the card and cut off at its edge, not
    behind it: over something that moves, a browser layers the whole live card again, and a slow one shows it half drawn. It

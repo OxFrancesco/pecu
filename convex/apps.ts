@@ -3,8 +3,8 @@ import { INCLUDED_APPS } from "../shared/plan"
 import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
-import { internalMutation, internalQuery, mutation, type MutationCtx, query } from "./_generated/server"
-import { LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, whoIs } from "./lib"
+import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
+import { LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
@@ -115,20 +115,55 @@ export const askChange = mutation({
   }
 })
 
+/** Everything someone made that is still there, the newest first. */
+const appsOf = async (ctx: QueryCtx, who: Who): Promise<ReadonlyArray<Doc<"apps">>> => {
+  const byDevice = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).order("desc").take(30)
+  const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(60)
+  const all = new Map([...byDevice.filter((app) => app.ownerId === undefined), ...byUser].map((app) => [app._id, app]))
+  return [...all.values()].filter((app) => app.expiresAt > Date.now()).sort((a, b) => b._creationTime - a._creationTime)
+}
+const orderOf = (ctx: QueryCtx, owner: string) => ctx.db.query("orders").withIndex("by_owner", (q) => q.eq("owner", owner)).unique()
+
 export const mine = query({
   args: { key: v.string() },
   returns: v.array(v.object({
     slug: v.string(), title: v.string(), status: v.string(), expiresAt: v.number(), art: v.union(v.string(), v.null()),
     /** It works, and a change to it is being made. */
-    changing: v.boolean()
+    changing: v.boolean(),
+    guarded: v.boolean(),
+    kept: v.boolean()
   })),
   handler: async (ctx, { key }) => {
     const who = await whoIs(ctx, key)
-    const byDevice = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).order("desc").take(30)
-    const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(60)
-    const all = new Map([...byDevice.filter((app) => app.ownerId === undefined), ...byUser].map((app) => [app._id, app]))
-    return [...all.values()].filter((app) => app.expiresAt > Date.now()).sort((a, b) => b._creationTime - a._creationTime).slice(0, 40)
-      .map(({ slug, title, status, expiresAt, art, step, current }) => ({ slug, title, status, expiresAt, art: art ?? null, changing: step !== null && current !== null }))
+    // Someone who just signed in still has the order they made before.
+    const order = (who.user === null ? null : await orderOf(ctx, userHash(who.user))) ?? await orderOf(ctx, who.device)
+    const place = new Map(order?.slugs.map((slug, at) => [slug, at]))
+    // Newer ones come first, and the oldest of someone with many stay last.
+    const placeOf = (app: Doc<"apps">) => place.get(app.slug) ?? (app._creationTime > (order?.at ?? 0) ? -1 : place.size)
+    return [...await appsOf(ctx, who)].sort((a, b) => placeOf(a) - placeOf(b)).slice(0, 40)
+      .map(({ slug, title, status, expiresAt, art, step, current, guarded }) => ({
+        slug, title, status, expiresAt, art: art ?? null, changing: step !== null && current !== null, guarded: guarded === true, kept: expiresAt === NEVER
+      }))
+  }
+})
+
+/** Puts someone's apps in the order they dragged them into. */
+export const arrange = mutation({
+  args: { key: v.string(), slugs: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { key, slugs }) => {
+    if (slugs.length > 40) throw sorry("That didn't work. Reload the page and try again.")
+    const who = await whoIs(ctx, key)
+    const own = new Set((await appsOf(ctx, who)).map((app) => app.slug))
+    const order = [...new Set(slugs)].filter((slug) => own.has(slug))
+    // Anyone can make up a device key, so one with no apps gets nothing written, not even a count of its tries.
+    if (order.length === 0) throw sorry("Only the person who made this can do that.")
+    const owner = who.user === null ? who.device : userHash(who.user)
+    if (!(await limits.limit(ctx, "arrange", { key: owner })).ok) throw sorry("Slow down a little.")
+    const before = await orderOf(ctx, owner)
+    if (before === null) await ctx.db.insert("orders", { owner, slugs: order, at: Date.now() })
+    else await ctx.db.patch(before._id, { slugs: order, at: Date.now() })
+    return null
   }
 })
 

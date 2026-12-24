@@ -45,6 +45,15 @@ export default defineSchema({
     spaceId: v.optional(v.string())
   }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_owner_user", ["ownerId", "kept"]).index("by_space", ["spaceId"]),
 
+  /** The order someone dragged their apps into. Apart from `apps`, so moving a card is no news to the people inside one. */
+  orders: defineTable({
+    /** `user:` and the account's id, or the SHA-256 of a device key. */
+    owner: v.string(),
+    slugs: v.array(v.string()),
+    /** When. An app that isn't in it is either newer than this or was too far down the list. */
+    at: v.number()
+  }).index("by_owner", ["owner"]),
+
   /** How much is in each app. Apart from `apps`, so a new row doesn't send everyone the app's code again. */
   counts: defineTable({
     appId: v.id("apps"),

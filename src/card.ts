@@ -248,11 +248,13 @@ export const liveCard = (node: HTMLElement, options: {
     if (stopped || !seen || document.hidden) return
     const now = clock()
     // Thirty frames a second is enough for a slow drift. Dots on the move get every frame.
-    if (swarm !== null || now - drawn > 0.03) {
+    const due = swarm !== null || now - drawn > 0.03
+    if (due) {
       drawn = now
       draw(now)
     }
-    if (!settled() && !(face === "nothing" && swarm === null)) frame = requestAnimationFrame(step)
+    // A picture that came since the last drawing has to be drawn before the card may rest.
+    if (!due || (!settled() && !(face === "nothing" && swarm === null))) frame = requestAnimationFrame(step)
   }
   const run = () => {
     if (frame === 0 && !stopped) frame = requestAnimationFrame(step)

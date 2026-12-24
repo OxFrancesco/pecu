@@ -3,6 +3,7 @@ import { BrowserHost } from "@effect/ui/html"
 import { Cause, Effect, Layer, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as Bridge from "./bridge.ts"
+import { listenToFingers } from "./touch.ts"
 
 // Everything a generated app may import. The builder refuses any other module.
 export { Command, Subscription, UiSchema, UiStruct } from "@effect/ui"
@@ -123,6 +124,7 @@ export const start = (app: unknown) => {
     if (!String(message).startsWith("ResizeObserver loop")) Bridge.reportCrash(error ?? message)
   })
   globalThis.addEventListener("unhandledrejection", (event) => Bridge.reportCrash((event as PromiseRejectionEvent).reason))
+  listenToFingers()
   const container = document.getElementById("app")!
   const provided = layers.reduce((all, layer) => Layer.merge(all, layer), Layer.empty as Layer.Layer<any>)
   Effect.gen(function*() {

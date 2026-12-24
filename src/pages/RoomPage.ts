@@ -14,6 +14,8 @@ import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SignIn } from "../parts/SignIn.ts"
 import { savePicture } from "../picture.ts"
 import { AppRoute } from "../routes.ts"
+import { linkTo, sendLink } from "../share.ts"
+import { TossCard } from "../gestures.ts"
 import { loadAssets, RunApp } from "../RunApp.ts"
 
 const Person = Schema.Struct({ id: Schema.String, name: Schema.String })
@@ -134,18 +136,8 @@ class ConfirmPayment extends Command.Service<ConfirmPayment>()("room/ConfirmPaym
   }))
 }
 
-const linkTo = (slug: string) => `${globalThis.location.origin}/a/${slug}`
-
-/** A phone has its own way to send a link to someone. Everywhere else it goes on the clipboard. */
 const SendLink = Command.make("SendLink", { args: { slug: Schema.String, title: Schema.String } }, ({ slug, title }) =>
-  Effect.promise(async () => {
-    const url = linkTo(slug)
-    if (typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches) {
-      const sent = await navigator.share({ url, ...(title === "" ? {} : { title }) }).then(() => true, (error: unknown) => error instanceof Error && error.name === "AbortError")
-      if (sent) return false
-    }
-    return navigator.clipboard.writeText(url).then(() => true, () => false)
-  }).pipe(Effect.map((copied) => RoomMessage.CompletedShare({ copied }))))
+  Effect.promise(() => sendLink(slug, title)).pipe(Effect.map((copied) => RoomMessage.CompletedShare({ copied }))))
 
 const SaveCard = Command.make("SaveCard", { args: { title: Schema.String, art: Schema.NullOr(Schema.String), slug: Schema.String } }, ({ art, slug, title }) =>
   Effect.promise(() => savePicture({ title, art, link: linkTo(slug) }).catch(() => undefined)).pipe(Effect.as(RoomMessage.CompletedAction())))
@@ -250,7 +242,7 @@ const lobby = RoomDef.fragment((h, room: Room, written: number, model: Lobby) =>
   // Coming in from the shine, the form waits for the light to pass.
   const under = "under flex w-full max-w-sm flex-col gap-4 px-6"
   return h.main.key("lobby").attr("id", "lobby").class("lobby absolute inset-x-0 -top-14 bottom-0 flex flex-col items-center gap-6 overflow-x-hidden overflow-y-auto bg-background pt-18 pb-10").children(
-    h.div.class("relative z-0").children(
+    h.div.class("toss relative z-0").onMount(TossCard({}).pipe(Mount.map(() => RoomMessage.ToggledCode()))).children(
       Walker(h, { out: phase === "writing" || phase === "testing" || phase === "fixing" }),
       Pass(h, {
         art: room.art,
@@ -305,7 +297,7 @@ const shareSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Lobby)
     title: COPY.site.share,
     onClose: RoomMessage.ClosedSheet(),
     children: [
-      h.div.class("flex justify-center pt-1 pb-2").children(
+      h.div.class("toss mx-auto w-fit pt-1 pb-2").attr("data-swipe-ignore", "").onMount(TossCard({}).pipe(Mount.map(() => RoomMessage.ToggledCode()))).children(
         Pass(h, {
           art: room.art, phase: "ready", written: 1, code: model.code ? linkTo(h.props.slug) : null, title: room.title, detail: timeLeft(room.expiresAt, model.now)
         })

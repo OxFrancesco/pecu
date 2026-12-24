@@ -33,7 +33,7 @@ export const phone = async (name: string, options: { readonly passkeys?: boolean
   const page = await context.newPage()
   if (options.passkeys !== false) await fingerprint(context, page)
   page.on("pageerror", (error) => problems.push(`${name}: ${error.message.slice(0, 300)}`))
-  page.on("console", (message) => { if (message.type() === "error" && message.location().url.startsWith(site)) log(`${name} console: ${message.text().slice(0, 200)}`) })
+  page.on("console", (message) => { if (message.type() === "error" && message.location().url.startsWith(site)) log(`${name} console: ${message.text().slice(0, 200)} ${message.location().url.slice(site.length, site.length + 80)}`) })
   return { context, page }
 }
 export const fingerprint = async (context: BrowserContext, page: Page) => {

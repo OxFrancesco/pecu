@@ -55,8 +55,12 @@ export const IconButton = <M>(h: Html.H<M>, options: {
     disabled: options.disabled,
     className: options.variant === "destructive" ? "text-destructive-text hover:text-destructive-text" : undefined
   })
-    .attrs({ "aria-label": options.label, title: options.label })
+    // In a row this is what a swipe does. Only the trash can: other red buttons may mean something else.
+    .attrs({ "aria-label": options.label, title: options.label, "data-swipe-delete": options.icon === "trash" ? "" : undefined })
     .children(Icon(h, { name: options.icon }))
+
+/** Clear of the bar a phone draws at its bottom edge. As a style: an app made before today has no class for it. */
+const above = (space: string) => `calc(${space} + env(safe-area-inset-bottom, 0px))`
 
 /** The whole screen: one column, with an optional bar of actions fixed at the bottom. */
 export const Page = <M, C extends View.Children<M>, F extends View.Children<M> = readonly []>(h: Html.H<M>, options: {
@@ -65,7 +69,7 @@ export const Page = <M, C extends View.Children<M>, F extends View.Children<M> =
 }) =>
   h.main.class("mx-auto flex min-h-dvh w-full max-w-xl flex-col").children(
     h.div.class("flex flex-1 flex-col gap-6 px-4 pt-4 pb-8").children(options.children),
-    options.footer !== undefined && h.div.class("sticky bottom-0 bg-linear-to-t from-background from-70% to-transparent px-4 pt-6 pb-4").children(
+    options.footer !== undefined && h.div.class("sticky bottom-0 bg-linear-to-t from-background from-70% to-transparent px-4 pt-6 pb-4").style({ paddingBottom: above("1rem") }).children(
       h.div.class("flex items-center gap-2 *:flex-1").children(options.footer)
     )
   )
@@ -105,7 +109,7 @@ export const Row = <M, L extends View.Children<M> = readonly [], T extends View.
     h.span.class(cx("font-medium", options.done === true && "text-muted-foreground line-through")).children(options.title),
     options.detail !== undefined && options.detail !== "" && h.span.class("text-xs text-muted-foreground").children(options.detail)
   )
-  return h.li.key(options.key).class(cx("arrive flex min-h-14 items-center gap-3 pr-3", options.selected === true && "bg-accent")).children(
+  return h.li.key(options.key).attr("data-row", "").class(cx("arrive flex min-h-14 items-center gap-3 pr-3", options.selected === true && "bg-accent")).children(
     options.onPress === undefined
       ? h.div.class("flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4").children(...(options.leading ?? []), text)
       : ButtonPart(h, { onPress: options.onPress })
@@ -203,12 +207,15 @@ interface Segments<M> {
 }
 
 /** Two to four views to switch between. The label is only for screen readers. The highlight slides to the picked one. */
-export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => {
+export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => segments(h, options, true)
+
+/** `pages`: they switch between parts of the page, so a swipe across it does too. */
+const segments = <M>(h: Html.H<M>, options: Segments<M>, pages: boolean) => {
   const picked = options.options.findIndex((option) => option.value === options.value)
   const count = Math.max(1, options.options.length)
   // Five words don't fit side by side on a phone, so more than four wrap onto lines of their own size.
   if (count > 4) {
-    return h.div.attrs({ role: "group", "aria-label": options.label }).class("flex flex-wrap gap-1.5").children(
+    return h.div.attrs({ role: "group", "aria-label": options.label, "data-tabs": pages ? "" : undefined }).class("flex flex-wrap gap-1.5").children(
       options.options.map((option) =>
         ButtonPart(h, { onPress: options.onPick(option.value) }).key(option.value)
           .attr("aria-pressed", option.value === options.value ? "true" : "false")
@@ -219,7 +226,7 @@ export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => {
       )
     )
   }
-  return h.div.attrs({ role: "group", "aria-label": options.label }).class("relative flex rounded-box bg-secondary p-1").children(
+  return h.div.attrs({ role: "group", "aria-label": options.label, "data-tabs": pages ? "" : undefined }).class("relative flex rounded-box bg-secondary p-1").children(
     picked >= 0 && h.span.attr("aria-hidden", "true").class("slide absolute inset-y-1 left-1 rounded-box bg-background shadow-sm")
       .style({ width: `calc((100% - 0.5rem) / ${count})`, transform: `translateX(${picked * 100}%)` }),
     options.options.map((option) =>
@@ -237,7 +244,7 @@ export const Tabs = <M>(h: Html.H<M>, options: Segments<M>) => {
 export const Choice = <M>(h: Html.H<M>, options: Segments<M>) =>
   h.div.class("flex flex-col gap-1.5").children(
     h.span.attr("aria-hidden", "true").class("text-xs font-medium text-muted-foreground").children(options.label),
-    Tabs(h, options)
+    segments(h, options, false)
   )
 
 export const Toggle = <M>(h: Html.H<M>, options: {
@@ -340,7 +347,7 @@ export const Sheet = <M, C extends View.Children<M>>(h: Html.H<M>, options: {
                 drawer.title(h.h2.class("min-w-0 truncate text-base font-semibold")).children(options.title),
                 IconButton(h, { icon: "close", label: "Close", onPress: options.onClose })
               ),
-              drawer.content(h.div.class("flex flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-6")).children(options.children)
+              drawer.content(h.div.class("flex flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-6").style({ paddingBottom: above("1.5rem") })).children(options.children)
             )
           )
         )

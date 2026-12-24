@@ -13,6 +13,7 @@ export const limits = new RateLimiter(components.rateLimiter, {
   mailEveryone: { kind: "fixed window", rate: 500, period: RATE_DAY },
   checkout: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
   manage: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
+  arrange: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 30 },
   write: { kind: "token bucket", rate: 240, period: MINUTE, capacity: 80 },
   live: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 15 },
   join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 }
