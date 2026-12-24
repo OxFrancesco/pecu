@@ -178,12 +178,14 @@ const kept = async (request, url, env, ctx, seconds) => {
   if (found !== undefined) return found
   // The whole file, whatever was asked for: only a whole one can be kept. Anything but a file is passed on and forgotten.
   const answer = await fetch(env.CONVEX_SITE + path, { redirect: "manual" })
-  if (answer.status !== 200) return answer
+  // A path that isn't there gets the page itself, with a 200.
+  if (answer.status !== 200 || /^text\/html\b/i.test(answer.headers.get("content-type") ?? "")) return answer
   const file = new Response(answer.body, answer)
   file.headers.set("cache-control", `public, max-age=${seconds}`)
   file.headers.delete("expires")
-  ctx.waitUntil(caches.default.put(url.origin + path, file.clone()).catch(() => undefined))
-  return file
+  const wanted = request.method === "HEAD" ? new Response(null, file) : file.clone()
+  ctx.waitUntil(caches.default.put(url.origin + path, file).catch(() => undefined))
+  return wanted
 }
 
 export default {
@@ -213,6 +215,7 @@ export default {
       ? await kept(request, url, env, ctx, seconds)
       : await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), { headers, redirect: "manual" })
     const page = forChat && answer.ok ? await preview(answer, slug, url.origin, env) : answer
+    if (request.method === "HEAD") ctx.waitUntil(page.body?.cancel().catch(() => undefined) ?? Promise.resolve())
     const sent = new Response(request.method === "HEAD" ? null : page.body, page)
     sent.headers.set("x-content-type-options", "nosniff")
     sent.headers.set("referrer-policy", "no-referrer")

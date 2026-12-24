@@ -1,6 +1,6 @@
 import { Command, Component, Head, Mount, Query, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schedule, Schema, Stream } from "effect"
+import { Effect, Fiber, Schedule, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
@@ -38,6 +38,7 @@ const Room = Schema.Struct({
   changes: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String, status: Schema.String }))
 })
 type Room = typeof Room.Type
+type Code = Pick<Room, "js" | "css">
 
 class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
   args: { slug: Schema.String },
@@ -45,22 +46,39 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return ({ slug }) => {
-      let code: { readonly version: number; readonly js: string; readonly css: string } = { version: 0, js: "", css: "" }
+    return ({ slug }) => Stream.unwrap(Effect.gen(function*() {
+      const scope = yield* Effect.scope
+      let code: Code & { readonly version: number } = { version: 0, js: "", css: "" }
+      let coming: { readonly version: number; readonly fiber: Fiber.Fiber<Code | null> } | null = null
       let crowd = 0
-      // The code is most of what an app is, so it comes once for each version and not with every change around it. Whatever
-      // happens in the room while it is on its way takes over from there, so nobody waits for the code of an app that is gone.
+      const stopComing = Effect.suspend(() => {
+        const old = coming
+        coming = null
+        return old === null ? Effect.void : Fiber.interrupt(old.fiber)
+      })
+      // The code is most of what an app is, so it comes once for each version and not with every change around it. While it is on
+      // its way the room goes on changing: the newest state waits for the same code, and only a newer version asks again.
       return backend.watch(api.room.open, { slug, key: deviceKey, apart: true }).pipe(
         Stream.switchMap((room) =>
           Stream.fromEffect(Effect.gen(function*() {
-            if (room === null) return null
+            if (room === null) {
+              yield* stopComing
+              return null
+            }
             // Once someone is in, the server no longer counts the others for them.
             crowd = room.me === null ? room.people.count : Math.max(crowd, room.people.count)
             if (room.current !== null && room.version !== code.version) {
-              const found = yield* backend.once(api.room.code, { version: room.current }).pipe(
-                Effect.retry(Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("5 seconds")])),
-                Effect.orDie
-              )
+              if (coming?.version !== room.version) {
+                yield* stopComing
+                const fiber = yield* backend.once(api.room.code, { version: room.current }).pipe(
+                  Effect.retry(Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("5 seconds")])),
+                  Effect.orDie,
+                  Effect.forkIn(scope)
+                )
+                coming = { version: room.version, fiber }
+              }
+              const found = yield* Fiber.join(coming.fiber)
+              // Deleted a moment ago.
               if (found === null) return null
               code = { version: room.version, ...found }
             }
@@ -68,7 +86,7 @@ class OpenRoom extends Query.StreamService<OpenRoom>()("room/OpenRoom", {
           }))
         )
       ) as Stream.Stream<Room | null>
-    }
+    }))
   }))
 }
 
