@@ -141,18 +141,67 @@ const again = async () => {
   const { field, drawn } = await page.evaluate("({ field: globalThis.field, drawn: globalThis.drawn })") as { field: number; drawn?: number }
   check("the cards are drawn with the page, without the network", drawn !== undefined && drawn - field < 60, drawn === undefined ? "never" : `page ${Math.round(field)} ms, cards ${Math.round(drawn)} ms`)
   check("an app that ended since isn't among them", await page.locator("#card-ended00000").count() === 0 && await page.locator(".cards > li").count() === 2)
-  // With apps on the page the row is still on the screen, at the top of the page and at its end, and never over the last card.
-  const place = "(() => { const { top, bottom } = document.querySelector('.built').getBoundingClientRect(); return [Math.round(top), Math.round(innerHeight - bottom)] })()"
-  await page.waitForTimeout(2600)
-  await picture(page, `${out}/phone-again.png`)
-  check("with apps the logos are on the screen at once", (await page.evaluate(place) as Array<number>)[1] === 0 && await page.locator(".partners[data-landed]").count() === 1, String(await page.evaluate(place)))
-  await page.evaluate("scrollTo(0, document.body.scrollHeight)")
-  await page.waitForTimeout(300)
-  await picture(page, `${out}/phone-again-end.png`)
-  const last = await page.evaluate("document.querySelector('.cards > li:last-child').getBoundingClientRect().bottom") as number
-  const [top, under] = await page.evaluate(place) as [number, number]
-  check("and at the end of the page, below the last card", under === 0 && last < top, `card ends at ${Math.round(last)}, logos start at ${top}`)
   await context.close()
+}
+
+/** With more apps than fit, the logos stay on the screen wherever the page is, and give way only on a low screen. */
+const many = async () => {
+  const arts = ["receipt", "tennis", "camping", "pizza", "bicycle", "guitar", "trophy", "kite", "tent", "drum"]
+  const apps = arts.map((art, at) => ({ slug: `many00000${at}`, title: art, status: "ready", expiresAt: Date.now() + 86_400_000, art, changing: false, guarded: false, kept: false }))
+  const filled = async (context: Awaited<ReturnType<typeof phone>>["context"]) => {
+    await context.routeWebSocket(/.*/, () => undefined)
+    await context.addInitScript((list) => localStorage.setItem("pecu.mine", JSON.stringify(list)), apps)
+  }
+  const look = "(() => { const { top, bottom } = document.querySelector('.built').getBoundingClientRect(); return { top: Math.round(top), under: Math.round(innerHeight - bottom), y: Math.round(scrollY), more: document.documentElement.scrollHeight - innerHeight, card: Math.round(document.querySelector('.cards > li:last-child').getBoundingClientRect().bottom) } })()"
+  type Look = { top: number; under: number; y: number; more: number; card: number }
+  const stays = async (name: string, page: Awaited<ReturnType<typeof phone>>["page"]) => {
+    await page.goto(site)
+    await page.waitForFunction("document.querySelector('.partners')?.dataset.settled !== undefined && document.querySelectorAll('.partners > a[data-waving]').length === 0", undefined, { timeout: 9000 })
+    await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 2000 }).catch(() => undefined)
+    await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 9000 })
+    const seen: Array<Look> = []
+    for (const part of [0, 0.5, 1]) {
+      await page.evaluate(`scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * ${part})`)
+      await page.waitForTimeout(150)
+      seen.push(await page.evaluate(look) as Look)
+    }
+    const end = seen[2]!
+    check(`${name}: with ten apps all five logos stay on the screen`, end.more > 250 && end.y > 250 && seen.every(({ under }) => under === 0) && await page.evaluate(shown) === "1,1,1,1,1", JSON.stringify(seen))
+    check(`${name}: the last card ends above them`, end.card < end.top, `${end.card}, ${end.top}`)
+    check(`${name}: nothing makes the page wider`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+  }
+  const onTouch = async () => {
+    const { context, page } = await phone("many", { passkeys: false })
+    await filled(context)
+    await stays("phone", page)
+    // Held just above the logos, a card takes the page along.
+    await page.evaluate("scrollTo(0, 150)")
+    await page.waitForTimeout(200)
+    const box = (await page.locator(".cards > li").first().boundingBox())!
+    const { top, y } = await page.evaluate(look) as Look
+    const cdp = await context.newCDPSession(page)
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", x: number, at: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: at }] })
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 3 }
+    await finger("touchStart", from.x, from.y)
+    await page.waitForTimeout(700)
+    for (let step = 1; step <= 12; step++) { await finger("touchMove", from.x, from.y + (top - 12 - from.y) * step / 12); await page.waitForTimeout(16) }
+    await page.waitForTimeout(700)
+    const after = await page.evaluate(look) as Look
+    await picture(page, `${out}/phone-drag.png`)
+    await finger("touchEnd", 0, 0)
+    check("a card dragged to just above the logos scrolls the page", after.y > y + 60, `${y} to ${after.y}`)
+    await page.waitForTimeout(600)
+    await page.setViewportSize({ width: 780, height: 390 })
+    await page.evaluate("scrollTo(0, 0)")
+    await page.waitForTimeout(200)
+    check("on a low screen they go back to the end of the page", (await page.evaluate(look) as Look).under < -250)
+  }
+  const onMouse = async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 700 } })
+    await filled(context)
+    await stays("computer", await context.newPage())
+  }
+  await Promise.all([onTouch(), onMouse()])
 }
 
 /** What the device keeps is damaged, or there is no room for more. The page and signing in go on. */
@@ -211,5 +260,5 @@ const prompts = async () => {
   await wide.screenshot({ path: `${out}/computer-prompts.png` })
 }
 
-await Promise.all([onPhone(), onComputer(), calmly(), midway(), again(), damaged(), prompts()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
+await Promise.all([onPhone(), onComputer(), calmly(), midway(), again(), damaged(), prompts(), many()].map((work) => work.catch((error: Error) => { problems.push(error.message.slice(0, 300)) })))
 await finish()

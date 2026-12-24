@@ -153,6 +153,8 @@ const preview = async (page, slug, origin, env) => {
   const image = app.image ? `${origin}/card/${slug}.png` : null
   const set = (value) => ({ element: (element) => void element.setAttribute("content", value) })
   const rewriter = new HTMLRewriter().on('meta[property="og:title"]', set(title)).on('meta[property="og:url"]', set(`${origin}/a/${slug}`))
+    // These are about Pecu itself, not about someone's app.
+    .on('meta[name="description"], meta[property="og:description"], meta[property="og:image:alt"]', { element: (element) => void element.remove() })
   return (image === null ? rewriter : rewriter.on('meta[property="og:image"]', set(image)).on('meta[name="twitter:image"]', set(image))).transform(page)
 }
 

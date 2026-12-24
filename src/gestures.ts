@@ -188,11 +188,14 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
       makeRoom()
     }
   }
-  /** Near the top or the bottom of the screen the page comes along. */
+  /** Where the room for cards ends: at the logos when they are on the screen. */
+  const floor = () => Math.min(innerHeight, document.querySelector(".built")?.getBoundingClientRect().top ?? innerHeight)
+  /** Near the top or the bottom of that room the page comes along. */
   const follow = () => {
     if (phase !== "dragging") return
     const edge = 72
-    const past = finger.y < edge ? finger.y - edge : finger.y > innerHeight - edge ? finger.y - innerHeight + edge : 0
+    const low = floor() - edge
+    const past = finger.y < edge ? finger.y - edge : finger.y > low ? finger.y - low : 0
     if (past !== 0) {
       const before = scrollY
       scrollBy(0, Math.max(-14, Math.min(14, past / 5)))
