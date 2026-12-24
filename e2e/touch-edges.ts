@@ -63,6 +63,8 @@ const home = async () => {
   await page.touchscreen.tap(20, 30)
   await page.waitForTimeout(450)
   check("closed, the focus is on the card again", await popup.count() === 0 && await focused() === "Quiz", await focused())
+  const ring = () => page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)
+  check("without a ring, because a finger did that", await ring() === "none", await ring())
   await page.keyboard.press("Enter")
   await page.waitForURL(/\/a\//, { timeout: 5000 }).then(() => check("and Enter opens it", true), () => check("and Enter opens it", false))
   await page.goBack()
@@ -84,7 +86,7 @@ const home = async () => {
   const seen = await page.evaluate(() => (globalThis as any).seen as Array<string>)
   check("two quick moves with the keyboard both count", (await orderOf(page)).join() === "Quiz,Lisbon,Santa,Padel,Dinner", (await orderOf(page)).join())
   check("and nothing jumps back in between", seen.length === 3, seen.join(" / "))
-  check("the focus went along", await focused() === "Santa", await focused())
+  check("the focus went along, with its ring", await focused() === "Santa" && await ring() === "solid", `${await focused()}, ${await ring()}`)
   check("a screen reader hears where it is", (await page.locator("[role=status]").allInnerTexts()).includes(COPY.site.moved("Santa", 3, 5)), (await page.locator("[role=status]").allInnerTexts()).join())
 
   // Without holding anything: a button on the card, and the moves in the settings.

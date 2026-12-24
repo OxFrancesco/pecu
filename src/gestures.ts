@@ -269,6 +269,7 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
   on(document, "pointerdown", (event) => {
     kind = event.pointerType
     pressedAt = performance.now()
+    list.dataset.pointed = ""
     // Two fingers zoom. They never hold a card.
     if (!event.isPrimary) {
       if (phase === "waiting" || phase === "lifted") rest()
@@ -405,6 +406,8 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
     keyed = performance.now()
     tell({ kind: "arranged", slugs, slug: item.dataset.slug! })
   })
+  // A card gets the focus back when its settings close. The ring around it is for someone at a keyboard.
+  on(document, "keydown", () => { delete list.dataset.pointed }, { capture: true })
   on(list, "focusin", (event) => { focused = { node: event.target as HTMLElement, until: Infinity } })
   on(list, "focusout", () => { if (focused !== null) focused = { ...focused, until: performance.now() + 50 } })
 

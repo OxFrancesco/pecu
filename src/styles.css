@@ -90,6 +90,7 @@ html { overscroll-behavior: none; }
 }
 /* Dragging does the same, so these show only to someone who gets to them with a keyboard. */
 .card-settings .by-key:not(:focus-visible) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cards[data-pointed] > li > a { outline: none; }
 .cards > li[data-lifted] { scale: 1.05; }
 .cards > li[data-lifted], .cards > li[data-moving] { z-index: 3; }
 .cards > li[data-lifted] > a { scale: 1; }
