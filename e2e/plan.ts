@@ -212,13 +212,21 @@ try {
   })
   const refunds = async () => (await stripe.charges.list({ customer, limit: 20 })).data.filter((one) => one.refunded).length
   check("and no other payment went back", await refunds() === 1)
+  // Another app went while Stripe's page was open, so the one they pay for is free after all.
+  await run("testing:dropKept", { slug })
+  const needless = await stripe.subscriptions.create({ customer, items: [{ price: again.items.data[0]!.price.id, quantity: 1 }], metadata: { app: "pecu", user: user._id, slug: eighth } })
+  subscription = needless.id
+  await until("paying for an app that is free ends the plan", async () => (await stripe.subscriptions.retrieve(needless.id)).status === "canceled", 20)
+  await until("and gives that back too", async () => await refunds() === 2)
+  check("the app stays, for free, and no other comes with it", (await run("testing:owner", { slug: eighth })).appExpiresAt > 4e15 && await run("billing:keptCount", { user: user._id }) === 1)
+
   // The same, paid from credit: that becomes credit again, and no card payment goes back.
   await stripe.customers.update(customer, { balance: -5000 })
   const credit = await stripe.subscriptions.create({ customer, items: [{ price: again.items.data[0]!.price.id, quantity: 1 }], metadata: { app: "pecu", user: user._id, slug: "aaaaaaaaaa" } })
   subscription = credit.id
   await until("paid from credit it ends too", async () => (await stripe.subscriptions.retrieve(credit.id)).status === "canceled", 20)
   await until("and the credit comes back", async () => (await stripe.invoices.list({ customer, subscription: credit.id })).data.some((one) => one.total <= -390))
-  check("without a refund to the card", await refunds() === 1)
+  check("without a refund to the card", await refunds() === 2)
   check("and Pecu has no plan for them", (await run("testing:owner", { slug: eighth })).paying === false)
 } catch (error) {
   problems.push(String(error).slice(0, 500))

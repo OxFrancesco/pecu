@@ -3,7 +3,7 @@ import { v } from "convex/values"
 import { FREE, planOf } from "../shared/plan"
 import type { Id } from "./_generated/dataModel"
 import { internalMutation, mutation, query } from "./_generated/server"
-import { adopt } from "./apps"
+import { claimDevice } from "./apps"
 import { hash, sorry } from "./lib"
 import { planId } from "./schema"
 
@@ -27,10 +27,7 @@ export const claim = mutation({
   handler: async (ctx, { key }) => {
     const user = await getAuthUserId(ctx) as Id<"users"> | null
     if (user === null) throw sorry("Sign in first.")
-    const ownerHash = await hash(key)
-    const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", ownerHash)).order("desc").take(50)
-    // The oldest first: those are the ones that keep their place.
-    for (const app of apps.reverse()) if (app.ownerId === undefined) await adopt(ctx, app, user)
+    await claimDevice(ctx, { device: await hash(key), user })
     return null
   }
 })

@@ -3,7 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
 import { jsonBytes } from "../shared/plain"
 import { deviceMember, isOwner, isPass, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
-import { adopt } from "./apps"
+import { claimDevice } from "./apps"
 import { limits } from "./limits"
 
 const person = v.object({ id: v.string(), name: v.string() })
@@ -153,8 +153,8 @@ export const join = mutation({
     const who = await whoIs(ctx, key)
     if (app.guarded === true && who.user === null) throw sorry("Sign in to join this one.")
     const guestHash = who.user === null ? who.device : userHash(who.user)
-    // The maker's app goes to their account the first time they come in signed in.
-    if (who.user !== null && app.ownerId === undefined && app.ownerHash === who.device) await adopt(ctx, app, who.user)
+    // The maker's apps go to their account the first time they come in signed in.
+    if (who.user !== null && app.ownerId === undefined && app.ownerHash === who.device) await claimDevice(ctx, { device: who.device, user: who.user })
     // Someone who joined with only a name and signs in now stays the same person here, with everything they added. Another
     // name on the same device is another person.
     const before = await deviceMember(ctx, app, who)

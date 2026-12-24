@@ -25,7 +25,7 @@ const isPaying = async (ctx: MutationCtx, user: Id<"users"> | null | undefined):
   user != null && (await ctx.db.get(user))?.paying === true
 
 /** How many apps someone keeps before the next one costs something. */
-const includedFor = async (ctx: MutationCtx, user: Id<"users">): Promise<number> => {
+const includedFor = async (ctx: QueryCtx | MutationCtx, user: Id<"users">): Promise<number> => {
   const known = await ctx.db.get(user)
   return known?.paying === true ? planOf(known.plan).included : FREE
 }
@@ -58,11 +58,11 @@ export const expireAt = async (ctx: MutationCtx, app: Pick<Doc<"apps">, "_id" | 
   await ctx.db.patch(app._id, { expiresAt, expireJob, kept: expiresAt === NEVER })
 }
 
-export const keptBy = async (ctx: MutationCtx, user: Id<"users">): Promise<number> =>
+export const keptBy = async (ctx: QueryCtx | MutationCtx, user: Id<"users">): Promise<number> =>
   (await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user).eq("kept", true)).take(500)).length
 
 /** Whether one more app of this maker stays without costing anything. Someone who isn't signed in is known by their device or chat. */
-const hasRoom = async (ctx: MutationCtx, maker: { readonly user: Id<"users"> | null; readonly ownerHash: string }): Promise<boolean> => {
+const hasRoom = async (ctx: QueryCtx | MutationCtx, maker: { readonly user: Id<"users"> | null; readonly ownerHash: string }): Promise<boolean> => {
   if (maker.user !== null) return await keptBy(ctx, maker.user) < await includedFor(ctx, maker.user)
   const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", maker.ownerHash)).take(300)
   return apps.filter((app) => app.kept === true && app.ownerId === undefined).length < FREE
@@ -72,6 +72,15 @@ const hasRoom = async (ctx: MutationCtx, maker: { readonly user: Id<"users"> | n
 export const adopt = async (ctx: MutationCtx, app: Doc<"apps">, user: Id<"users">) => {
   await ctx.db.patch(app._id, { ownerId: user })
   if (app.kept === true && await keptBy(ctx, user) > await includedFor(ctx, user)) await expireAt(ctx, app, Date.now() + LIFE)
+}
+
+/**
+ * Everything made on a device before its maker signed in goes to their account together, the oldest first: those are the ones
+ * that keep their place. Taken one by one, the account would have room for others in between.
+ */
+export const claimDevice = async (ctx: MutationCtx, who: { readonly device: string; readonly user: Id<"users"> }) => {
+  const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).take(300)
+  for (const app of apps) if (app.ownerId === undefined && app.expiresAt > Date.now()) await adopt(ctx, app, who.user)
 }
 
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
@@ -122,6 +131,7 @@ export const make = mutation({
   returns: v.string(),
   handler: async (ctx, { request, key }) => {
     const who = await whoIs(ctx, key)
+    if (who.user !== null) await claimDevice(ctx, { device: who.device, user: who.user })
     return (await create(ctx, { request, ownerHash: who.device, user: who.user })).slug
   }
 })
@@ -250,14 +260,20 @@ export const mayKeep = internalMutation({
     v.object({ kind: v.literal("kept"), appId: v.id("apps"), user: v.id("users"), was: v.number(), keptAt: v.number() })
   ),
   handler: async (ctx, { slug, key, extra }) => {
-    const app = await ownedApp(ctx, slug, key)
-    const { user } = await whoIs(ctx, key)
-    if (user === null) return { kind: "signIn" as const }
+    const found = await ownedApp(ctx, slug, key)
+    const { device, user } = await whoIs(ctx, key)
+    if (user === null) {
+      if (found.kept === true) return { kind: "free" as const }
+      if (!(await hasRoom(ctx, { user, ownerHash: found.ownerHash }))) return { kind: "signIn" as const }
+      await expireAt(ctx, found, NEVER)
+      return { kind: "free" as const }
+    }
+    if (found.ownerId === undefined) await claimDevice(ctx, { device, user })
+    const app = (await ctx.db.get(found._id))!
     if (app.ownerId !== undefined && app.ownerId !== user) throw sorry("Sign in with the account that made this one.")
     if (app.kept === true) return { kind: "already" as const, user }
     if (!(await isPaying(ctx, user))) {
       if (!(await hasRoom(ctx, { user, ownerHash: app.ownerHash }))) return { kind: "plan" as const }
-      await ctx.db.patch(app._id, { ownerId: user })
       await expireAt(ctx, app, NEVER)
       return { kind: "free" as const }
     }
@@ -273,6 +289,22 @@ export const mayKeep = internalMutation({
   }
 })
 
+/** Whether whoever asks could keep one more app without paying for it. */
+export const freePlace = query({
+  args: { key: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { key }) => {
+    const who = await whoIs(ctx, key)
+    return hasRoom(ctx, { user: who.user, ownerHash: who.device })
+  }
+})
+
+export const isKept = internalQuery({
+  args: { slug: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { slug }) => (await liveApp(ctx, slug))?.kept === true
+})
+
 /** Someone signed in who made this app on this device takes it into their account, to pay for it. Anyone else changes nothing. */
 export const claimOne = internalMutation({
   args: { slug: v.string(), key: v.string() },
@@ -282,9 +314,9 @@ export const claimOne = internalMutation({
     if (app === null) return "gone" as const
     const who = await whoIs(ctx, key)
     if (who.user === null || !isOwner(app, who)) return "another's" as const
-    if (app.ownerId === undefined) await adopt(ctx, app, who.user)
+    if (app.ownerId === undefined) await claimDevice(ctx, { device: who.device, user: who.user })
     // It may not run out while Stripe's page is open.
-    if (app.expiresAt < Date.now() + HOUR) await expireAt(ctx, app, Date.now() + HOUR)
+    if (app.expiresAt < Date.now() + HOUR) await expireAt(ctx, (await ctx.db.get(app._id))!, Date.now() + HOUR)
     return "theirs" as const
   }
 })

@@ -21,6 +21,14 @@ export class MyAccount extends Query.StreamService<MyAccount>()("plan/MyAccount"
   }))
 }
 
+/** Whether one more app is free for whoever is here, with an account or without. Asked only where that matters. */
+class FreePlace extends Query.StreamService<FreePlace>()("plan/FreePlace", { args: { wanted: Schema.Boolean }, success: Schema.Boolean }) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const backend = yield* Backend
+    return ({ wanted }) => wanted ? backend.watch(api.apps.freePlace, { key: deviceKey }) as Stream.Stream<boolean> : Stream.succeed(false)
+  }))
+}
+
 const PlanMessage = UiSchema.TaggedEnum({
   ClickedClose: {},
   ClickedPay: {},
@@ -121,7 +129,7 @@ export const PlanSheet = Html.component({
   model: Schema.Struct({ busy: Schema.Boolean, signing: Schema.Boolean, error: Schema.String, picked: Schema.NullOr(Plan) }),
   message: PlanMessage,
   events: PlanEvents,
-  queries: { account: { query: MyAccount, args: () => ({}) } },
+  queries: { account: { query: MyAccount, args: () => ({}) }, place: { query: FreePlace, args: ({ props }) => ({ wanted: props.open && props.slug !== null }) } },
   restore: false
 }).make({
   init: ($) => ({ busy: false, signing: false, error: "", picked: $.props.chosen ?? null }),
@@ -131,7 +139,7 @@ export const PlanSheet = Html.component({
       return $.evolve({ error: "", picked: () => null }).emit(PlanEvents.RequestedClose())
     },
     Picked: ($, { plan }) => $.evolve({ error: "", picked: () => plan }),
-    ClickedPay: ($) => $.evolve({ busy: true, error: "" }).run(OpenStripe.make({ page: "pay", slug: $.props.slug, plan: $.model.picked ?? firstPick($.props.slug) })),
+    ClickedPay: ($) => $.evolve({ busy: true, error: "" }).run(OpenStripe.make({ page: "pay", slug: $.props.slug, plan: $.model.picked === null || ($.model.picked === "each" && $.props.slug === null) ? firstPick($.props.slug) : $.model.picked })),
     ClickedKeep: ($, { extra }) => $.props.slug === null ? $.model : $.evolve({ busy: true, error: "" }).run(KeepApp.make({ slug: $.props.slug, extra })),
     ClickedManage: ($) => $.evolve({ busy: true, error: "" }).run(OpenStripe.make({ page: "manage", slug: null, plan: "seven" })),
     ClickedSwitch: ($, { plan }) => $.evolve({ busy: true, error: "" }).run(SwitchPlan.make({ plan })),
@@ -141,12 +149,12 @@ export const PlanSheet = Html.component({
     StartedSignIn: ($) => $.evolve({ signing: true }),
     SignedInHere: ($) => {
       rememberChoice(null)
-      const next = $.evolve({ signing: false, error: "" })
-      return $.props.slug === null ? next.run(ClaimApps.make({})) : next
+      // The apps made here join the account together, also when it is one of them that brought someone here.
+      return $.evolve({ signing: false, error: "" }).run(ClaimApps.make({}))
     },
     StoppedSignIn: ($) => $.evolve({ signing: false }),
     // Any other answer shows by itself: the account says whether there is a plan and how many apps it keeps.
-    AnsweredKeep: ($, { answer }) => answer === "kept" ? $.evolve({ busy: false }).emit(PlanEvents.RequestedClose()) : $.evolve({ busy: false }),
+    AnsweredKeep: ($, { answer }) => answer === "kept" ? $.evolve({ busy: false, error: "", picked: () => null }).emit(PlanEvents.RequestedClose()) : $.evolve({ busy: false }),
     OpenedPage: ($) => $.evolve({ busy: false }),
     // The account shows the plan there is, so a choice that turned out to be that one goes.
     FailedPlan: ($, { reason }) => $.evolve({ busy: false, error: reason, picked: (picked) => reason.startsWith(COPY.plan.samePlan("").slice(0, -1)) ? null : picked })
@@ -154,7 +162,7 @@ export const PlanSheet = Html.component({
   view: (h, model) => {
     const { open, slug } = h.props
     const offer = h.props.offer === true
-    const loaded = AsyncResult.isSuccess(h.queries.account)
+    const loaded = AsyncResult.isSuccess(h.queries.account) && AsyncResult.isSuccess(h.queries.place)
     const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : null
     const paying = account !== null && account.paying
     const kept = account?.kept ?? 0
@@ -190,7 +198,7 @@ export const PlanSheet = Html.component({
     const within = account !== null && kept < account.included
     const gift = account !== null && account.giftUntil !== null && account.giftUntil > Date.now()
     /** It stays without paying. */
-    const free = !paying && slug !== null && within
+    const free = !paying && slug !== null && AsyncResult.isSuccess(h.queries.place) && h.queries.place.value
     // One more app has to wait until the last bill is paid.
     const blocked = paying && account.late && !within
     return Sheet(h, {
@@ -213,26 +221,27 @@ export const PlanSheet = Html.component({
         ),
         paying && slug === null && others.length > 0 && choices(others),
         paying && slug === null && picked !== null && line(COPY.plan.switching),
-        account !== null && slug !== null && (paying ? !blocked : free) && line(free ? COPY.plan.free : within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1, gift))),
+        free && line(COPY.plan.free),
+        account !== null && paying && slug !== null && !blocked && line(within ? COPY.plan.included : COPY.plan.oneMore(monthly(account.plan, kept + 1, gift))),
         blocked && slug !== null && h.p.key("blocked").class("text-sm text-destructive-text").children(COPY.plan.lateBlocked),
-        account !== null && !paying && slug !== null && !free && h.p.key("full").class("text-sm").children(COPY.plan.full),
+        loaded && account !== null && !paying && slug !== null && !free && h.p.key("full").class("text-sm").children(COPY.plan.full),
         loaded && !paying && !free && prices,
         model.error !== "" && h.p.key("error").attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
-        (account === null || model.signing) && SignIn(h, {
+        ((account === null && !free) || model.signing) && SignIn(h, {
           key: "sign-in",
           props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/dashboard" : `/a/${slug}`,
             // An email's link opens another page. The plan they were looking at is chosen there too, also when they left it as it was.
             plan: slug !== null ? null : model.picked ?? (offer ? picked : null) },
           onEmit: { Started: () => PlanMessage.StartedSignIn(), SignedIn: () => PlanMessage.SignedInHere(), Stopped: () => PlanMessage.StoppedSignIn() }
         }),
-        account !== null && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(
+        loaded && (account !== null || free) && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(
           !paying && !free && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-          (paying || free) && slug !== null && !blocked && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !within }) }).children(within ? COPY.plan.keep : COPY.plan.keepExtra),
+          (paying || free) && slug !== null && !blocked && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !free && !within }) }).children(free || within ? COPY.plan.keep : COPY.plan.keepExtra),
           paying && slug === null && picked !== null && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked])),
-          paying && (slug === null || blocked) && Button(h, { variant: picked === null ? "default" : "secondary", disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage),
+          paying && (slug === null || blocked || model.error === COPY.plan.card) && Button(h, { variant: picked === null ? "default" : "secondary", disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage),
           slug === null && !offer && Button(h, { variant: "ghost", disabled: model.busy, onPress: PlanMessage.ClickedSignOut() }).children(COPY.plan.signOut)
         )
       ]
     })
   }
-}).pipe(Component.provide([MyAccount.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ChangeFace.layer, ClaimApps.layer, LeaveAccount.layer]))
+}).pipe(Component.provide([MyAccount.layer, FreePlace.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ChangeFace.layer, ClaimApps.layer, LeaveAccount.layer]))

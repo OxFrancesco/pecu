@@ -83,6 +83,25 @@ try {
   check("the account says so", await page.getByRole("dialog").getByText(COPY.plan.names.seven).first().isVisible())
   check("and that it costs nothing, until a year from now", await page.getByRole("dialog").getByText(COPY.plan.total("$0.00")).isVisible() && await page.getByRole("dialog").getByText(String(new Date().getFullYear() + 1)).isVisible())
   await shot("4-account")
+
+  // What costs something needs a card first, or the bill for it would end the gift.
+  await page.getByRole("radio", { name: COPY.plan.names.three }).dispatchEvent("click")
+  await page.getByRole("button", { name: COPY.plan.switchTo(COPY.plan.names.three) }).tap()
+  await page.getByText(COPY.plan.card).waitFor({ timeout: 10_000 }).then(() => check("another plan needs a card", true), () => check("another plan needs a card", false))
+  await run("testing:fill", { slug, count: 9 })
+  const { slug: more } = await run("testing:plant", { title: "One more", art: "receipt", ...compiled, key: device })
+  await page.goto(`${site}/dashboard`)
+  await page.locator(".cards > li", { hasText: "One more" }).locator(".card-more").dispatchEvent("click")
+  await page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await page.getByRole("button", { name: COPY.plan.keepExtra }).tap()
+  await page.getByText(COPY.plan.card).waitFor({ timeout: 10_000 }).then(() => check("an extra app needs a card", true), () => check("an extra app needs a card", false))
+  check("the way to add one is right there", await page.getByRole("dialog").getByRole("button", { name: COPY.plan.manage }).isVisible())
+  await page.waitForTimeout(400)
+  await shot("5-needs-card")
+  await Bun.sleep(6000)
+  const same = await stripe.subscriptions.retrieve(subscription!)
+  check("and the gift is as it was", same.items.data.length === 1 && same.status === "active" && (await run("testing:owner", { slug })).plan === "seven")
+  void more
 } catch (error) {
   problems.push(String(error).slice(0, 500))
   await shot("failed").catch(() => undefined)

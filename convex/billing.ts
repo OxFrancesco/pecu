@@ -63,7 +63,7 @@ export const mayCheckout = internalMutation({
 
 /**
  * What Stripe says about someone's plan, and what follows from it for their apps. `covers` is how many apps it pays for.
- * "nothing" when they just paid for an app that is gone.
+ * "nothing" when they just paid for an app that is gone, or for one that is free.
  */
 export const setPlan = internalMutation({
   args: { user: v.id("users"), customer: v.string(), subscription: v.string(), paying: v.boolean(), plan: planId, endsAt: v.union(v.number(), v.null()), late: v.boolean(), covers: v.number(), fresh: v.boolean(), giftUntil: v.optional(v.union(v.number(), v.null())), slug: v.union(v.string(), v.null()) },
@@ -75,12 +75,21 @@ export const setPlan = internalMutation({
     if (!paying && known.subscription !== undefined && known.subscription !== subscription) return "set" as const
     const apps = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user)).order("desc").take(300)
     const live = apps.filter((app) => app.expiresAt > Date.now())
-    if (paying && known.paying !== true && fresh && plan === "each" && !live.some((app) => app.slug === slug)) return "nothing" as const
+    if (paying && known.paying !== true && fresh && plan === "each") {
+      const asked = live.find((app) => app.slug === slug)
+      if (asked === undefined) return "nothing" as const
+      // Another one went while Stripe's page was open, so this one is free after all.
+      if (live.filter((app) => app.kept === true && app !== asked).length < FREE) {
+        if (asked.kept !== true) await expireAt(ctx, asked, NEVER)
+        return "nothing" as const
+      }
+    }
     await ctx.db.patch(user, { customer, subscription, paying, plan, endsAt, late, giftUntil })
     if (paying && known.paying !== true) {
       // The app they were in when they paid comes first, then the ones that stay already, then the newest.
       const rank = (app: Doc<"apps">) => app.slug === slug ? 0 : app.kept === true ? 1 : 2
-      const first = [...live].sort((a, b) => rank(a) - rank(b)).slice(0, covers)
+      // Paying for one app is about that one. Others that were let go stay let go.
+      const first = [...live].sort((a, b) => rank(a) - rank(b)).filter((app) => plan !== "each" || !fresh || rank(app) < 2).slice(0, covers)
       for (const app of first) if (app.kept !== true) await expireAt(ctx, app, NEVER)
     }
     // Without a plan the oldest stay for free, and the others a week.
@@ -132,6 +141,13 @@ const giftOf = (plan: Stripe.Subscription): number | null => {
   return null
 }
 
+/** A gift needs no card, but whatever costs something does: a bill that can't be paid would end the gift. */
+const needsCard = async (client: Stripe, plan: Stripe.Subscription) => {
+  if (plan.default_payment_method !== null) return
+  const customer = await client.customers.retrieve(typeof plan.customer === "string" ? plan.customer : plan.customer.id)
+  if (customer.deleted === true || customer.invoice_settings.default_payment_method === null) throw sorry(COPY.plan.card)
+}
+
 /** How many apps a plan pays for on Stripe. */
 const coveredBy = (plan: Stripe.Subscription) =>
   planOf(planIn(plan)).included + (plan.items.data.find((item) => item.price.id === prices().extra)?.quantity ?? 0)
@@ -171,7 +187,7 @@ const readPlan = async (ctx: ActionCtx, client: Stripe, id: string, held = false
       giftUntil: giftOf(plan),
       slug: plan.metadata.slug ?? null
     })
-    // The one app they paid for was deleted while Stripe's page was open.
+    // The one app they paid for was deleted while Stripe's page was open, or became free.
     if (told === "nothing") await giveBack(client, plan)
   }
   await (held ? read() : alone(ctx, user, read))
@@ -197,9 +213,9 @@ export const checkout = action({
     // The app they are paying for has to be theirs before the plan looks for what to keep.
     if (slug !== null) {
       const claimed = await ctx.runMutation(internal.apps.claimOne, { slug, key })
+      if (claimed !== "theirs") throw sorry(claimed === "gone" ? COPY.plan.appGone : COPY.plan.notYours)
       // A page from before the first ones were free still offers to pay for them.
       if (wanted === "each" && await ctx.runMutation(internal.billing.keptCount, { user: id }) < FREE) throw sorry(COPY.plan.free)
-      if (claimed !== "theirs") throw sorry(claimed === "gone" ? COPY.plan.appGone : COPY.plan.notYours)
     }
     const client = stripe()
     try {
@@ -386,6 +402,7 @@ const matchExtras = (ctx: ActionCtx, id: Id<"users">, asked = false): Promise<"d
       // Also when another job has told Stripe already: the app goes back, and the next look takes its price off again.
       if (asked && now.status === "past_due" && kept > planOf(planIn(now)).included) throw sorry(COPY.plan.lateBlocked)
       const items = changesTo(now, wanted)
+      if (asked && kept > planOf(planIn(now)).included) await needsCard(client, now)
       if (items === null) return "done"
       await still()
       await client.subscriptions.update(now.id, { items, proration_behavior: "create_prorations" })
@@ -413,6 +430,7 @@ export const change = action({
         if (now.status === "past_due") throw sorry(COPY.plan.lateBlocked)
         if (now.cancel_at !== null || now.cancel_at_period_end) throw sorry(COPY.plan.ending)
         if (planIn(now) === plan) throw sorry(COPY.plan.samePlan(COPY.plan.names[plan]))
+        await needsCard(client, now)
         if (planOf(plan).included < planOf(planIn(now)).included) await ctx.runMutation(internal.billing.expectPlan, { user: id, plan })
         const wanted = linesFor(plan, await ctx.runMutation(internal.billing.keptCount, { user: id }))
         if (wanted.length === 0) throw sorry(COPY.plan.fewer)
@@ -447,8 +465,8 @@ export const keep = action({
     const settleSoon = () => ctx.scheduler.runAfter(5000, internal.billing.settle, { user: answer.user })
     try {
       const now = await matchExtras(ctx, answer.user, true)
-      // The plan ended just now, and the app has its week again.
-      if (now === "over") return "plan"
+      // The plan ended just now. The app is one of the free ones then, or it has its week again.
+      if (now === "over") return await ctx.runQuery(internal.apps.isKept, { slug: args.slug }) ? "kept" : "plan"
       if (now === "moving") await settleSoon()
     } catch (error) {
       await settleSoon()

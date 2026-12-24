@@ -5,7 +5,7 @@ import { ConvexHttpClient } from "convex/browser"
 import { api } from "../convex/_generated/api"
 import { COPY } from "../shared/copy.ts"
 import { FREE } from "../shared/plan.ts"
-import { appOf, check, finish, phone, picture, problems, run, sees, site } from "./lib.ts"
+import { appOf, check, finish, joinWithPasskey, phone, picture, problems, run, sees, site } from "./lib.ts"
 
 const out = "test-output/free"
 await mkdir(out, { recursive: true })
@@ -107,6 +107,48 @@ try {
   await other.page.locator(".cards > li").first().waitFor({ timeout: 10_000 })
   await other.page.waitForTimeout(800)
   check("a new account takes both along", await other.page.getByText(COPY.site.keptForGood).count() === 2, String(await other.page.getByText(COPY.site.keptForGood).count()))
+  // Without an account a place that got free can be used too.
+  const guest = await phone("Guest", { passkeys: false })
+  await guest.page.goto(`${site}/dashboard`)
+  const third3 = await guest.page.evaluate(() => localStorage.getItem("pecu.key")!)
+  const theirs: Array<string> = []
+  for (const title of ["Seven", "Eight", "Nine", "Ten"]) theirs.push((await run("testing:plant", { title, art: "receipt", ...compiled, key: third3 })).slug)
+  await run("apps:giveFree", {})
+  check("a fourth can't be kept without one", await client.action(api.billing.keep, { slug: theirs[3]!, key: third3, extra: true }) === "signIn")
+  await client.mutation(api.apps.letGo, { slug: theirs[0]!, key: third3 })
+  await guest.page.reload()
+  await guest.page.locator(".cards > li", { hasText: "Ten" }).locator(".card-more").dispatchEvent("click")
+  await guest.page.getByRole("button", { name: COPY.site.keep, exact: true }).tap()
+  await sees("someone without an account sees that it's free", guest.page, COPY.plan.free)
+  check("without prices or signing in", await guest.page.getByRole("dialog").getByRole("radio").count() === 0 && await guest.page.getByRole("button", { name: COPY.signIn.withPasskey }).count() === 0)
+  await guest.page.waitForTimeout(500)
+  await picture(guest.page, `${out}/guest.png`)
+  await guest.page.getByRole("dialog").getByRole("button", { name: COPY.plan.keep, exact: true }).tap()
+  await guest.page.waitForTimeout(1000)
+  check("and it stays", await keptOf(third3) === "xxx-", await keptOf(third3))
+
+  // Someone makes four and signs in inside one of them. All of them join the account, and it has no room for more.
+  const inside = await phone("Inside")
+  await inside.page.goto(`${site}/dashboard`)
+  const fourth4 = await inside.page.evaluate(() => localStorage.getItem("pecu.key")!)
+  const made: Array<string> = []
+  for (const title of ["A", "B", "C", "D"]) made.push((await run("testing:plant", { title, art: "receipt", ...compiled, key: fourth4 })).slug)
+  await run("apps:giveFree", {})
+  await inside.page.goto(`${site}/a/${made[1]}`)
+  await joinWithPasskey(inside.page, "Inside")
+  await appOf(inside.page).locator("main").waitFor({ timeout: 12_000 })
+  const owner = await run("testing:owner", { slug: made[0]! })
+  check("signing in inside one app brings the others along", owner !== null && (await run("testing:owner", { slug: made[3]! }))?._id === owner._id)
+  check("with the same three free ones", await run("billing:keptCount", { user: owner._id }) === 3)
+  await inside.page.goto(`${site}/dashboard`)
+  await inside.page.getByLabel(COPY.site.ask, { exact: true }).fill("One more list for dinner")
+  await inside.page.getByRole("button", { name: COPY.site.make }).tap()
+  await inside.page.waitForURL(/\/a\/[a-z0-9]{10}$/, { timeout: 12_000 })
+  check("and a new one doesn't stay", await run("billing:keptCount", { user: owner._id }) === 3)
+  await inside.page.goto(`${site}/a/${made[0]}`)
+  await inside.page.getByRole("button", { name: COPY.site.join, exact: true }).tap().catch(() => undefined)
+  await inside.page.waitForTimeout(800)
+  check("going into the first one later doesn't end it", (await run("testing:owner", { slug: made[0]! })).appExpiresAt > 4e15)
 } catch (error) {
   problems.push(String(error).slice(0, 400))
 }
