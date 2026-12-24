@@ -85,7 +85,10 @@ const home = async () => {
   await page.waitForTimeout(1500)
   const seen = await page.evaluate(() => (globalThis as any).seen as Array<string>)
   check("two quick moves with the keyboard both count", (await orderOf(page)).join() === "Quiz,Lisbon,Santa,Padel,Dinner", (await orderOf(page)).join())
-  check("and nothing jumps back in between", seen.length === 3, seen.join(" / "))
+  // Both may be drawn at once, so the step in between doesn't have to show.
+  const steps = ["Santa,Quiz,Lisbon,Padel,Dinner", "Quiz,Santa,Lisbon,Padel,Dinner", "Quiz,Lisbon,Santa,Padel,Dinner"]
+  const went = seen.map((one) => steps.indexOf(one))
+  check("and nothing jumps back in between", went[0] === 0 && went.at(-1) === 2 && went.every((step, at) => at === 0 || step > went[at - 1]!), seen.join(" / "))
   check("the focus went along, with its ring", await focused() === "Santa" && await ring() === "solid", `${await focused()}, ${await ring()}`)
   check("a screen reader hears where it is", (await page.locator("[role=status]").allInnerTexts()).includes(COPY.site.moved("Santa", 3, 5)), (await page.locator("[role=status]").allInnerTexts()).join())
 

@@ -184,7 +184,7 @@ const many = async () => {
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 3 }
     await finger("touchStart", from.x, from.y)
     await page.waitForTimeout(700)
-    for (let step = 1; step <= 12; step++) { await finger("touchMove", from.x, from.y + (top - 12 - from.y) * step / 12); await page.waitForTimeout(16) }
+    for (let step = 1; step <= 12; step++) { await finger("touchMove", from.x, from.y + (top - 32 - from.y) * step / 12); await page.waitForTimeout(16) }
     await page.waitForTimeout(700)
     const after = await page.evaluate(look) as Look
     await picture(page, `${out}/phone-drag.png`)

@@ -125,6 +125,8 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
   /** What had the focus in here, and until when it should get it back. */
   let focused: { readonly node: HTMLElement; readonly until: number } | null = null
   let keyed = -Infinity
+  /** The order the keyboard asked for last. The page may not show it yet when the next key comes. */
+  let asked: ReadonlyArray<string> = []
 
   const items = () => [...list.children].filter((one): one is HTMLElement => one instanceof HTMLElement && one.dataset.slug !== undefined)
   const wait = (ms: number, work: () => void) => void timers.push(setTimeout(work, ms))
@@ -246,6 +248,8 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
   // Cards came, went or changed places. After a drop that is the new order, and in the same moment nothing is out of place any
   // more. In the middle of a hold it is another device, and the places the drag was measured by are gone.
   const changed = new MutationObserver(() => {
+    // The page shows it now. From here on what it shows counts, whoever changes it.
+    if (asked.length > 0 && items().every((item, at) => item.dataset.slug === asked[at])) asked = []
     // Moving an element takes the focus off it.
     if (document.activeElement === document.body && focused !== null && focused.node.isConnected && performance.now() < focused.until) {
       focused.node.focus({ preventScroll: performance.now() - keyed > 1000 })
@@ -396,7 +400,9 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
     const item = cardOf(event)
     if (!event.altKey || item === null || phase !== "idle") return
     const all = items()
-    const at = all.indexOf(item)
+    const shown = all.map((one) => one.dataset.slug!)
+    const slugs = performance.now() - keyed < 700 && asked.length === shown.length && shown.every((slug) => asked.includes(slug)) ? [...asked] : shown
+    const at = slugs.indexOf(item.dataset.slug!)
     const wide = Math.max(1, all.filter((one) => one.offsetTop === all[0]!.offsetTop).length)
     const right = getComputedStyle(list).direction === "rtl" ? -1 : 1
     const by = { ArrowLeft: -right, ArrowRight: right, ArrowUp: -wide, ArrowDown: wide }[event.key]
@@ -404,9 +410,9 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
     event.preventDefault()
     const next = Math.max(0, Math.min(all.length - 1, at + by))
     if (next === at) return
-    const slugs = all.map((one) => one.dataset.slug!)
     slugs.splice(next, 0, ...slugs.splice(at, 1))
     keyed = performance.now()
+    asked = slugs
     tell({ kind: "arranged", slugs, slug: item.dataset.slug! })
   })
   // A card gets the focus back when its settings close. The ring around it is for someone at a keyboard.

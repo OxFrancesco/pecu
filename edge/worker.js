@@ -152,10 +152,12 @@ const preview = async (page, slug, origin, env) => {
   const title = app.title === "" ? "Pecu" : app.title
   const image = app.image ? `${origin}/card/${slug}.png` : null
   const set = (value) => ({ element: (element) => void element.setAttribute("content", value) })
+  const drop = { element: (element) => void element.remove() }
   const rewriter = new HTMLRewriter().on('meta[property="og:title"]', set(title)).on('meta[property="og:url"]', set(`${origin}/a/${slug}`))
     // These are about Pecu itself, not about someone's app.
-    .on('meta[name="description"], meta[property="og:description"], meta[property="og:image:alt"]', { element: (element) => void element.remove() })
-  return (image === null ? rewriter : rewriter.on('meta[property="og:image"]', set(image)).on('meta[name="twitter:image"]', set(image))).transform(page)
+    .on('meta[name="description"]', drop).on('meta[property="og:description"]', drop)
+  if (image === null) return rewriter.transform(page)
+  return rewriter.on('meta[property="og:image"]', set(image)).on('meta[name="twitter:image"]', set(image)).on('meta[property="og:image:alt"]', drop).transform(page)
 }
 
 /**
