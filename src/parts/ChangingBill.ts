@@ -63,7 +63,7 @@ export const ChangingBill = Html.component({
     const rows = changed ? now.rows : before
     const isNew = (at: number) => changed && !before.some(([name, value]) => name === rows[at]![0] && value === rows[at]![1])
     /** Each row hangs from the one above it, as in a strip of paper. */
-    const strip = (at: number): View.Children<typeof LoopMessage.Type> => {
+    const strip = (at: number): View.Children<typeof LoopMessage.Type, never> => {
       const row = rows[at]
       if (row === undefined) return []
       const [name, value] = row
