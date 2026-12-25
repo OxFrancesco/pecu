@@ -71,6 +71,18 @@ export default defineSchema({
     at: v.number()
   }).index("by_owner", ["owner"]),
 
+  /** What someone's apps cost at the model this month, in cents: convex/credits.ts. */
+  credits: defineTable({
+    /** `user:` and the account's id, the SHA-256 of a device key, or a chat. */
+    who: v.string(),
+    /** Such as 2026-12, in UTC. What is here from an earlier one counts as nothing. */
+    month: v.string(),
+    used: v.number(),
+    /** How much of a device's was taken along to an account. */
+    moved: v.number(),
+    running: v.array(v.object({ appId: v.id("apps"), build: v.number(), until: v.number() }))
+  }).index("by_who", ["who"]),
+
   /** How much is in each app. Apart from `apps`, so a new row doesn't send everyone the app's code again. */
   counts: defineTable({
     appId: v.id("apps"),

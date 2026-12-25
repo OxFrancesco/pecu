@@ -193,3 +193,15 @@ export const source = internalQuery({
     return { title: app.title, source: version.source, picture: version.screenshot === null ? null : await ctx.storage.getUrl(version.screenshot) }
   }
 })
+
+/** What a device used was used a month ago. */
+export const lastMonth = internalMutation({
+  args: { key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { key }) => {
+    const who = await hash(key)
+    const found = await ctx.db.query("credits").withIndex("by_who", (q) => q.eq("who", who)).unique()
+    if (found !== null) await ctx.db.patch(found._id, { month: "2020-01" })
+    return null
+  }
+})

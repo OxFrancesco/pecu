@@ -5,6 +5,7 @@ import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
+import { begin, bringAlong, makerOf, refusal } from "./credits"
 import { HOUR, isOwner, isPaused, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
@@ -34,6 +35,8 @@ const includedFor = async (ctx: QueryCtx | MutationCtx, user: Id<"users">): Prom
 }
 
 const spend = async (ctx: MutationCtx, who: string, user: Id<"users"> | null | undefined) => {
+  const refused = await refusal(ctx, { user: user ?? null, ownerHash: who })
+  if (refused !== null) throw sorry(refused)
   const mine = await limits.limit(ctx, "buildPerPerson", { key: who })
   if (!mine.ok) throw sorry(`You've made a lot in the last hour. Try again in ${Math.ceil(mine.retryAfter / 60000)} minutes.`)
   // The daily cap is there for people who don't pay. Nobody else can use up what a paying one needs.
@@ -45,13 +48,14 @@ const spend = async (ctx: MutationCtx, who: string, user: Id<"users"> | null | u
 const draftOf = (ctx: MutationCtx, appId: Id<"apps">) => ctx.db.query("drafts").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
 
 const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"changes"> | null) => {
-  const app = await ctx.db.get(appId)
-  const build = (app?.build ?? 0) + 1
+  const app = (await ctx.db.get(appId))!
+  const build = (app.build ?? 0) + 1
   await ctx.db.patch(appId, { build, step: "writing" })
   const draft = await draftOf(ctx, appId)
   if (draft !== null) await ctx.db.patch(draft._id, { written: 0 })
   await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
   await ctx.scheduler.runAfter(BUILD_LIMIT, internal.apps.giveUp, { appId, changeId, build })
+  await begin(ctx, app, build, Date.now() + BUILD_LIMIT)
 }
 
 /** Moves the moment an app disappears. Each app has one such job, never a pile of them, and one that stays has none. */
@@ -84,6 +88,7 @@ export const adopt = async (ctx: MutationCtx, app: Doc<"apps">, user: Id<"users"
 export const claimDevice = async (ctx: MutationCtx, who: { readonly device: string; readonly user: Id<"users"> }) => {
   const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).take(300)
   for (const app of apps) if (app.ownerId === undefined && (app.expiresAt > Date.now() || inTrash(app))) await adopt(ctx, app, who.user)
+  await bringAlong(ctx, who)
 }
 
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
@@ -256,7 +261,7 @@ export const putBack = mutation({
     // Everything made on this device before its maker signed in counts among the account's apps, before there is a place for this one.
     if (who.user !== null) await claimDevice(ctx, { device: who.device, user: who.user })
     // One that was being made starts again, if its maker may have one more made now.
-    const again = !isPaused() && app.step !== null && app.current === null && (await limits.limit(ctx, "buildPerPerson", { key: app.ownerHash })).ok &&
+    const again = !isPaused() && app.step !== null && app.current === null && await refusal(ctx, makerOf((await ctx.db.get(app._id))!)) === null && (await limits.limit(ctx, "buildPerPerson", { key: app.ownerHash })).ok &&
       (await isPaying(ctx, who.user) || (await limits.limit(ctx, "buildEveryone")).ok)
     // It has as long as it had. One without an end date gets its place back while there is one that costs nothing. What never worked
     // doesn't take one.

@@ -12,6 +12,7 @@ import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
 import { GitHub, Logo, Partners } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
+import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { TwoBills } from "../parts/TwoBills.ts"
@@ -70,7 +71,7 @@ export const LandingPage = Html.component({
     kept: Schema.Boolean
   }),
   message: LandingMessage,
-  queries: { paused: { query: Paused, args: () => ({}) } },
+  queries: { paused: { query: Paused, args: () => ({}) }, credits: { query: MyCredits, args: () => ({ wanted: true }) } },
   restore: false
 }).make({
   init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, kept: false }),
@@ -79,7 +80,7 @@ export const LandingPage = Html.component({
     UpdatedRequest: ($, { value }) => $.evolve({ request: value, error: "" }).run(GetReady.make().pipe(Command.asNoop)),
     PickedIdea: ($, { value }) => $.evolve({ request: value, error: "" }).run(FocusRequest.make().pipe(Command.asNoop)).run(GetReady.make().pipe(Command.asNoop)),
     SubmittedRequest: ($) =>
-      $.model.sending || isPaused($.queries.paused) || $.model.request.trim() === "" ? $.model : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
+      $.model.sending || isPaused($.queries.paused) || isOut($.queries.credits) || $.model.request.trim() === "" ? $.model : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
     SucceededMakeApp: ($, { slug }) => $.evolve({ sending: false }).run(Go.Room.push({ params: { slug } }).pipe(Command.asNoop)),
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
     ClickedWhatsApp: ($) => $.evolve({ whatsapp: true, code: () => whatsappCode($.model.request) }),
@@ -107,10 +108,10 @@ export const LandingPage = Html.component({
           h.form.class("landing-form").on("submit", LandingMessage.SubmittedRequest()).children(
             h.label.attr("for", "request").class("sr-only").children(COPY.site.ask),
             PromptBox(h, {
-              request: model.request, sending: model.sending, paused: isPaused(h.queries.paused), onInput: (value) => LandingMessage.UpdatedRequest({ value }),
+              request: model.request, sending: model.sending, paused: isPaused(h.queries.paused) || isOut(h.queries.credits), onInput: (value) => LandingMessage.UpdatedRequest({ value }),
               onSubmit: LandingMessage.SubmittedRequest(), onCode: LandingMessage.ClickedWhatsApp()
             }),
-            isPaused(h.queries.paused) && PausedLine(h, { text: COPY.site.paused, className: "mt-3 text-center" }),
+            isPaused(h.queries.paused) ? PausedLine(h, { text: COPY.site.paused, className: "mt-3 text-center" }) : OutLine(h, { result: h.queries.credits, className: "mt-3 text-center" }),
             model.error !== "" && h.p.attr("role", "alert").class("landing-error").children(model.error),
             h.ul.attr("aria-label", COPY.site.ideasLabel).class("landing-ideas").children(
               IDEAS.map(({ label, request }) =>
@@ -140,14 +141,14 @@ export const LandingPage = Html.component({
         h.div.class("landing-price").attr("data-seen", model.kept ? "" : undefined).onMount(Seen({}).pipe(Mount.map(() => LandingMessage.SawKeep()))).children(
           // As many folded cards as apps: that is the whole comparison.
           h.dl.children(
-            PLANS.map(({ id, included, price }) =>
+            PLANS.map(({ credits, id, included, price }) =>
               h.div.key(id).class("price").children(
                 h.div.class("kept-row").attr("aria-hidden", "true").children(
                   Array.from({ length: id === "each" ? 1 : included }, (_, at) => h.span.key(String(at)).children(FoldedCard(h), id === "each" && model.kept && h.div.class("kept-walks").onMount(Walks({ does: "rises", hops: 0 }))))
                 ),
                 h.dt.children(COPY.plan.names[id]),
                 h.dd.children(price, h.span.children(id === "each" ? COPY.plan.unitEach : COPY.plan.unit)),
-                id === "each" && h.dd.class("price-note").children(COPY.plan.each)
+                h.dd.class("price-note").children(id === "each" ? COPY.plan.each : COPY.credits.month(credits))
               ))
           ),
           h.p.class("price-note").children(COPY.plan.extra),
@@ -165,4 +166,4 @@ export const LandingPage = Html.component({
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: LandingMessage.ClosedWhatsApp() })
     )
   }
-}).pipe(Component.provide([MakeApp.layer, Paused.layer]))
+}).pipe(Component.provide([MakeApp.layer, Paused.layer, MyCredits.layer]))

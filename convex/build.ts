@@ -61,7 +61,10 @@ export const run = internalAction({
   returns: v.null(),
   handler: async (ctx, { appId, changeId, build }) => {
     const job = await ctx.runQuery(internal.apps.forBuild, { appId, changeId, build }) as Job | null
-    if (job === null) return null
+    if (job === null) {
+      await ctx.runMutation(internal.credits.charge, { appId, build, cost: 0 })
+      return null
+    }
 
     const step = (name: "writing" | "testing" | "fixing", title: string | null) =>
       Effect.promise(() => ctx.runMutation(internal.apps.setStep, { appId, build, step: name, title })).pipe(
@@ -77,9 +80,12 @@ export const run = internalAction({
       const written = 1 - Math.exp(-2.3 * characters / USUAL_LENGTH)
       telling = telling.then(() => ctx.runMutation(internal.apps.setWritten, { appId, build, written })).catch(() => undefined)
     }
+    /** What all of this comes to at the model, in dollars. */
+    let cost = 0
+    const onUsage = (usage: { readonly cost?: number }) => { cost += usage.cost ?? 0 }
     const isNew = changeId === null
     const name = Effect.gen(function*() {
-      const named = yield* nameIt(job.app.request)
+      const named = yield* nameIt(job.app.request, onUsage)
       if (named !== null) yield* Effect.promise(() => ctx.runMutation(internal.apps.setName, { appId, build, ...named }))
     })
 
@@ -106,7 +112,7 @@ export const run = internalAction({
       const began = Date.now()
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         if (best !== null && Date.now() - began > POLISH_MS) break
-        const written = ask(messages, { maxTokens: 30000, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
+        const written = ask(messages, { maxTokens: 30000, onUsage, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
         const reply: string | null = yield* best === null ? written : written.pipe(Effect.catch(() => Effect.succeed(null)))
         yield* Effect.promise(() => telling)
         if (reply === null) break
@@ -127,7 +133,7 @@ export const run = internalAction({
             yield* step("testing", title)
             plays++
             const played = yield* playtest({
-              request: job.app.request, change: job.change, js: built.js, css: built.css, rows: job.rows, facts: built.facts ?? [], before: found,
+              request: job.app.request, change: job.change, js: built.js, css: built.css, rows: job.rows, facts: built.facts ?? [], before: found, onUsage,
               // On the test deployment, to read what it thought.
               ...(process.env.PECU_LOG_PLAY === "1" ? { onTurn: (turn) => console.log("play", job.app.slug, plays, JSON.stringify(turn)) } : {})
             })
@@ -171,6 +177,8 @@ export const run = internalAction({
       if (error instanceof NeverWorked) await report("NeverWorked", { where: "build", kind, stage: error.stage, problems: String(error.problems) })
       else if (error instanceof ModelFailed || error instanceof BuilderFailed) await report(error._tag, { where: "build", kind, reason: error.reason })
       else await report("BuildFailed", { where: "build", kind, reason: error instanceof Error ? error.name : "unknown" })
+    } finally {
+      await ctx.runMutation(internal.credits.charge, { appId, build, cost })
     }
     return null
   }

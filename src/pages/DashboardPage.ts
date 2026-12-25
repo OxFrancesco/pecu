@@ -18,6 +18,7 @@ import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { AccountSheet, MyAccount } from "../parts/account.ts"
 import { HoldDelete } from "../parts/HoldDelete.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
+import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
 import { makeApp, ownWords, PromptBox, SayBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
@@ -277,7 +278,7 @@ export const DashboardPage = Html.component({
     said: Schema.String
   }),
   message: HomeMessage,
-  queries: { paused: { query: Paused, args: () => ({}) }, mine: { query: MyApps, args: () => ({}) }, deleted: { query: DeletedApps, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) } },
+  queries: { paused: { query: Paused, args: () => ({}) }, credits: { query: MyCredits, args: () => ({ wanted: true }) }, mine: { query: MyApps, args: () => ({}) }, deleted: { query: DeletedApps, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) } },
   // Never from the browser's history: it would show a list from before, with apps that are gone.
   restore: false
 }).make({
@@ -294,7 +295,7 @@ export const DashboardPage = Html.component({
     UpdatedRequest: ($, { value }) => $.evolve({ request: value, error: "" }).run(GetReady.make().pipe(Command.asNoop)),
     PickedIdea: ($, { value }) => $.evolve({ request: value, error: "" }).run(FocusRequest.make().pipe(Command.asNoop)).run(GetReady.make().pipe(Command.asNoop)),
     SubmittedRequest: ($) =>
-      $.model.sending || isPaused($.queries.paused) || $.model.request.trim() === ""
+      $.model.sending || isPaused($.queries.paused) || isOut($.queries.credits) || $.model.request.trim() === ""
         ? $.model
         : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
     SucceededMakeApp: ($, { slug }) => $.evolve({ sending: false }).run(Go.Room.push({ params: { slug } }).pipe(Command.asNoop)),
@@ -330,7 +331,7 @@ export const DashboardPage = Html.component({
     ClosedChange: ($) => $.evolve({ changing: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     UpdatedChange: ($, { value }) => $.evolve({ change: value }),
     SubmittedChange: ($) =>
-      isPaused($.queries.paused) || $.model.change.trim() === "" ? $.model : $.evolve({ changing: false }).run(AskChange.make({ slug: $.model.card, text: $.model.change })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
+      isPaused($.queries.paused) || isOut($.queries.credits) || $.model.change.trim() === "" ? $.model : $.evolve({ changing: false }).run(AskChange.make({ slug: $.model.card, text: $.model.change })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     ToggledGuard: ($, { checked }) => $.evolve({ copied: false }).run(Manage.make({ slug: $.model.card, title: "", what: checked ? "guard" : "unguard" })),
     ClickedKeep: ($) => $.evolve({ held: false, plan: true, keeping: $.model.card }),
     ClickedLetGo: ($) => $.evolve({ held: false }).run(Manage.make({ slug: $.model.card, title: "", what: "letGo" })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
@@ -377,10 +378,10 @@ export const DashboardPage = Html.component({
         h.form.class("flex flex-col gap-3").on("submit", HomeMessage.SubmittedRequest()).children(
           h.label.attr("for", "request").class("text-2xl font-semibold tracking-tight").children(COPY.site.ask),
           PromptBox(h, {
-            request: model.request, sending: model.sending, paused: isPaused(h.queries.paused), onInput: (value) => HomeMessage.UpdatedRequest({ value }),
+            request: model.request, sending: model.sending, paused: isPaused(h.queries.paused) || isOut(h.queries.credits), onInput: (value) => HomeMessage.UpdatedRequest({ value }),
             onSubmit: HomeMessage.SubmittedRequest(), onCode: HomeMessage.ClickedWhatsApp()
           }),
-          isPaused(h.queries.paused) && PausedLine(h, { text: COPY.site.paused }),
+          isPaused(h.queries.paused) ? PausedLine(h, { text: COPY.site.paused }) : OutLine(h, { result: h.queries.credits }),
           model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
           // Someone's own words are never replaced by a tap here.
           h.ul.attr("aria-label", COPY.site.ideasLabel).class("prompts").children(
@@ -439,8 +440,8 @@ export const DashboardPage = Html.component({
                 label: COPY.site.whatChange, value: model.change, placeholder: COPY.site.changePlaceholder,
                 onInput: ({ value }) => HomeMessage.UpdatedChange({ value })
               }),
-              isPaused(h.queries.paused) && PausedLine(h, { text: COPY.site.pausedChange }),
-              Button(h, { type: "submit", disabled: isPaused(h.queries.paused) || model.change.trim() === "" }).children(COPY.site.changeIt)
+              isPaused(h.queries.paused) ? PausedLine(h, { text: COPY.site.pausedChange }) : OutLine(h, { result: h.queries.credits }),
+              Button(h, { type: "submit", disabled: isPaused(h.queries.paused) || isOut(h.queries.credits) || model.change.trim() === "" }).children(COPY.site.changeIt)
             ]
           })
         ]
@@ -474,4 +475,4 @@ export const DashboardPage = Html.component({
       model.keeping !== null && PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "" }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([Paused.layer, MyApps.layer, DeletedApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))
+}).pipe(Component.provide([Paused.layer, MyCredits.layer, MyApps.layer, DeletedApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))

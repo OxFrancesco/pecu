@@ -12,6 +12,7 @@ import type * as apps from "../apps.js";
 import type * as auth from "../auth.js";
 import type * as billing from "../billing.js";
 import type * as build from "../build.js";
+import type * as credits from "../credits.js";
 import type * as demo from "../demo.js";
 import type * as dictation from "../dictation.js";
 import type * as http from "../http.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   billing: typeof billing;
   build: typeof build;
+  credits: typeof credits;
   demo: typeof demo;
   dictation: typeof dictation;
   http: typeof http;

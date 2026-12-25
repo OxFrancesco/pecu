@@ -1,5 +1,8 @@
 // Every sentence people read outside a generated app, in one place.
-import { EXTRA_PRICE, type PlanId, planOf } from "./plan"
+import { EXTRA_CREDITS, EXTRA_PRICE, type PlanId, planOf } from "./plan"
+
+/** Months of credits begin at the same moment for everyone, so the day is the one in UTC. */
+const dayOf = (at: number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(at)
 
 export const COPY = {
   site: {
@@ -206,6 +209,14 @@ export const COPY = {
     late: "Your last payment failed. Open \"Manage billing\" to update your card, or your plan will end.",
     lateBlocked: "Your last payment failed. Open \"Manage billing\" to fix it first.",
     busy: "Another change to your plan is still running. Try again in a moment."
+  },
+  credits: {
+    left: (left: number, total: number) => `${left} of ${total} credits left`,
+    month: (credits: number) => `${credits} credits a month`,
+    about: "ABOUT",
+    out: (resets: number) => `You're out of credits until ${dayOf(resets)}.`,
+    more: "See plans",
+    last: "LAST"
   },
   mail: {
     subject: "Your sign-in link",

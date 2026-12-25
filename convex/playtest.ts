@@ -1,5 +1,5 @@
 import { Data, Effect } from "effect"
-import { ask, type ChatMessage, type Part } from "./model"
+import { ask, type AskOptions, type ChatMessage, type Part } from "./model"
 import { report } from "./report"
 
 /** What the machine sends back after two people did something in the app. */
@@ -128,6 +128,7 @@ export const playtest = (options: {
   /** What was wrong the last time. */
   readonly before: ReadonlyArray<string>
   readonly onTurn?: (turn: unknown) => void
+  readonly onUsage?: AskOptions["onUsage"]
 }): Effect.Effect<Verdict | null> =>
   Effect.gen(function*() {
     const opened = yield* call("/play/open", { js: options.js, css: options.css, rows: options.rows }, 110)
@@ -146,7 +147,7 @@ export const playtest = (options: {
       const messages: Array<ChatMessage> = [{ role: "system", content: RULES }, { role: "user", content: partsOf(first, `${intro}\n\nBoth just opened it.`) }]
       const turns = options.before.length === 0 && options.change === null ? TURNS : AGAIN
       for (let at = 1; at <= turns; at++) {
-        const reply = yield* ask(messages, { maxTokens: 6000, schema: at === turns ? VERDICT : TURN })
+        const reply = yield* ask(messages, { maxTokens: 6000, schema: at === turns ? VERDICT : TURN, ...(options.onUsage === undefined ? {} : { onUsage: options.onUsage }) })
         const turn = yield* Effect.try({
           try: () => {
             const said = JSON.parse(reply) as Turn

@@ -11,6 +11,7 @@ import { deviceKey, hasSession, keptAccount, keptFace, rememberAccount, remember
 import { Face } from "../face.ts"
 import { AppRoute } from "../routes.ts"
 import { DrawTier, type Tier } from "../tier.ts"
+import { creditsIn, MyCredits } from "./credits.ts"
 import { SignIn } from "./SignIn.ts"
 
 const Account = Schema.Struct({
@@ -44,13 +45,15 @@ export const tierOf = (account: typeof Account.Type | null): Tier => account?.pa
 const nameOf = (tier: Tier) => tier === "free" ? COPY.plan.freeName : COPY.plan.names[tier]
 
 /** Someone's plan as a sheet of folded paper, with its name and how much of it they use. */
-export const TierCard = <M>(h: Html.H<M>, options: { readonly tier: Tier; readonly kept: number; readonly included: number; readonly face?: number }) =>
+export const TierCard = <M>(h: Html.H<M>, options: { readonly tier: Tier; readonly kept: number; readonly included: number; readonly face?: number; readonly credits: { readonly left: number; readonly total: number } | null }) =>
   h.div.key("tier").class("tier").attr("data-tier", options.tier).children(
     h.div.class("tier-art").attr("aria-hidden", "true").onMount(DrawTier({ tier: options.tier, kept: options.kept, size: "card" })),
     options.face !== undefined && Face(h, { face: options.face, size: 52 }),
     h.div.class("tier-words").children(
       h.p.class("tier-name").children(nameOf(options.tier)),
-      h.p.class("tier-used").children(options.tier === "each" ? COPY.plan.usedEach(options.kept) : COPY.plan.used(options.kept, options.included))
+      h.p.class("tier-used").children(options.tier === "each" ? COPY.plan.usedEach(options.kept) : COPY.plan.used(options.kept, options.included)),
+      // Its line is there before the number is, so the words above it stay where they are.
+      h.p.class("tier-used min-h-4.5").children(options.credits !== null && COPY.credits.left(options.credits.left, options.credits.total))
     )
   )
 
@@ -68,7 +71,7 @@ export const AccountSheet = Html.component({
   model: Schema.Struct({ signing: Schema.Boolean }),
   message: AccountMessage,
   events: AccountEvents,
-  queries: { account: { query: MyAccount, args: () => ({}) } },
+  queries: { account: { query: MyAccount, args: () => ({}) }, credits: { query: MyCredits, args: ({ props }) => ({ wanted: props.open }) } },
   restore: false
 }).make({
   init: () => ({ signing: false }),
@@ -95,7 +98,7 @@ export const AccountSheet = Html.component({
       onClose: AccountMessage.ClickedClose(),
       children: [
         (account !== null || !loaded) && !model.signing && h.div.key("in").class("flex flex-col gap-2").children(
-          account !== null && TierCard(h, { tier: tierOf(account), kept: account.kept, included: account.included, face: account.face ?? keptFace() }),
+          account !== null && TierCard(h, { tier: tierOf(account), kept: account.kept, included: account.included, face: account.face ?? keptFace(), credits: creditsIn(h.queries.credits) }),
           h.nav.attr("aria-label", COPY.plan.account).class("flex flex-col divide-y").children(
             row(AppRoute.Plan.href(), COPY.plan.title, account?.late === true ? COPY.plan.lateShort : "", account?.late),
             row(AppRoute.Settings.href(), COPY.plan.settings, "")
@@ -109,4 +112,4 @@ export const AccountSheet = Html.component({
       ]
     })
   }
-}).pipe(Component.provide([MyAccount.layer, ClaimApps.layer]))
+}).pipe(Component.provide([MyAccount.layer, MyCredits.layer, ClaimApps.layer]))

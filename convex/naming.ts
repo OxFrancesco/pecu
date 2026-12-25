@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { ART_NAMES, artOf } from "../shared/art"
-import { ask } from "./model"
+import { ask, type AskOptions } from "./model"
 
 const NAME = {
   type: "object",
@@ -13,7 +13,7 @@ const NAME = {
  * A new app's name and picture. A call of its own, without thinking: it answers in about a second, while the app itself
  * is still being written, so people see what they are waiting for almost at once.
  */
-export const nameIt = (request: string) =>
+export const nameIt = (request: string, onUsage: NonNullable<AskOptions["onUsage"]>) =>
   ask([
     {
       role: "system",
@@ -23,7 +23,7 @@ export const nameIt = (request: string) =>
 Answer as JSON.`
     },
     { role: "user", content: request.slice(0, 2000) }
-  ], { maxTokens: 120, thinking: "none", schema: NAME }).pipe(
+  ], { maxTokens: 120, thinking: "none", schema: NAME, onUsage }).pipe(
     Effect.flatMap((text) =>
       Effect.try(() => {
         const answer = JSON.parse(text) as { title?: unknown; picture?: unknown }

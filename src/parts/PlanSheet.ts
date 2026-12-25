@@ -5,10 +5,11 @@ import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Button, Section, Sheet } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
-import { FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
+import { creditsOf, FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, hasSession, rememberChoice, rememberedName } from "../device.ts"
 import { ClaimApps, lastAccount, MyAccount, TierCard, TierMark, tierOf } from "./account.ts"
+import { creditsIn, MyCredits } from "./credits.ts"
 import { isPaused, Paused, PausedLine } from "./paused.ts"
 import { SignIn } from "./SignIn.ts"
 
@@ -91,7 +92,7 @@ export const PlanSheet = Html.component({
   model: Schema.Struct({ busy: Schema.Boolean, signing: Schema.Boolean, error: Schema.String, /** It came from the button to Stripe's billing page. */ billing: Schema.Boolean, picked: Schema.NullOr(Plan) }),
   message: PlanMessage,
   events: PlanEvents,
-  queries: { paused: { query: Paused, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) }, place: { query: FreePlace, args: ({ props }) => ({ wanted: props.open && props.slug !== null }) } },
+  queries: { paused: { query: Paused, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) }, place: { query: FreePlace, args: ({ props }) => ({ wanted: props.open && props.slug !== null }) }, credits: { query: MyCredits, args: ({ props }) => ({ wanted: props.slug === null }) } },
   restore: false
 }).make({
   init: ($) => ({ busy: false, signing: false, error: "", billing: false, picked: $.props.chosen ?? null }),
@@ -137,6 +138,8 @@ export const PlanSheet = Html.component({
     const line = (text: string) => h.p.class("text-sm text-muted-foreground").children(text)
     const rate = (id: PlanId, amount: string, unit: string) =>
       h.span.key(id).class("plan-rate").children(amount, h.span.class("text-sm text-muted-foreground").children(unit))
+    /** How many apps a choice is for: what they keep, or for paying by the app the one they came to keep on top of the free ones. */
+    const creditsFor = (id: PlanId) => paying ? kept : id === "each" ? FREE + 1 : 0
     /** One plan to choose. Someone who pays sees what it would cost them, with the apps they keep. */
     const option = (id: PlanId) => {
       // Paying by the app starts with an app, so on its own page there is nothing to pay for yet.
@@ -147,7 +150,7 @@ export const PlanSheet = Html.component({
           .checked(picked === id).on("change", PlanMessage.Picked({ plan: id })),
         h.span.class("plan-dot").attr("aria-hidden", "true"),
         slug === null && TierMark(h, { tier: id, kept }),
-        h.span.class("plan-name").children(COPY.plan.names[id], needsApp && h.span.class("block text-xs font-normal text-muted-foreground").children(COPY.plan.eachNote)),
+        h.span.class("plan-name").children(COPY.plan.names[id], h.span.class("block text-xs font-normal text-muted-foreground").children(needsApp ? COPY.plan.eachNote : COPY.credits.month(creditsOf(id, creditsFor(id))))),
         needsApp
           ? h.span.class("plan-rate-stack").children(rate(id, own, COPY.plan.unit), h.span.class("text-xs text-muted-foreground").children(COPY.plan.unitEach.slice(COPY.plan.unit.length).trim()))
           : rate(id, own, id === "each" && !paying ? COPY.plan.unitEach : COPY.plan.unit)
@@ -176,7 +179,7 @@ export const PlanSheet = Html.component({
       return h.div.key("page").class("rise flex flex-col gap-6").children(
         h.div.key("now").class("flex flex-col gap-3").children(
           // A session that was never seen on this device could have any plan.
-          !(waits && account === null) && TierCard(h, { tier: tierOf(account), kept, included: account?.included ?? FREE }),
+          !(waits && account === null) && TierCard(h, { tier: tierOf(account), kept, included: account?.included ?? FREE, credits: creditsIn(h.queries.credits) }),
           paying && h.div.key("summary").attrs({ role: "group", "aria-label": COPY.plan.summary }).class("flex flex-col gap-1").children(
             h.p.class("plan-total").children(COPY.plan.total(monthly(account.plan, kept, gift))),
             gift && account.endsAt === null && line(COPY.plan.gift(new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" }).format(account.giftUntil!), planOf(account.plan).price)),
@@ -190,6 +193,7 @@ export const PlanSheet = Html.component({
             // The one that can't be picked here comes last.
             choices(free ? [...everyPlan.filter((id) => id !== "each"), "each"] : others),
             line(`${COPY.plan.extra} ${COPY.plan.switching}`),
+            line(COPY.credits.about),
             !(model.billing && paying) && error,
             (free || model.signing) && signIn,
             paused && PausedLine(h, { text: COPY.plan.paused }),
@@ -222,4 +226,4 @@ export const PlanSheet = Html.component({
       ]
     })
   }
-}).pipe(Component.provide([Paused.layer, MyAccount.layer, FreePlace.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ClaimApps.layer]))
+}).pipe(Component.provide([Paused.layer, MyAccount.layer, MyCredits.layer, FreePlace.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ClaimApps.layer]))
