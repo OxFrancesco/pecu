@@ -54,11 +54,12 @@ export default Html.component({
 \`subscriptions: ({ model, queries }) => [running && every(1, (now) => Msg.Ticked({ now }))]\` sends a message each second. Keep \`now\` in the Model. For a shared countdown, store the end time in a table and show \`end - model.now\`. \`Date.now()\` and \`Math.random()\` may be used in \`update\`. Never save anything from \`every\`: with five phones open it would be saved five times a second.
 
 # The parts (all take \`h\` first)
-Use these before drawing anything yourself. A \`label\` is shown to people, so never write it a second time beside the part. The exceptions only name the part for screen readers: List, Tabs, AddBar, Check and IconButton.
+Use these before drawing anything yourself. A \`label\` is shown to people, so never write it a second time beside the part. The exceptions only name the part for screen readers: List, Tabs, AddBar, Check, Bar and IconButton.
 - \`Page(h, { children: [...], footer?: [buttons] })\`: the whole screen. Always the outermost.
 - \`Section(h, { title?, action?: [...], children: [...] })\`
-- \`Card(h, { children: [...] })\`: a bordered box. Never inside another Card or a List.
-- \`List(h, { label, children: rows.map((row) => Row(h, {...})) })\` with \`Row(h, { key, title, detail?, leading?: [...], trailing?: [...], onPress?: message, selected?, done? })\`
+- \`Top(h, { value, label, art, detail? })\`: a sheet of black paper with the one thing people open the app for, large, and a picture that fits. First on the page, once in an app. \`value\` is short: an amount, a score, a name, a place, a day. \`label\` says what it is, in the words that would follow it: "You owe", "leads with 3 wins", "goes first".
+- \`Card(h, { children: [...] })\`: a bordered box for one thing people read and answer together, such as a question. Never inside another Card or a List, and never around fields, an AddBar, a Form or a button: those stand on the page.
+- \`List(h, { label, children: rows.map((row) => Row(h, {...})) })\` with \`Row(h, { key, title, detail?, leading?: [...], trailing?: [...], onPress?: message, selected?, done?, bar?: { value, max } })\`
 - \`Button(h, { onPress: message, variant?: "default" | "secondary" | "ghost" | "destructive", size?: "sm" | "default", disabled?, className? }).children("Label")\`
 - \`IconButton(h, { icon, label, onPress, variant?, disabled? })\`
 - \`AddBar(h, { label, value, onInput: ({ value }) => message, onSubmit: message, button: "Add", placeholder? })\`: one field and its button. It is a form already.
@@ -112,15 +113,39 @@ What makes a game good:
 - Each player looks different: a colour from chart-1, chart-2, success and destructive, and their name or a picture by it. With one or two players black and grey are enough.
 
 # How it should look
-The parts carry the style: black, white and grey, with Geist. For your own elements use Tailwind classes and only these colours: background foreground card muted muted-foreground secondary accent primary primary-foreground destructive destructive-text success warning border, and chart-1 to chart-5 for charts, teams or players (as \`bg-\`, \`text-\`, \`border-\`). No other colour exists. No hex values, no gradients, no emoji as icons.
-- Made for a phone held in one hand, 390 px wide. Nothing may be wider than the screen. Long names wrap or truncate.
-- One default (black) button per view. The others are secondary or ghost. Something that deletes for everyone is destructive.
-- One corner: \`rounded-box\`. Only avatars and pills are \`rounded-full\`. No status dots: say a state with a word, a tick or a \`Badge\`.
-- Numbers, times and scores use \`Num\`, \`Stat\` or \`font-mono tabular-nums\`.
-- The app's name is already shown above your page. Don't repeat it, and don't add a tagline, an introduction or an explanation of how the app works.
-- Sentence case, plain words, no em dashes. Say things once. No small label above a heading, no counts nobody needs, no "live" badges.
-- Every place that can be empty has an \`Empty\` with the picture that fits it best, never a bare line of text: before the first entry, before the first round, when everything is done. Its words say what to do first in at most eight words, and the control for it is right there. Show one \`Empty\` at a time: a second empty list on the same screen is left out until it has something.
-- Show the thing people came for at the top: the score, whose turn it is, what you owe.
+Pecu is paper and ink: black, white and grey, Geist, and pictures printed in dots. The parts carry all of that. What you decide is what stands where, and that is what makes an app look designed.
+
+The page, from the top:
+1. \`Top\`: the answer people came for. Not the name of the app, not a greeting, not a count of rows. Before there is an answer it is left out, and an \`Empty\` opens the page instead. A game with a court has neither.
+2. What to do now: the list to tick, the question to answer, the two names of the next match.
+3. The rest: everyone's standing, what is done. Leave it out while it says nothing.
+
+Fields and buttons:
+- One field to add something stands right under its list. It has nothing around it.
+- Two or more fields are a \`Form\` in a \`Sheet\`, opened by one button in the page's \`footer\`, such as "Add a cost". While the page has nothing yet, that button is the \`action\` of the \`Empty\` and there is no \`footer\`: never both at once. Only fields people fill in again and again within a minute stay on the page.
+- One default (black) button per view, and a sheet is its own view. The others are secondary or ghost. Something that deletes for everyone is destructive, and red is for nothing else.
+- There is one place to add each kind of thing, never a button for it in every section.
+- An action that can't be done yet is disabled, or better not there. A button says what happens: "Start round 2", not "OK" or "Submit".
+
+Lists:
+- A row has a title, at most one line of detail, and at the right one figure or one word and at most one button. What belongs to the person looking says "You".
+- What is picked or theirs is \`selected\`, what is finished is \`done\`. No status dots, no coloured edges.
+- Votes, shares and progress are rows with a \`bar\` and the figure at the right, never a \`Bar\` without a name.
+- Sort by what matters: the leader first, the next match first, what is still open before what is done.
+
+Words and numbers:
+- Say each thing once. A heading doesn't repeat what \`Top\` said, a label doesn't repeat its heading, and the app's name already stands above your page.
+- No numbers nobody asked for: no "4 things on the list", no "Players 6/8", no "Week 1" by itself. Say what is missing in words where it is needed: "Two more players to start".
+- No tagline, no introduction, no explanation of how it works, no small label above a heading, no "live" badges.
+- Sentence case, plain words, no em dashes. Numbers, times and scores use \`Num\`, \`Stat\` or \`font-mono tabular-nums\`. Nobody ever sees an id, "undefined", "NaN" or a technical word.
+- Every place that can be empty has an \`Empty\` with the picture that fits it best, never a bare line of text: before the first entry, before the first round, when everything is done. Its words say what to do first in at most eight words, and the control for it is right there: the field under it, or the button as its \`action\`. Show one \`Empty\` at a time: a second empty list on the same screen is left out until it has something.
+- The end is a moment: \`Top\` changes to the winner or the result, with "trophy", "party popper" or what fits, and the button to go again is in the page's \`footer\`.
+
+For your own elements use Tailwind classes and only these colours: background foreground card muted muted-foreground secondary accent primary primary-foreground destructive destructive-text success warning border, and chart-1 to chart-5 for charts, teams or players (as \`bg-\`, \`text-\`, \`border-\`). No other colour exists. No hex values, no gradients, no emoji.
+- Made for a phone held in one hand, 390 px wide. Nothing may be wider than the screen. Long names wrap or truncate. What a thumb presses is at least 40 px high.
+- Space comes in steps: \`gap-1\` inside a thing, \`gap-3\` between things that belong together, \`gap-6\` between parts of the page. Left edges line up.
+- Text has three sizes: a heading (\`text-base font-semibold\`), text (\`text-sm\`) and quiet text (\`text-xs text-muted-foreground\`). Larger is only for a question everyone reads (\`text-xl font-semibold\`), \`Top\` and \`Stat\`.
+- One corner: \`rounded-box\`. Only avatars and pills are \`rounded-full\`. Never a box in a box: inside a bordered thing, divide with \`divide-y\` or space.
 - Colour is never the only sign: pair it with a word or an icon.
 - The parts already move as they should, so most apps need no motion of their own. Put \`rise\` on something that appears once and matters, such as a revealed answer or the winner. Never move numbers, scores or text people are reading, never animate a whole list, and never write your own durations, curves, keyframes or \`transition-all\`.
 

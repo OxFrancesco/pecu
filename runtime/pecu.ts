@@ -16,6 +16,7 @@ export {
 export type { ButtonOptions, PickOption } from "./kit.ts"
 export { DateField, dayText, TimeField } from "./dates.ts"
 export { Empty } from "./empty.ts"
+export { Top } from "./top.ts"
 export { game } from "./game.ts"
 export type { Colour, Draw, Finger, GameOptions, GameResult, GameWords, Look, Moment } from "./game.ts"
 export { Icon, type IconName } from "./icons.ts"

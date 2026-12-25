@@ -13,6 +13,7 @@ import type * as auth from "../auth.js";
 import type * as billing from "../billing.js";
 import type * as build from "../build.js";
 import type * as demo from "../demo.js";
+import type * as dictation from "../dictation.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
 import type * as limits from "../limits.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   billing: typeof billing;
   build: typeof build;
   demo: typeof demo;
+  dictation: typeof dictation;
   http: typeof http;
   lib: typeof lib;
   limits: typeof limits;

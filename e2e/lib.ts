@@ -22,7 +22,11 @@ export const run = async (fn: string, args: object): Promise<any> => {
   return text.trim() === "" ? null : JSON.parse(text)
 }
 
-export const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" })
+export const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
+  // See builder/house.ts. With the frame in a process of its own, taps on an emulated phone also land in the wrong place.
+  args: (process.env.CHROMIUM_ARGS ?? "").split(" ").filter((one) => one !== "")
+})
 
 /** A phone of its own, with a fingerprint reader that always says yes unless `passkeys` is false. */
 export const phone = async (name: string, options: { readonly passkeys?: boolean; readonly video?: string } = {}): Promise<{ readonly context: BrowserContext; readonly page: Page }> => {

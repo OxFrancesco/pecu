@@ -54,6 +54,9 @@ const looks = async (house: House, frame: Frame, who: string, width: number) => 
       const box = element.getBoundingClientRect()
       if (box.width === 0 || box.top < 0 || box.bottom > innerHeight || getComputedStyle(element).visibility === "hidden") return false
       const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      // What lies under the bar of buttons at the bottom comes out from under it with a scroll.
+      const scrolls = document.documentElement.scrollHeight > document.documentElement.clientHeight + 2
+      if (scrolls && top !== null && top.closest(".sticky.bottom-0") !== null && element.closest(".sticky") === null) return false
       return top !== null && !element.contains(top) && !top.contains(element) && top.closest("button, input, select, textarea") !== null
     }).map((element) => (element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 40)).slice(0, 3)
   })).catch(() => undefined)
@@ -157,29 +160,75 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       tried++
       await target.tap({ timeout: 700 }).then(() => { landed++ }, () => undefined)
     }
-    /** Fills in what is empty and presses what there is. */
+    /** The sheet on top. What is behind it can't be pressed until it closes, and one on its way out takes no taps any more. */
+    const sheetOf = async (frame: Frame): Promise<Locator | null> => {
+      const sheet = frame.locator("[role=dialog]:not([inert])").last()
+      return await sheet.isVisible().catch(() => false) ? sheet : null
+    }
+    const settled = (frame: Frame) => frame.waitForFunction(() => document.querySelector("[role=dialog][inert]") === null, undefined, { timeout: 600 }).catch(() => undefined)
+    const PRESSED = ":visible:enabled:not([type=submit]):not([aria-label=Close])"
+    /** Something that takes away what others put in. One that went in the meantime counts too. */
+    const isRisky = async (button: Locator) => {
+      if (!await button.isVisible().catch(() => false)) return true
+      const [label, text, trash] = await Promise.all([
+        button.getAttribute("aria-label", { timeout: 300 }).catch(() => ""), button.innerText({ timeout: 300 }).catch(() => ""), button.getAttribute("data-swipe-delete", { timeout: 300 }).catch(() => null)
+      ])
+      return trash !== null || RISKY.test(`${label ?? ""} ${text}`)
+    }
+    /** Fills in what is empty in a sheet or on the page, and sends it. */
+    const fillIn = async (within: Frame | Locator, round: number) => {
+      for (const input of (await within.locator("input:visible:not([type=checkbox]), textarea:visible").all()).slice(0, 8)) {
+        if (await input.inputValue({ timeout: 300 }).catch(() => "x") !== "") continue
+        const [type, mode] = await Promise.all([input.getAttribute("type", { timeout: 300 }), input.getAttribute("inputmode", { timeout: 300 })]).catch(() => [null, null])
+        const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
+        await input.fill(value, { timeout: 700 }).then(() => { filled++ }, () => undefined)
+      }
+      const submit = within.locator("form button[type=submit]:visible:enabled")
+      for (let at = 0; at < Math.min(await submit.count(), 3); at++) if (!await isRisky(submit.nth(at))) await tap(submit.nth(at))
+      await pause(120)
+    }
+    /** Closes what is open, the one on top first. */
+    const closeSheets = async (frame: Frame) => {
+      for (let deep = 0; deep < 3; deep++) {
+        const sheet = await sheetOf(frame)
+        if (sheet === null) return
+        await tap(sheet.locator("button[aria-label=Close]").first())
+        await settled(frame)
+      }
+    }
+    /** Uses the sheet that is open, if one is, and closes it. A day is picked in a sheet of its own on top of it. */
+    const useSheet = async (frame: Frame, round: number) => {
+      await settled(frame)
+      const sheet = await sheetOf(frame)
+      if (sheet === null) return
+      // It is on its way up.
+      await pause(320)
+      await fillIn(sheet, round)
+      await settled(frame)
+      for (let at = 0; at < 3; at++) {
+        const now = await sheetOf(frame)
+        if (now === null) return
+        const button = now.locator(`button${PRESSED}, input[type=checkbox]${PRESSED}`).nth(at)
+        if (await button.count() === 0) break
+        if (!await isRisky(button)) await tap(button)
+        await settled(frame)
+      }
+      await closeSheets(frame)
+    }
+    /** Fills in what is empty and presses what there is, first what stands in the bar at the bottom. */
     const use = async ({ frame }: Guest, rounds: number) => {
       for (let round = 0; round < rounds && errors.length === 0; round++) {
-        const inputs = await frame.locator("input:visible:not([type=checkbox]), textarea:visible").all()
-        for (const input of inputs.slice(0, 8)) {
-          if (await input.inputValue().catch(() => "x") !== "") continue
-          const [type, mode] = await Promise.all([input.getAttribute("type"), input.getAttribute("inputmode")])
-          const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
-          await input.fill(value, { timeout: 1000 }).then(() => { filled++ }, () => undefined)
-        }
-        const submit = frame.locator("form button[type=submit]:visible:enabled")
-        for (let at = 0; at < Math.min(await submit.count(), 3); at++) await tap(submit.nth(at))
-        await pause(120)
-        const buttons = await frame.locator("button:visible:enabled:not([type=submit]), input[type=checkbox]:visible:enabled").all()
-        for (const button of buttons.slice(0, 7)) {
-          const name = `${await button.getAttribute("aria-label", { timeout: 300 }).catch(() => "") ?? ""} ${await button.innerText({ timeout: 300 }).catch(() => "")}`
-          if (RISKY.test(name)) continue
+        await useSheet(frame, round)
+        await fillIn(frame, round)
+        const bar = (await frame.locator(`.sticky button${PRESSED}`).all()).slice(0, 2)
+        const buttons = (await frame.locator(`:not(.sticky *):is(button, input[type=checkbox])${PRESSED}`).all()).slice(0, 7)
+        for (const button of [...bar, ...buttons]) {
+          if (await isRisky(button)) continue
           await tap(button)
           await pause(120)
+          await useSheet(frame, round)
           if (errors.length > 0) break
         }
-        const close = frame.locator("[role=dialog] button[aria-label=Close]").first()
-        if (await close.isVisible().catch(() => false)) await tap(close)
       }
     }
     if (errors.length === 0) await use(ada, isGame ? 1 : 3)
@@ -200,6 +249,7 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       await house.leave("Lin")
       await ada.page.bringToFront()
     }
+    for (const { frame } of [ada, grace]) await closeSheets(frame)
     await Promise.all([looks(house, ada.frame, "Ada", PHONE.width), looks(house, grace.frame, "Grace", PHONE.width)])
     await ada.frame.evaluate(() => {
       globalThis.scrollTo(0, 0)

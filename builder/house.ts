@@ -5,6 +5,12 @@ import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import type { Op, RawRow } from "../runtime/bridge.ts"
 import type { Compiled } from "./compile.ts"
 
+/**
+ * For working on this with a Chromium newer than the machine's. From version 159 on it stops at a protected frame in an empty page,
+ * unless it is told `--disable-features=IsolateSandboxedIframes`. The machine itself doesn't set this.
+ */
+const EXTRA = (process.env.CHROMIUM_ARGS ?? "").split(" ").filter((one) => one !== "")
+
 const root = join(import.meta.dir, "..")
 /** One browser for quick try-outs and one for apps that are being played, so closing a stuck one never ends the other's work. */
 export type Purpose = "try" | "play"
@@ -17,7 +23,7 @@ export const browser = async (purpose: Purpose = "try"): Promise<Browser> => {
     // Someone else may have started a new one while this waited.
     if (shared.get(purpose) !== known) return browser(purpose)
   }
-  const launched = chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--disable-dev-shm-usage", "--disable-gpu"] })
+  const launched = chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--disable-dev-shm-usage", "--disable-gpu", ...EXTRA] })
   shared.set(purpose, launched)
   return launched
 }

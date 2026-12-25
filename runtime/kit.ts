@@ -104,10 +104,13 @@ export const Row = <M, L extends View.Children<M> = readonly [], T extends View.
   readonly onPress?: M | undefined
   readonly selected?: boolean | undefined
   readonly done?: boolean | undefined
+  /** Its share of something, as a bar under the title. Only for the eye: the figure at the right says it too. */
+  readonly bar?: { readonly value: number; readonly max: number } | undefined
 }) => {
   const text = h.span.class("flex min-w-0 flex-1 flex-col text-left").children(
     h.span.class(cx("font-medium", options.done === true && "text-muted-foreground line-through")).children(options.title),
-    options.detail !== undefined && options.detail !== "" && h.span.class("text-xs text-muted-foreground").children(options.detail)
+    options.detail !== undefined && options.detail !== "" && h.span.class("text-xs text-muted-foreground").children(options.detail),
+    options.bar !== undefined && h.span.attr("aria-hidden", "true").class("mt-1.5 mb-0.5 block").children(filled(h, shareOf(options.bar.value, options.bar.max)))
   )
   return h.li.key(options.key).attr("data-row", "").class(cx("arrive flex min-h-14 items-center gap-3 pr-3", options.selected === true && "bg-accent")).children(
     options.onPress === undefined
@@ -384,14 +387,21 @@ export const Stat = <M>(h: Html.H<M>, options: { readonly label: string; readonl
     h.span.class("text-xs text-muted-foreground").children(options.label)
   )
 
-export const Bar = <M>(h: Html.H<M>, options: { readonly label: string; readonly value: number; readonly max: number }) =>
-  h.div.attrs({
-    role: "progressbar",
-    "aria-label": options.label,
-    "aria-valuenow": String(options.value),
-    "aria-valuemin": "0",
-    "aria-valuemax": String(options.max)
-  }).class("h-1.5 w-full overflow-hidden rounded-full bg-secondary").children(
-    h.div.class("slide h-full w-full rounded-full bg-primary")
-      .style({ transform: `translateX(${(options.max <= 0 ? 0 : Math.max(0, Math.min(100, (options.value / options.max) * 100))) - 100}%)` })
-  )
+/** 0 to 1. Of nothing, or of what is no number, it is 0. */
+const shareOf = (value: number, max: number) => Number.isFinite(value) && Number.isFinite(max) && max > 0 ? Math.max(0, Math.min(1, value / max)) : 0
+/** What isn't filled is dots, as everything on Pecu is printed. As styles: an app made before 26 December 2026 has no classes for it. */
+const filled = <M>(h: Html.H<M>, share: number) =>
+  h.span.class("h-1.5 w-full overflow-hidden rounded-full bg-secondary")
+    .style({ display: "block", height: "8px", borderRadius: "0", background: "conic-gradient(var(--input) 25%, transparent 0) 0 0 / 4px 4px" }).children(
+      h.span.class("slide h-full w-full rounded-full bg-primary").style({ display: "block", borderRadius: "0", transform: `translateX(${share * 100 - 100}%)`,
+        // At nothing, a hair of it would still show at the edge.
+        opacity: share === 0 ? "0" : "1" })
+    )
+
+export const Bar = <M>(h: Html.H<M>, options: { readonly label: string; readonly value: number; readonly max: number }) => {
+  const share = shareOf(options.value, options.max)
+  const max = options.max > 0 && Number.isFinite(options.max) ? options.max : 1
+  const now = share === 0 ? 0 : Math.min(max, options.value)
+  // Its width is its own: in a row of things it would shrink to nothing.
+  return h.div.attrs({ role: "progressbar", "aria-label": options.label, "aria-valuemin": "0", "aria-valuemax": String(max), "aria-valuenow": String(now) }).class("w-full").children(filled(h, share))
+}

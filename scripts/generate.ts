@@ -52,6 +52,7 @@ for (let attempt = 1; attempt <= 4; attempt++) {
       }
     }
   }
+  if (process.env.PECU_WATCH === "1") console.log(`attempt ${attempt} after ${since(began)} s: ${problems.map((problem) => problem.slice(0, 160)).join(" | ")}`)
   log.push(...problems.slice(0, 6).map((problem) => `  - ${problem.slice(0, 220)}`))
   messages.push({ role: "user", content: `That did not work:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${CHANGE_FORMAT}` })
 }

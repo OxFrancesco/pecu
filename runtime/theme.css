@@ -36,6 +36,9 @@
   --color-overlay: var(--overlay);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
+  --color-paper-quiet: var(--paper-quiet);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -53,6 +56,10 @@
 }
 
 :root {
+  /* Pecu's own black paper, black in both themes: an app's card and the top of its page. */
+  --paper: oklch(0 0 0);
+  --paper-ink: oklch(1 0 0);
+  --paper-quiet: oklch(0.75 0 0);
   color-scheme: light;
   --background: oklch(0.99 0 0);
   --foreground: oklch(0 0 0);
@@ -85,6 +92,7 @@
 }
 
 .dark {
+  --paper: oklch(0.14 0 0);
   color-scheme: dark;
   --background: oklch(0 0 0);
   --foreground: oklch(1 0 0);
@@ -144,4 +152,13 @@
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   input, textarea, select { font-size: 1rem; }
   @media (pointer: fine) { input, textarea, select { font-size: 0.875rem; } }
+}
+
+/* Black paper with its upper right corner turned over: the sheet is cut off along the fold, and its other side lies on it. */
+@utility turned {
+  clip-path: polygon(0 0, calc(100% - 40px) 0, 100% 40px, 100% 100%, 0 100%);
+  &::after {
+    content: ""; position: absolute; top: 0; right: 0; width: 40px; height: 40px; clip-path: polygon(0 0, 100% 100%, 0 100%);
+    background: conic-gradient(var(--paper-ink) 25%, transparent 0 50%, var(--paper-ink) 0 75%, transparent 0) 0 0 / 4px 4px, var(--paper);
+  }
 }
