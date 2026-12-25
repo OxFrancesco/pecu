@@ -132,17 +132,16 @@ try {
   await Promise.all([1, 2, 3, 4].map(() => run("billing:settle", { user: user._id })))
   await until("four changes at once still make one line of three extras", async () => await quantities(user) === "pecu_extra_app_monthly x3, pecu_seven_monthly x1")
 
-  // The same thirteen apps on each of the others, and back. The change is made the way the sheet does it.
-  await page.goto(`${site}/dashboard`)
+  // The same thirteen apps on each of the others, and back. The change is made the way the page does it.
+  await page.goto(`${site}/plan`)
   const switchTo = async (plan: "each" | "three" | "seven") => {
-    await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
     await page.getByRole("radio", { name: COPY.plan.names[plan] }).dispatchEvent("click")
     await shot(`4-switch-${plan}`)
     await page.getByRole("button", { name: COPY.plan.switchTo(COPY.plan.names[plan]) }).tap()
   }
   await switchTo("three")
   await until("thirteen apps on the smaller plan", async () => await quantities(user) === "pecu_extra_app_monthly x7, pecu_three_monthly x1")
-  await sees("the sheet says what that costs", page, COPY.plan.total("$37.92"))
+  await sees("the page says what that costs", page, COPY.plan.total("$37.92"))
   await page.reload()
   await switchTo("each")
   await until("and paying by the app", async () => await quantities(user) === "pecu_extra_app_monthly x10")
@@ -170,8 +169,7 @@ try {
   // Cancelled for the end of the month: the last day is there, and no other plan to switch to.
   await stripe.subscriptions.update(subscription!, { cancel_at_period_end: true })
   await until("an ending plan is known", async () => typeof (await run("testing:owner", { slug: eighth })).endsAt === "number", 20)
-  await page.goto(`${site}/dashboard`)
-  await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
+  await page.goto(`${site}/plan`)
   await page.getByText(/Your plan ends on/).waitFor({ timeout: 10_000 })
   check("an ending plan offers no switch", await page.getByRole("radio").count() === 0)
   await shot("5-ending")

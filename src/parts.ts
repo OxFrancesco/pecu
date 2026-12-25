@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html"
+import { Icon } from "../runtime/icons.ts"
 import { buttonClass } from "../runtime/kit.ts"
 import { COPY } from "../shared/copy.ts"
 import { LOGO, MASCOT } from "../shared/logo.ts"
@@ -35,6 +36,13 @@ export const Nothing = <M>(h: Html.H<M>, options: { readonly text: string; reado
     Pass(h, { art: options.gone === true ? "ghost" : "magnifying glass tilted left", phase: options.gone === true ? "gone" : "ready", written: 1, code: null, title: "", detail: "" }),
     h.p.class("rise text-lg font-medium text-balance").children(options.text),
     h.a.attr("href", AppRoute.Dashboard.href()).class(buttonClass({})).children(options.action)
+  )
+
+/** The top of a page behind the dashboard: the way back, and its name. */
+export const PageBar = <M>(h: Html.H<M>, options: { readonly title: string }) =>
+  h.header.class("-ml-2 flex h-14 shrink-0 items-center gap-1").children(
+    h.a.attrs({ href: AppRoute.Dashboard.href(), "aria-label": COPY.plan.back, title: COPY.plan.back }).class(buttonClass({ variant: "ghost", size: "icon" })).children(Icon(h, { name: "back" })),
+    h.h1.class("text-base font-semibold").children(options.title)
   )
 
 /** The logo, for the pages that are Pecu's own. */

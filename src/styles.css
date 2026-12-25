@@ -233,14 +233,40 @@ html[data-flight] .under { opacity: 0; translate: 0 10px; transition-delay: 0ms;
 .face-button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-inline-end: -0.25rem; border-radius: 0.625rem; }
 @media (prefers-reduced-motion: reduce) { .face > svg { scale: 1 !important; } }
 
+/* Someone's plan as a sheet of paper (src/tier.ts). Black in both themes, as the apps' cards are, and white for the largest. */
+.tier { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: 12rem; padding: 1.125rem; overflow: hidden; border-radius: 0.875rem; corner-shape: squircle; background: #000; color: #fff; box-shadow: var(--shadow-lg); }
+.tier::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--border); border-radius: inherit; corner-shape: inherit; pointer-events: none; }
+.tier[data-tier="seven"] { background: #fff; color: #000; }
+.tier-art, .tier-art > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.tier > :not(.tier-art) { position: relative; }
+.tier-words { margin-top: auto; }
+.tier-name { font-size: 1.25rem; line-height: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
+.tier-used { font-size: 0.8125rem; line-height: 1.125rem; color: oklch(0.72 0 0); font-variant-numeric: tabular-nums; }
+.tier[data-tier="seven"] .tier-used { color: oklch(0.4 0 0); }
+.tier-mark { position: relative; flex: none; width: 2.5rem; height: 2.5rem; overflow: hidden; border-radius: 0.625rem; corner-shape: squircle; background: #000; }
+.tier-mark[data-tier="seven"] { background: #fff; }
+.tier-mark::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--border); border-radius: inherit; corner-shape: inherit; }
+.tier-mark > canvas { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 339px) { .plan-option > .tier-mark { display: none; } }
+
+/* The faces to choose from. */
+.faces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.faces > button { border-radius: 0.625rem; corner-shape: squircle; outline-offset: 2px; }
+.faces .face { width: 100% !important; height: auto !important; aspect-ratio: 1; }
+.faces > button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--foreground); }
+
 /* The plans to choose from: whole rows to tap, with a line between them. */
 .plan-option { position: relative; display: flex; align-items: center; gap: 0.75rem; min-height: 3.5rem; padding-block: 0.5rem; cursor: pointer; border-radius: 0.625rem; }
 .plan-option + .plan-option { border-top: 1px solid var(--border); border-radius: 0; }
 .plan-option > input { position: absolute; opacity: 0; width: 1.25rem; height: 1.25rem; }
+.plan-option[data-waits] { cursor: default; }
+.plan-option[data-waits] > .plan-dot { visibility: hidden; }
+.plan-rate-stack { display: flex; flex-direction: column; align-items: flex-end; }
 .plan-dot { flex: none; width: 1.25rem; height: 1.25rem; border: 1.5px solid var(--input); border-radius: 9999px; transition: border-color var(--duration-press) var(--ease-out), border-width var(--duration-press) var(--ease-out); }
 .plan-option > input:checked + .plan-dot { border: 6px solid var(--foreground); }
 .plan-option > input:focus-visible + .plan-dot { outline: 2px solid var(--ring); outline-offset: 2px; }
 .plan-name { flex: 1; font-weight: 500; }
 .plan-rate { white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; }
 .plan-total { font-size: 1.625rem; line-height: 1.875rem; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-@media (max-width: 339px) { .plan-option { flex-wrap: wrap; row-gap: 0; } .plan-name { flex: 1 1 calc(100% - 2.5rem); } .plan-option > .plan-rate { margin-left: 2rem; } }
+@media (max-width: 339px) { .plan-option { flex-wrap: wrap; row-gap: 0; } .plan-name { flex: 1 1 calc(100% - 2.5rem); } .plan-option > :is(.plan-rate, .plan-rate-stack) { margin-left: 2rem; align-items: flex-start; } }

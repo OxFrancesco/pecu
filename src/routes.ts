@@ -5,6 +5,9 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   /** Where apps are made, and where someone's own apps are. */
   Dashboard: Route.make("/dashboard"),
+  /** What someone pays, and what their account shows. */
+  Plan: Route.make("/plan"),
+  Settings: Route.make("/settings"),
   Room: Route.make("/a/:slug", { params: { slug: Schema.String } }),
   /** Where the link in a sign-in email goes. */
   Link: Route.make("/in"),

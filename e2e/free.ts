@@ -41,7 +41,7 @@ try {
   // Signing in takes them along.
   await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
   await page.getByRole("button", { name: COPY.signIn.withPasskey }).tap()
-  await page.getByRole("button", { name: COPY.plan.signOut }).waitFor({ timeout: 10_000 })
+  await page.getByRole("link", { name: COPY.plan.settings }).waitFor({ timeout: 10_000 })
   await page.waitForTimeout(800)
   const user = await run("testing:owner", { slug: slugs[0]! })
   const kept = async () => await run("billing:keptCount", { user: user._id })

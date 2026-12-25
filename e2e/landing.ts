@@ -40,13 +40,14 @@ const reading = async () => {
   await page.getByRole("link", { name: SAY.pricing }).click()
   await page.waitForTimeout(1200)
   check("Pricing goes to the price", await page.getByText(COPY.plan.names.seven, { exact: true }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())
-  await page.getByRole("button", { name: SAY.keep.view }).click()
-  await page.getByRole("dialog").waitFor({ timeout: 4000 }).then(async () => {
-    const text = await page.getByRole("dialog").innerText()
-    check("Choose a plan shows the prices before signing in", [COPY.plan.prices.each, COPY.plan.prices.three, COPY.plan.prices.seven].every((price) => text.includes(price)) && await page.getByRole("radio").count() === 2)
+  await page.getByRole("link", { name: SAY.keep.view }).click()
+  await page.getByRole("radio").first().waitFor({ timeout: 6000 }).then(async () => {
+    const text = await page.locator("main").innerText()
+    check("Choose a plan shows the prices before signing in", new URL(page.url()).pathname === "/plan" && [COPY.plan.prices.each, COPY.plan.prices.three, COPY.plan.prices.seven].every((price) => text.includes(price)) && await page.getByRole("radio").count() === 3)
   }, () => check("Choose a plan shows the prices before signing in", false))
+  await page.goBack()
+  await page.locator(".kept-row").first().waitFor()
   check("as many folded cards as apps", (await page.locator(".kept-row").evaluateAll((all) => all.map((one) => one.children.length))).join() === "1,6,10")
-  await page.keyboard.press("Escape")
   await page.waitForTimeout(600)
   // The mascot goes on walking.
   await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")

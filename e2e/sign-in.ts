@@ -59,7 +59,7 @@ try {
   // From the prices, with the plan that was already chosen: it still is after the email.
   const nina = await phone("Nina", { passkeys: false })
   await nina.page.goto(site)
-  await nina.page.getByRole("button", { name: COPY.landing.keep.view }).tap()
+  await nina.page.getByRole("link", { name: COPY.landing.keep.view }).tap()
   await nina.page.getByRole("button", { name: COPY.signIn.useEmail }).tap()
   const hers = `nina-${Date.now()}@example.com`
   await nina.page.getByLabel(COPY.signIn.email).fill(hers)
@@ -85,6 +85,7 @@ try {
   await marta.page.getByRole("button", { name: "Close" }).tap()
   await marta.page.goto(`${site}/dashboard`)
   await marta.page.getByRole("button", { name: COPY.plan.openAccount }).tap()
+  await marta.page.getByRole("dialog").getByRole("link", { name: COPY.plan.settings }).tap()
   await marta.page.getByRole("button", { name: COPY.plan.signOut }).tap()
   await marta.page.waitForFunction("!(localStorage.getItem('pecu.mine') ?? '').includes('Dinner') && document.querySelector('.face-button') !== null && document.querySelector('.cards') === null", undefined, { timeout: 8000 })
   await marta.page.waitForTimeout(800)

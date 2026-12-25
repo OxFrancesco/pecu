@@ -12,7 +12,6 @@ import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
 import { GitHub, Logo, Partners } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
-import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { TwoBills } from "../parts/TwoBills.ts"
 import { AppRoute } from "../routes.ts"
@@ -29,8 +28,6 @@ const LandingMessage = UiSchema.TaggedEnum({
   FailedMakeApp: { reason: Schema.String },
   ClickedWhatsApp: {},
   ClosedWhatsApp: {},
-  ClickedPlan: {},
-  ClosedPlan: {},
   SawKeep: {}
 })
 
@@ -69,13 +66,12 @@ export const LandingPage = Html.component({
     error: Schema.String,
     whatsapp: Schema.Boolean,
     code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
-    plan: Schema.Boolean,
     kept: Schema.Boolean
   }),
   message: LandingMessage,
   restore: false
 }).make({
-  init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, plan: false, kept: false }),
+  init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, kept: false }),
   update: {
     ClickedSkip: ($) => $.evolve({}).run(SkipToRequest.make().pipe(Command.asNoop)),
     UpdatedRequest: ($, { value }) => {
@@ -89,8 +85,6 @@ export const LandingPage = Html.component({
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
     ClickedWhatsApp: ($) => $.evolve({ whatsapp: true, code: () => whatsappCode($.model.request) }),
     ClosedWhatsApp: ($) => $.evolve({ whatsapp: false }),
-    ClickedPlan: ($) => $.evolve({ plan: true }),
-    ClosedPlan: ($) => $.evolve({ plan: false }),
     SawKeep: ($) => $.evolve({ kept: true })
   },
   view: (h, model) => {
@@ -158,7 +152,7 @@ export const LandingPage = Html.component({
           ),
           h.p.class("price-note").children(COPY.plan.extra),
           h.p.class("price-note").children(COPY.plan.switching),
-          h.button.attrs({ type: "button", "aria-haspopup": "dialog" }).on("click", LandingMessage.ClickedPlan()).class(buttonClass({ variant: "secondary" }), "price-button").children(SAY.keep.view)
+          h.a.attr("href", AppRoute.Plan.href()).class(buttonClass({ variant: "secondary" }), "price-button").children(SAY.keep.view)
         )
       ),
       h.footer.class("landing-end").children(
@@ -168,8 +162,7 @@ export const LandingPage = Html.component({
           h.a.attrs({ href: SOURCE.link, target: "_blank", rel: "noreferrer" }).children(SAY.source)
         )
       ),
-      WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: LandingMessage.ClosedWhatsApp() }),
-      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: null, offer: true }, onEmit: { RequestedClose: () => LandingMessage.ClosedPlan() } })
+      WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: LandingMessage.ClosedWhatsApp() })
     )
   }
-}).pipe(Component.provide([MyAccount.layer, MakeApp.layer]))
+}).pipe(Component.provide([MakeApp.layer]))

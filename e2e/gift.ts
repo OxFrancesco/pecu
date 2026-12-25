@@ -20,7 +20,8 @@ try {
   const { slug } = await run("testing:plant", { title: "Gift", art: "wrapped gift", ...compiled, key: device })
   await page.getByRole("button", { name: COPY.plan.openAccount }).tap()
   await page.getByRole("button", { name: COPY.signIn.withPasskey }).tap()
-  await page.getByRole("button", { name: COPY.plan.signOut }).waitFor({ timeout: 10_000 })
+  await page.getByRole("link", { name: COPY.plan.settings }).waitFor({ timeout: 10_000 })
+  await page.getByRole("dialog").getByRole("link", { name: COPY.plan.title }).tap()
   await page.getByRole("radio", { name: COPY.plan.names.seven }).dispatchEvent("click")
   await page.waitForTimeout(400)
   await shot("0-choose")
@@ -36,7 +37,7 @@ try {
   await page.waitForTimeout(3500)
   await shot("2-code")
   const total = await page.locator("body").innerText()
-  check("the code makes it free today", /\$0\.00/.test(total), total.slice(0, 300).replaceAll("\n", " "))
+  check("the code makes it free today", /[$€]0\.00/.test(total), total.slice(0, 300).replaceAll("\n", " "))
   check("and asks for no card", (await Promise.all(page.frames().map((one) => one.locator("input[name=number]").count().catch(() => 0)))).every((count) => count === 0))
   await page.getByText("Close", { exact: true }).first().click().catch(() => undefined)
   await page.waitForTimeout(600)
@@ -65,7 +66,7 @@ try {
       break
     }
   }
-  await page.waitForURL(new RegExp(`${new URL(site).host}/dashboard`), { timeout: 40_000 })
+  await page.waitForURL(new RegExp(`${new URL(site).host}/plan`), { timeout: 40_000 })
   let user = await run("testing:owner", { slug })
   for (let at = 0; at < 20 && user.paying !== true; at++) {
     await Bun.sleep(500)
@@ -79,9 +80,9 @@ try {
   check("for twelve months", months > 11.8 && months < 12.2, months.toFixed(1))
   check("and nothing was charged", (now.latest_invoice as Stripe.Invoice).amount_paid === 0)
   await page.waitForTimeout(1500)
-  // The account opens by itself after paying.
-  check("the account says so", await page.getByRole("dialog").getByText(COPY.plan.names.seven).first().isVisible())
-  check("and that it costs nothing, until a year from now", await page.getByRole("dialog").getByText(COPY.plan.total("$0.00")).isVisible() && await page.getByRole("dialog").getByText(String(new Date().getFullYear() + 1)).isVisible())
+  // Stripe comes back to the plan's page.
+  check("the account says so", await page.locator(".tier[data-tier=seven]").getByText(COPY.plan.names.seven).isVisible())
+  check("and that it costs nothing, until a year from now", await page.getByText(COPY.plan.total("$0.00")).isVisible() && await page.getByText(String(new Date().getFullYear() + 1)).isVisible())
   await shot("4-account")
 
   // What costs something needs a card first, or the bill for it would end the gift.

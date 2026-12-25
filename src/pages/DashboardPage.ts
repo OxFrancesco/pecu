@@ -8,14 +8,15 @@ import { Icon, type IconName } from "../../runtime/icons.ts"
 import { Button, Form, Section, Sheet, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { whatsappCode } from "../../shared/whatsapp.ts"
-import { takeChosen, takePayment } from "../arrival.ts"
+import { takePayment } from "../arrival.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, forgetApp, keptApps, keptFace, rememberApps } from "../device.ts"
 import { Face } from "../face.ts"
 import { warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
 import { Logo, SmallPass, timeLeft } from "../parts.ts"
-import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
+import { AccountSheet, MyAccount } from "../parts/account.ts"
+import { PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, SayBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
 import { sendLink } from "../share.ts"
@@ -46,7 +47,9 @@ const HomeMessage = UiSchema.TaggedEnum({
   SubmittedRequest: {},
   SucceededMakeApp: { slug: Schema.String },
   FailedMakeApp: { reason: Schema.String },
-  ClickedPlan: {},
+  ClickedAccount: {},
+  ClosedAccount: {},
+  ConfirmedPayment: {},
   ClickedWhatsApp: {},
   ClosedWhatsApp: {},
   RequestedClosePlan: {},
@@ -88,7 +91,7 @@ class ConfirmPayment extends Command.Service<ConfirmPayment>()("home/ConfirmPaym
     const backend = yield* Backend
     return ({ session }) =>
       backend.act(api.billing.confirm, { session }).pipe(
-        Effect.match({ onSuccess: () => HomeMessage.ClickedPlan(), onFailure: ({ reason }) => HomeMessage.FailedMakeApp({ reason }) })
+        Effect.match({ onSuccess: () => HomeMessage.ConfirmedPayment(), onFailure: ({ reason }) => HomeMessage.FailedMakeApp({ reason }) })
       )
   }))
 }
@@ -220,10 +223,9 @@ export const DashboardPage = Html.component({
     whatsapp: Schema.Boolean,
     /** The QR code to the chat. Made when its sheet opens, and there until the next time, so the sheet never empties on its way out. */
     code: Schema.NullOr(Schema.Struct({ size: Schema.Number, path: Schema.String })),
-    /** The app the plan is opened to keep, or null for the account. */
+    account: Schema.Boolean,
+    /** The app the plan is opened to keep. */
     keeping: Schema.NullOr(Schema.String),
-    /** The plan they had chosen before they signed in by email. */
-    chosen: Schema.NullOr(Schema.Literals(["each", "three", "seven"])),
     /** The apps this device last saw, for the time before the server answers. */
     before: Schema.NullOr(Schema.Array(Mine)),
     /** Whose settings are open. The card stays when they close, because they still show it on their way out. */
@@ -249,13 +251,12 @@ export const DashboardPage = Html.component({
   restore: false
 }).make({
   init: ($) => {
-    const chosen = takeChosen()
     const start = $.set({
-      request: "", sending: false, error: "", plan: chosen !== null, chosen, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: false, account: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
-    // Back from paying, the plan opens to show that it worked.
+    // From a payment page that was opened before the plan had its own.
     return paid === null ? start : start.run(ConfirmPayment.make({ session: paid }))
   },
   update: {
@@ -272,9 +273,11 @@ export const DashboardPage = Html.component({
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
     ClickedWhatsApp: ($) => $.evolve({ whatsapp: true, code: () => whatsappCode($.model.request) }),
     ClosedWhatsApp: ($) => $.evolve({ whatsapp: false }),
-    ClickedPlan: ($) => $.evolve({ plan: true, keeping: null }),
+    ClickedAccount: ($) => $.evolve({ account: true }),
+    ClosedAccount: ($) => $.evolve({ account: false }),
+    ConfirmedPayment: ($) => $.evolve({}).run(Go.Plan.push().pipe(Command.asNoop)),
     RequestedClosePlan: ($) =>
-      $.model.keeping === null ? $.evolve({ plan: false }) : $.evolve({ plan: false }).run(FocusCard.make({ slug: $.model.keeping }).pipe(Command.asNoop)),
+      $.evolve({ plan: false }).run(FocusCard.make({ slug: $.model.keeping }).pipe(Command.asNoop)),
     HeldCard: ($, { slug, how }) => $.evolve({ card: slug, held: true, how, copied: false, deleting: false }),
     ClosedCard: ($) => $.model.held ? $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)) : $.model,
     Arranged: ($, { slugs, slug }) =>
@@ -328,7 +331,7 @@ export const DashboardPage = Html.component({
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": COPY.landing.home }).class("press mr-auto rounded-box").children(Logo(h)),
-        h.button.attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.plan.openAccount, title: COPY.plan.openAccount }).on("click", HomeMessage.ClickedPlan()).class("press face-button").children(
+        h.button.attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.plan.openAccount, title: COPY.plan.openAccount }).on("click", HomeMessage.ClickedAccount()).class("press face-button").children(
           Face(h, { face: (AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value?.face : null) ?? keptFace(), size: 36 })
         )
       ),
@@ -405,7 +408,8 @@ export const DashboardPage = Html.component({
         .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
         .children(model.notice),
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: HomeMessage.ClosedWhatsApp() }),
-      PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "", chosen: model.chosen }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
+      AccountSheet(h, { key: "account", props: { open: model.account }, onEmit: { RequestedClose: () => HomeMessage.ClosedAccount() } }),
+      model.keeping !== null && PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "" }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
 }).pipe(Component.provide([MyApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))

@@ -6,7 +6,9 @@ import { DashboardPage } from "./pages/DashboardPage.ts"
 import { LandingPage } from "./pages/LandingPage.ts"
 import { LinkPage } from "./pages/LinkPage.ts"
 import { Nothing } from "./parts.ts"
+import { PlanPage } from "./pages/PlanPage.ts"
 import { RoomPage } from "./pages/RoomPage.ts"
+import { SettingsPage } from "./pages/SettingsPage.ts"
 import { AppRoute } from "./routes.ts"
 
 const AppMessage = UiSchema.TaggedEnum({ ChangedRoute: { route: AppRoute } })
@@ -24,6 +26,8 @@ export const App = Html.component({
     AppRoute.match(route, {
       Home: () => LandingPage(h, { key: "landing" }),
       Dashboard: () => DashboardPage(h, { key: "dashboard" }),
+      Plan: () => PlanPage(h, { key: "plan" }),
+      Settings: () => SettingsPage(h, { key: "settings" }),
       Room: ({ params }) => RoomPage(h, { key: params.slug, props: { slug: params.slug } }),
       Link: () => LinkPage(h, { key: "link" }),
       NotFound: () => Nothing(h, { text: COPY.site.notFound, action: COPY.site.makeNew })

@@ -135,5 +135,5 @@ export const takePlace = (): string | null => {
   forget("pecu.back")
   // Until 24 December 2026 apps were made at "/", and a link in an email may still lead there.
   if (path === "/") return "/dashboard"
-  return path !== null && /^\/(dashboard|a\/[a-z0-9]{10})$/.test(path) ? path : null
+  return path !== null && /^\/(dashboard|plan|settings|a\/[a-z0-9]{10})$/.test(path) ? path : null
 }
