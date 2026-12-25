@@ -1,74 +1,134 @@
-# Pecu
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/logo-on-dark.svg">
+    <img src="public/logo-on-light.svg" alt="Pecu" width="134">
+  </picture>
+</h1>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="public/logo-on-dark.svg">
-  <img src="public/logo-on-light.svg" alt="Pecu" width="134">
-</picture>
+Describe an app or game for your group. Pecu writes it, tests it and gives you a link or QR code. Everyone opens it in their browser.
 
-Pecu writes a small group app or game from your description in about a minute, though games can take longer. Fixed checks and a model test it as two people, and everyone joins by link or QR code. People sign in with a passkey or email link by default, unless the maker turns that off so a name is enough. Your first 3 apps are free with no end date. Other apps are still free to make, and Pecu deletes them after a week unless a plan keeps them. Plans include those 3 free apps: "Pay as you go" is $3.99 a month per app beyond 3 with no base fee, "Up to 6 apps" is $9.99 a month, and "Up to 10 apps" is $19.99 a month. Extra apps beyond 6 or 10 cost $3.99 a month each.
+[Try the live demo on pecu.app](https://pecu.app). Scroll to "Send the link" and tap Pasta on either dinner bill. The other screen shows your pick and how long the update took. [Convex keeps a separate bill for each visitor](convex/demo.ts).
 
-Live at [pecu.app](https://pecu.app). Built for [Build Break](https://buildbreak.sh).
+To make your own, choose "Split a bill" and press "Make it". After everyone picks their dishes, open "Change" and type "Add a 10% tip". The group keeps its selections.
 
-## How it works
+## How Pecu builds an app
 
-1. **Convex** keeps the request and starts a build (`convex/build.ts`).
-2. `~deepseek/deepseek-flash-latest:nitro` on OpenRouter, on low effort, writes one [Effect UI](https://github.com/Effect-TS/ui) file against our kit and game runtime (`convex/model.ts`, `shared/guide.ts`, `runtime/kit.ts`, `runtime/game.ts`). `PECU_MODEL` and `PECU_THINKING` on a deployment pick another model or effort. A second call names the app and picks its picture in about a second (`convex/naming.ts`).
-3. An **InstaBox** machine checks imports, typechecks the file, turns it into a script and opens it in Chromium on phone and foldable screens (`builder/house.ts`, `builder/tryout.ts`, `builder/play.ts`). Fixed checks run it as two people and a late joiner under the real save limits, refuse apps that save while nobody touches them, and play whole matches for games. A model then looks at the screens, taps, types, drags and waits as both people, and sends problems back to the writing model (`convex/playtest.ts`). Pecu tests up to four versions of a new app, or two for a change, and publishes the best one.
-4. The app runs in a sandboxed frame with no network (`shared/frame.ts`). It reads and writes shared rows through the page around it, which keeps them in Convex (`src/RunApp.ts`, `convex/room.ts`).
-5. Games run at 60 steps a second on each phone (`runtime/game.ts`). One phone runs the match while others follow over a WebSocket through a Cloudflare Durable Object in `edge/`, using a ticket that Convex signs (`edge/worker.js`, `src/live.ts`, `convex/room.ts`). If that phone leaves, another takes over. People can join a match in progress, the computer plays when someone is alone, and Convex saves only results such as who won.
-6. A change from the magic wand button makes a new version of the code while the rows stay, so everyone carries on where they were.
-7. After a week a scheduled function deletes the app and everything in it, unless it is one of the maker's 3 free apps or a plan keeps it (`convex/apps.ts`).
+1. [Convex](convex/build.ts) starts a build. By default, DeepSeek Flash writes one TypeScript file using Effect UI and [Pecu's kit](runtime/pecu.ts). The [prompt](shared/guide.ts) includes the code for a [dinner bill](runtime/samples/bill.ts) and Pong.
+2. The [builder on InstaBox](builder/tryout.ts) checks imports and types. It uses Chromium to check phone and foldable layouts. It tries the app as two people, then checks what a late arrival sees. For games, it plays whole matches.
+3. A [model tests the app](convex/playtest.ts) by tapping, typing and dragging on both screens. Pecu asks the coding model to fix any problems and keeps the best working version it finds.
+4. The app runs in a [sandboxed frame](shared/frame.ts) with no direct network access. The [parent page](src/RunApp.ts) saves shared data in [Convex](convex/room.ts). A change replaces the code and leaves the data in place.
 
-Every app has a dithered card. `shared/scene.ts` draws it in dots, `src/card.ts` moves it, `src/flight.ts` carries the prompt's words to it, and `builder/card.ts` draws it for link previews. While a change builds, `src/origami.ts` folds the card and the mark in the app's bar into the walking mascot and unfolds them again. `scripts/art.ts` builds the pictures in `public/art` from Microsoft's Fluent Emoji under the MIT license. Each account has a paper face folded from a number by a small Blood module in `avatar/fold.blood`, compiled to WebAssembly. The landing page draws its walking mascots with [vgpu](https://github.com/vercel-labs/vgpu) from `src/walk.ts` and `src/shaders`, or on a plain canvas in browsers without WebGPU.
+[Sentry](src/main.ts) collects crashes from the site and generated apps, plus [build failures](convex/report.ts). See the [Build Break log](hackathon.md#partner-evidence) for each partner's code.
 
-Accounts run on **Convex Auth** with passkeys and email links (`convex/auth.ts`). Sign-in emails go out through the worker in `edge/` from `hello@pecu.app` as a black card with the walking mascot (`convex/mail.ts`, `shared/email.ts`). The monthly plan runs on **Stripe** with its own limited key (`convex/billing.ts`), with prices in `shared/plan.ts`. `scripts/stripe-setup.ts` makes the products with tax codes, the billing portal and the webhook in a Stripe account.
+### Dictation and WhatsApp
 
-You can also text Pecu through **Photon** (`convex/texting.ts`). **Sentry** gets crashes from the site, the generated apps and the builds, without what people typed (`src/main.ts`, `convex/report.ts`).
+You can [dictate](src/parts/Dictation.ts) a new app or a change. A [paper strip](src/strip.ts) folds as you talk. Louder [audio](src/sound.ts) makes taller folds. You can edit the words before you send them.
 
-## Folders
+[Dictation](convex/dictation.ts) uses Cohere Transcribe 2 through OpenRouter, with MAI-Transcribe 2.5 as backup. If your browser lists a language outside Cohere's set, Pecu tries MAI first. DeepSeek Flash cleans up spelling and removes filler words by default.
 
-| Folder | What |
-|---|---|
-| `src/` | The site, in Effect UI |
-| `convex/` | The backend |
-| `runtime/` | What every generated app is built on: the kit, the theme and the bridge to the page |
-| `builder/` | The service on the InstaBox machine |
-| `edge/` | The worker in front of pecu.app |
-| `shared/` | The model's guide, the frame, the card, the plan prices and the words on screen |
-| `scripts/` | Helper scripts for card art, Stripe setup and tests |
-| `e2e/` | Browser tests on the real site, with screenshots and videos |
+On WhatsApp, send a photo of a receipt and ask Pecu to split it. [Photon](convex/photon.ts) delivers your messages to Convex and groups those you send close together. [Pecu](convex/texting.ts) extracts the items and prices, then replies with a link. [Meta's WhatsApp API](convex/whatsapp.ts) handles photos, voice notes and buttons. You can ask for changes in the same chat.
 
-Colours and fonts are [tweakcn](https://tweakcn.com)'s Vercel theme. Corners, sizes and motion follow our own design rules (`runtime/theme.css`, `runtime/motion.css`).
+### Live games
 
-## Run it
+The [game runtime](runtime/game.ts) simulates 60 steps per second on each phone. One phone leads the match. If it disconnects, another takes over. Convex signs a ticket for each player. A [Cloudflare Durable Object](edge/worker.js) relays [WebSocket messages](src/live.ts) between phones. In [Pong](runtime/samples/pong.ts), the phones track the ball and Convex saves the winner.
+
+## Access and pricing
+
+By default, people join with a passkey or an email link through [Convex Auth](convex/auth.ts). The maker can turn off "Ask people to sign in" so guests can join with just a name.
+
+You can keep 3 apps free with no end date. Other apps are free to make. [Pecu deletes them after 7 days](convex/apps.ts) unless you keep them.
+
+| [Plan](shared/plan.ts) | Monthly price |
+| --- | --- |
+| Pay as you go | $3.99 per app beyond 3 |
+| Up to 6 apps | $9.99 |
+| Up to 10 apps | $19.99 |
+
+The limits of 6 and 10 include your 3 free apps. Each app above the plan limit costs $3.99 a month.
+
+## Run locally
+
+Start in a fresh checkout with Bun, Node.js, Bash and curl. The tests also need GNU `timeout` and Chromium at `/usr/bin/chromium`. The [local script](scripts/local.sh) stops if `.env.local` points to a cloud deployment.
 
 ```sh
 bun install
-bunx convex dev            # makes a deployment
-builder/setup.sh           # see the comment at its top
-bun run dev
+bash scripts/local.sh
 ```
 
-The deployment needs `OPENROUTER_API_KEY`, `INSTABOX_BUILDER_URL`, `PECU_BUILDER_SECRET` and `SITE_URL`. Pecu uses `SITE_URL` for sign-in, billing returns and texted links. `PASSKEY_DOMAIN` is optional and defaults to the domain of `SITE_URL`. `PECU_MODEL` and `PECU_THINKING` are optional and pick another model or effort.
+Open [localhost:3211](http://localhost:3211). The script starts Convex's local backend, builds the site and prepares a sample bill. You can try the two-screen demo without a Convex account. Press Ctrl+C to stop it.
 
-For sign-in emails, set `PECU_EDGE_SECRET` to match the Cloudflare worker in `edge/worker.js` in front of the Convex site. For the plan, run `scripts/stripe-setup.ts` and set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_THREE`, `STRIPE_PRICE_SEVEN`, `STRIPE_PRICE_EXTRA` and `STRIPE_PORTAL`. For crash reports and texting, set `SENTRY_DSN`, `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`.
+App generation, email, payments and multiplayer games need [external services](#connect-external-services). You can still [run the builder checks](scripts/try.ts) on the sample bill in Chromium.
 
-## Tests
+```sh
+bun run try runtime/samples/bill.ts
+```
 
-They use real browsers, and the ones with `SITE` use a real deployment.
+### Local tests
 
-| Command | What it proves |
-|---|---|
-| `SITE=... bun run e2e` | Makes an app, joins as two people, changes it while both are in it, deletes it |
-| `SITE=... bun e2e/sign-in.ts` | Who gets into an app: passkey, email link, a name alone once allowed, and nobody else |
-| `SITE=... bun e2e/plan.ts` | Pays on Stripe's test page, keeps apps, asks before the eighth, and ends the plan |
-| `SITE=... bun e2e/deleted.ts` | A deleted app never comes back after a reload |
-| `SITE=... bun e2e/smooth.ts` | Times every frame of the card's animations |
-| `SITE=... bun e2e/hostile.ts` | A bad app can't reach the page, the network or anyone's key |
-| `SITE=... bun e2e/limits.ts` | Someone with only the link can't fill the database or act as the maker |
-| `bun e2e/builder.ts` | Code hidden in an app never runs while it is built |
-| `bun e2e/stuck.ts` | An app that never stops doesn't hold up the others |
-| `bun e2e/bad-reply.ts` | A model reply that isn't valid JSON is asked for again |
-| `bun e2e/parts.ts` | The parts that move, a swipe on a sheet, and reduced motion |
+Stop the local server, then pass [test names](e2e/) to the same script. Omit the `.ts` extension. Each command starts the backend and stops it when the tests finish.
 
-`e2e/sign-in.ts` and `e2e/plan.ts` need `bun scripts/pack-sample.ts` once and the test deployment's key. `e2e/plan.ts` also needs a test-mode `STRIPE_SECRET_KEY`.
+The `loop` test opens a Chromium window for its GPU check, so on a server without a display, run Xvfb and set `DISPLAY` first.
+
+```sh
+bash scripts/local.sh landing home-extras face loop
+bash scripts/local.sh sign-in free members deleted limits
+bash scripts/local.sh touch touch-edges:home touch-edges:room
+bash scripts/local.sh whatsapp
+```
+
+The [sign-in test](e2e/sign-in.ts) reads the email link from the local backend. The [WhatsApp test](e2e/whatsapp.ts) uses local stand-ins for Meta, Photon and the model. Look in `test-output/` for logs and screenshots.
+
+These checks run without a backend. They cover the builder, model retries, game logic and UI controls.
+
+```sh
+bun run runtime
+bun e2e/builder.ts
+TRYOUT_SECONDS=8 bun e2e/stuck.ts
+bun e2e/bad-reply.ts
+bun e2e/game.ts
+bun e2e/hostile-game.ts
+bun e2e/parts.ts
+```
+
+## Connect external services
+
+Use a separate checkout for a cloud deployment. Generate the runtime and the model's examples before starting Convex.
+
+```sh
+bun install
+bun run runtime
+bunx convex dev
+```
+
+Leave Convex running. Set `SITE_URL` on the deployment to the address people open. For local development, use `http://localhost:5180`. The passkey domain defaults to that hostname. Set `PASSKEY_DOMAIN` to override it.
+
+In a second terminal, check that `VITE_CONVEX_URL` in `.env.local` points to the same deployment, then run `bun run dev`.
+
+### App generation
+
+1. Set `OPENROUTER_API_KEY` on Convex. The [defaults](convex/model.ts) are DeepSeek Flash through OpenRouter and low reasoning effort. Use `PECU_MODEL` to change the model and `PECU_THINKING` to change the effort.
+2. Prepare an InstaBox machine with Bun, Chromium and systemd. Put `PECU_BUILDER_SECRET` in the machine's `/data/home/.pecu-builder.env` and set the same value on Convex. The [builder](builder/server.ts) requires at least 32 characters.
+3. Copy [builder/setup.sh](builder/setup.sh) to the machine. Run `bash scripts/pack-builder.sh` in your checkout and pipe its output to `bash builder/setup.sh` on the machine. It unpacks the project, tries the sample bill and starts the service.
+4. Publish port `8787` on InstaBox. Set `INSTABOX_BUILDER_URL` on Convex to the published URL.
+
+### Optional integrations
+
+Set these variables on Convex unless a step names another service.
+
+- For email and live games, point the [Worker](edge/worker.js) at your Convex site with `CONVEX_SITE`. Configure its `MAIL` and `LIVE` bindings. Set `PECU_EDGE_URL` to the Worker's URL and match `PECU_EDGE_SECRET` to the Worker's `EDGE_SECRET`.
+- For Photon, set `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`. Point its webhook at `/api/photon/webhook` on your Convex site.
+- For WhatsApp media and buttons, set `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`. Point Meta at `/api/whatsapp/webhook` on the same site.
+- For Sentry, set `SENTRY_DSN` on Convex and `VITE_SENTRY_DSN` in the frontend build environment.
+- For [Stripe](convex/billing.ts), set `STRIPE_SECRET_KEY` on Convex and in your shell. Run `bun scripts/stripe-setup.ts` with the full HTTPS URL of your Convex site's `/api/stripe/webhook` as its argument. Set `STRIPE_PRICE_THREE`, `STRIPE_PRICE_SEVEN`, `STRIPE_PRICE_EXTRA` and `STRIPE_PORTAL` from the output. The [script](scripts/stripe-setup.ts) prints `STRIPE_WEBHOOK_SECRET` only when it creates the webhook.
+
+### Tests with real services
+
+Use a dedicated test deployment. Set `SITE` to its frontend URL and point the Convex CLI and `VITE_CONVEX_URL` at its backend. To run [internal helpers](convex/testing.ts), sign in with the CLI or set `CONVEX_DEPLOY_KEY` for the test deployment. Prepare the sample bill once with `bun scripts/pack-sample.ts`.
+
+- `bun run e2e` builds an app, joins as two people, changes it and deletes it. It saves screenshots and a video of each phone in `test-output/e2e/`.
+- `bun e2e/dictation.ts` plays recorded speech into a simulated microphone and calls the real models through OpenRouter.
+- `bun e2e/smooth.ts` times the card animations as Pecu builds an app.
+- `bun e2e/order.ts` checks dashboard ordering. It needs `CONVEX_DEPLOY_KEY` even if the CLI is signed in.
+- `bun e2e/live.ts` plays Pong over the Worker. `bun e2e/line.ts` checks who can connect to a match.
+- `bun e2e/hostile.ts` checks whether a generated app can reach the parent page or the network.
+- `bun e2e/plan.ts` checks checkout, extra apps, plan changes and cancellation. Use Stripe test mode and set the matching `STRIPE_SECRET_KEY` in your shell.

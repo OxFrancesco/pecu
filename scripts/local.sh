@@ -13,9 +13,17 @@ fi
 bun run runtime | tail -1
 mkdir -p test-output
 node_modules/.bin/convex dev --once --typecheck disable 2>&1 | tail -1
+# In a group of its own: Convex's tool leaves the database it started running, and that would be in the way of the next time.
+set -m
 node_modules/.bin/convex dev --typecheck disable --tail-logs disable > test-output/local-backend.txt 2>&1 &
 backend=$!
-trap 'kill $backend 2>/dev/null' EXIT
+set +m
+stop() {
+  kill -- -$backend 2>/dev/null || true
+  for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:3210/version || return 0; sleep 0.25; done
+  kill -9 -- -$backend 2>/dev/null || true
+}
+trap stop EXIT
 for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:3210/version && break; sleep 0.5; done
 node_modules/.bin/convex env set SITE_URL "$SITE" > /dev/null
 node_modules/.bin/convex env set PASSKEY_DOMAIN localhost > /dev/null
