@@ -1,8 +1,9 @@
 // Every sentence people read outside a generated app, in one place.
-import { EXTRA_CREDITS, EXTRA_PRICE, type PlanId, planOf } from "./plan"
+import { EXTRA_CREDITS, EXTRA_PRICE, FREE_CREDITS, type PlanId, planOf } from "./plan"
 
 /** Months of credits begin at the same moment for everyone, so the day is the one in UTC. */
 const dayOf = (at: number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(at)
+const many = (count: number) => count.toLocaleString("en")
 
 export const COPY = {
   site: {
@@ -116,7 +117,7 @@ export const COPY = {
     keep: {
       title: "Keep 3 apps for free",
       text: "Your first 3 apps have no end date, with no plan.",
-      paid: "Other apps are free to make, and Pecu deletes them after 7 days unless a plan keeps them.",
+      paid: `Pecu deletes other apps after 7 days unless a plan keeps them. You get ${FREE_CREDITS} free credits a month to make and change apps.`,
       view: "Choose a plan",
       label: "Plans for keeping apps"
     },
@@ -182,7 +183,7 @@ export const COPY = {
     unit: "/month",
     unitEach: "/month per extra app",
     each: "No base fee. You pay only for apps beyond your 3 free ones. The plan ends by itself when you keep 3 or fewer.",
-    extra: `Extra apps cost ${EXTRA_PRICE}/month each.`,
+    extra: `Each extra app costs ${EXTRA_PRICE}/month and adds ${EXTRA_CREDITS} credits a month.`,
     switching: "Switch plans any time. Stripe settles the difference on your next bill.",
     pay: "Continue to checkout",
     total: (amount: string) => `${amount}/month`,
@@ -211,12 +212,12 @@ export const COPY = {
     busy: "Another change to your plan is still running. Try again in a moment."
   },
   credits: {
-    left: (left: number, total: number) => `${left} of ${total} credits left`,
-    month: (credits: number) => `${credits} credits a month`,
-    about: "ABOUT",
-    out: (resets: number) => `You're out of credits until ${dayOf(resets)}.`,
+    left: (left: number, total: number) => `${many(left)} of ${many(total)} credits left this month`,
+    month: (credits: number) => `${many(credits)} credits a month`,
+    about: "Only making or changing an app uses credits, about 2 to 15 for a new app and 2 for a change. Credits reset on the 1st of each month.",
+    out: (resets: number) => `You're out of credits until ${dayOf(resets)}. Existing apps still work.`,
     more: "See plans",
-    last: "LAST"
+    last: "Pecu may need your last credits for what it's working on. Try again when it's done."
   },
   mail: {
     subject: "Your sign-in link",

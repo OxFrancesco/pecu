@@ -152,6 +152,7 @@ export const LandingPage = Html.component({
               ))
           ),
           h.p.class("price-note").children(COPY.plan.extra),
+          h.p.class("price-note").children(COPY.credits.about),
           h.p.class("price-note").children(COPY.plan.switching),
           h.a.attr("href", AppRoute.Plan.href()).class(buttonClass({ variant: "secondary" }), "price-button").children(SAY.keep.view)
         )

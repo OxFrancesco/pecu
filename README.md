@@ -36,7 +36,7 @@ The [game runtime](runtime/game.ts) simulates 60 steps per second on each phone.
 
 By default, people join with a passkey or an email link through [Convex Auth](convex/auth.ts). The maker can turn off "Ask people to sign in" so guests can join with just a name.
 
-You can keep 3 apps free with no end date. Other apps are free to make. [Pecu deletes them after 7 days](convex/apps.ts) unless you keep them. To delete an app, hold its delete button. You have 48 hours to bring it back with everything in it. After that, Pecu erases it.
+You can keep 3 apps free with no end date. Everyone gets [100 free credits a month](convex/credits.ts) to make and change apps, about 2 to 15 for a new app and 2 for a change. [Pecu deletes other apps after 7 days](convex/apps.ts) unless you keep them. To delete an app, hold its delete button. You have 48 hours to bring it back with everything in it. After that, Pecu erases it.
 
 | [Plan](shared/plan.ts) | Monthly price |
 | --- | --- |
@@ -44,7 +44,7 @@ You can keep 3 apps free with no end date. Other apps are free to make. [Pecu de
 | Up to 6 apps | $9.99 |
 | Up to 10 apps | $19.99 |
 
-The limits of 6 and 10 include your 3 free apps. Each app above the plan limit costs $3.99 a month.
+The limits of 6 and 10 include your 3 free apps. "Up to 6 apps" includes 500 credits a month, and "Up to 10 apps" includes 1,000. Each app above the plan limit costs $3.99 a month and adds 100 credits a month. Credits reset on the 1st of each month.
 
 ## Run locally
 
