@@ -192,13 +192,15 @@ export const PlanSheet = Html.component({
           children: [
             // The one that can't be picked here comes last.
             choices(free ? [...everyPlan.filter((id) => id !== "each"), "each"] : others),
-            line(`${COPY.plan.extra} ${COPY.plan.switching}`),
-            line(COPY.credits.about),
+            line(COPY.plan.extra),
             !(model.billing && paying) && error,
             (free || model.signing) && signIn,
             paused && PausedLine(h, { text: COPY.plan.paused }),
             free && (account !== null || waits) && !model.signing && Button(h, { disabled: paused || model.busy || waits, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-            paying && picked !== null && Button(h, { disabled: paused || model.busy || waits, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked]))
+            paying && picked !== null && Button(h, { disabled: paused || model.busy || waits, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked])),
+            // Under the button, which has to be on the first screen of a small phone.
+            line(COPY.credits.about),
+            line(COPY.plan.switching)
           ]
         })),
         paying && h.div.key("billing").children(Section(h, { title: COPY.plan.billingTitle, children: [(model.billing || others.length === 0) && error, manage(account.late ? "default" : "secondary")] }))
