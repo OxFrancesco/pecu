@@ -107,3 +107,13 @@ monthly Stripe plans at $3.99 per extra app, $9.99 up to 6 apps, and $19.99 up
 to 10 apps. Everyone's first 3 apps stay free with no end date, and single-use
 gift codes give a free year of Up to 10 apps (`shared/plan.ts`,
 `convex/billing.ts`, `scripts/gift-codes.ts`).
+
+### 2026-12-25 - 9f7c44b
+We added dictation to every text box where people request an app or change
+(`src/parts/Dictation.ts`). A paper strip folds into pleats as high as the voice
+is loud. Its pieces fly into the box and each word unfolds there
+(`src/strip.ts`). The browser packs speech as Opus (`src/sound.ts`). A Convex
+action sends it to Cohere Transcribe 2 through OpenRouter with MAI-Transcribe
+2.5 as backup, and DeepSeek Flash removes filler words (`convex/dictation.ts`).
+The action stores no recordings or words. The Convex rate limiter sets
+per-person and total daily limits.
