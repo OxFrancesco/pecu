@@ -201,7 +201,7 @@ export const COPY = {
     full: "Your 3 free places are taken. Choose a plan to keep this app, or let another go.",
     gift: (day: string, price: string) => `Your plan is free until ${day}. After that, it costs ${price}/month.`,
     card: "This change costs money, so open \"Manage billing\" to add a card first. Adding a card does not change your free plan.",
-    usedMore: (name: string, resets: number) => `USED MORE ${name} ${dayOf(resets)}`,
+    usedMore: (name: string, resets: number) => `You have already used more credits this month than the ${name} plan includes. You can switch on ${dayOf(resets)}.`,
     fewer: "Up to 3 kept apps are free, so there is nothing to pay for. Open \"Manage billing\" to cancel your plan.",
     endsOn: (day: string) => `Your plan ends on ${day}. Your 3 oldest kept apps stay for free. Any others stay a week after that.`,
     appGone: "This app is gone. Nothing was charged.",

@@ -79,7 +79,7 @@ const halo = (pen: CanvasRenderingContext2D, width: number, height: number, x: n
   for (let row = 0; row * CELL < height; row++) {
     for (let column = 0; column * CELL < width; column++) {
       const far = Math.hypot(column * CELL - x, row * CELL - y) / height
-      const words = row * CELL > height * 0.6 ? clamp((column * CELL - WORDS) / 36) : 1
+      const words = row * CELL > height * 0.5 ? clamp((column * CELL - WORDS) / 36) : 1
       if (((0.95 - far * 1.3) * open + (time === 0 ? 0 : 0.05 * Math.sin(far * 14 - time * 2))) * words > threshold(column, row)) pen.rect(column * CELL, row * CELL, CELL, CELL)
     }
   }
@@ -100,7 +100,7 @@ const draw = (canvas: HTMLCanvasElement, look: { readonly tier: Tier; readonly k
   pen.clearRect(0, 0, width, height)
   const small = look.size === "mark"
   // On a narrow phone the paper is smaller and higher, out of the way of the words.
-  const room = Math.min(height, width * 0.54)
+  const room = Math.min(height, width * 0.46)
   const [x, y, size] = small ? [width / 2, height / 2, height * 1.02] : [width - room * 0.58, height / 2 - (height - room) * 0.35, room]
   if (look.tier === "free") pleats(pen, x, y, size, FREE, { slant: 0.05, light: 0.72, dark: 0.36 }, 0, open)
   // One for each app, as far as there is room.
