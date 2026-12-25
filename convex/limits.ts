@@ -10,6 +10,10 @@ export const limits = new RateLimiter(components.rateLimiter, {
   heardPerPerson: { kind: "token bucket", rate: 120, period: RATE_HOUR, capacity: 40 },
   textPerSpace: { kind: "token bucket", rate: 30, period: RATE_HOUR, capacity: 10 },
   textEveryone: { kind: "fixed window", rate: 600, period: RATE_DAY },
+  // Dictation, in KB of sound: about 4 a second, and 32 from a browser that can't make it small. Convex counts what is sent on,
+  // and its limit for a month is shared with everything else.
+  dictatePerPerson: { kind: "token bucket", rate: 6000, period: RATE_HOUR, capacity: 4200 },
+  dictateEveryone: { kind: "fixed window", rate: 20_000, period: RATE_DAY },
   mailPerBox: { kind: "token bucket", rate: 6, period: RATE_HOUR, capacity: 4 },
   mailEveryone: { kind: "fixed window", rate: 500, period: RATE_DAY },
   checkout: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },

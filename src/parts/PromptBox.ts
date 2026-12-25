@@ -3,11 +3,13 @@ import { Effect } from "effect"
 import { api } from "../../convex/_generated/api"
 import { Button, buttonClass, Sheet } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
+import { LONGEST_REQUEST } from "../../shared/dictation.ts"
 import { whatsappLink } from "../../shared/whatsapp.ts"
 import type { Backend } from "../Backend.ts"
 import { deviceKey } from "../device.ts"
 import { cancelFlight, takeOff } from "../flight.ts"
 import { WhatsApp } from "../parts.ts"
+import { Dictation } from "./Dictation.ts"
 
 /** Asks for an app. What was typed in `#request` lifts off the page as dots, and lands as the app's card on the next one. */
 export const makeApp = (backend: typeof Backend.Service, request: string) =>
@@ -26,6 +28,21 @@ export const makeApp = (backend: typeof Backend.Service, request: string) =>
 /** Someone's own words are never replaced by a tap on an idea. */
 export const ownWords = (request: string) => request.trim() !== "" && !COPY.site.ideas.some((idea) => idea.request === request)
 
+const BOX = "relative flex flex-col rounded-box border border-input bg-card transition-colors duration-(--duration-fast) ease-out focus-within:border-ring"
+
+/** A field to say in a few words what an app should do, by typing or by talking. */
+export const SayBox = <M>(h: Html.H<M>, options: {
+  readonly label: string
+  readonly value: string
+  readonly placeholder?: string
+  readonly onInput: (payload: { readonly value: string }) => M
+}) =>
+  h.div.attr("data-frame", "").class(BOX).children(
+    h.textarea.attrs({ rows: "3", maxlength: String(LONGEST_REQUEST), "aria-label": options.label, placeholder: options.placeholder ?? "" }).value(options.value).on("input", options.onInput)
+      .class("w-full resize-none bg-transparent px-3 pt-2 text-base outline-none placeholder:text-muted-foreground"),
+    h.div.class("say-row justify-end p-1").children(Dictation(h, { key: "dictation", props: {} }))
+  )
+
 /** The field an app is asked for in, with the ways to send it. */
 export const PromptBox = <M>(h: Html.H<M>, options: {
   readonly request: string
@@ -34,18 +51,19 @@ export const PromptBox = <M>(h: Html.H<M>, options: {
   readonly onSubmit: M
   readonly onCode: M
 }) =>
-  h.div.attr("data-frame", "").class("prompt-box flex flex-col rounded-box border border-input bg-card transition-colors duration-(--duration-fast) ease-out focus-within:border-ring").children(
-    h.textarea.attrs({ id: "request", rows: "4", maxlength: "4000", placeholder: COPY.site.placeholder })
+  h.div.attr("data-frame", "").class("prompt-box", BOX).children(
+    h.textarea.attrs({ id: "request", rows: "4", maxlength: String(LONGEST_REQUEST), placeholder: COPY.site.placeholder })
       .value(options.request)
       .on("input", ({ value }) => options.onInput(value))
       .on("keydown", ({ ctrl, key, meta }) => (ctrl || meta) && key === "Enter" ? options.onSubmit : undefined, { preventDefault: true })
       .class("w-full resize-none bg-transparent px-4 pt-3.5 text-base outline-none placeholder:text-muted-foreground"),
-    h.div.class("flex items-center justify-between p-2.5").children(
+    h.div.class("say-row p-2.5").children(
       // On a phone the chat is right there. A computer shows a code for the phone.
       h.a.key("chat").attrs({ href: whatsappLink(options.request), target: "_blank", rel: "noreferrer", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp })
-        .class(buttonClass({ variant: "ghost", size: "icon" }), "by-touch").children(WhatsApp(h)),
+        .class(buttonClass({ variant: "ghost", size: "icon" }), "by-touch mr-auto").children(WhatsApp(h)),
       h.button.key("code").attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp }).on("click", options.onCode)
-        .class(buttonClass({ variant: "ghost", size: "icon" }), "by-mouse").children(WhatsApp(h)),
+        .class(buttonClass({ variant: "ghost", size: "icon" }), "by-mouse mr-auto").children(WhatsApp(h)),
+      Dictation(h, { key: "dictation", props: {} }),
       Button(h, { type: "submit", disabled: options.sending || options.request.trim() === "" }).children(COPY.site.make)
     )
   )

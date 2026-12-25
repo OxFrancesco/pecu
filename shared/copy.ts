@@ -109,6 +109,19 @@ export const COPY = {
     links: "Links",
     source: "Source on GitHub"
   },
+  dictation: {
+    start: "Dictate",
+    cancel: "Cancel",
+    done: "Done",
+    listening: "Listening",
+    writing: "Writing it down",
+    refused: "Allow microphone access in your browser settings, or type instead.",
+    noMic: "No microphone was found on this device.",
+    nothing: "No words came through. Try again or check your microphone.",
+    failed: "Dictation didn't work. Try again or type instead.",
+    tooMuch: "Slow down a little. Wait a bit to dictate, or type instead.",
+    closed: "Dictation hit today's limit. You can still type."
+  },
   signIn: {
     title: "Sign in",
     join: "Join with a passkey",

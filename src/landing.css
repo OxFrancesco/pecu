@@ -35,6 +35,7 @@
 .landing-form { width: 100%; max-width: 560px; margin-top: 24px; text-align: left; }
 .landing .prompt-box { min-height: 144px; }
 .landing .prompt-box > textarea { flex: 1; letter-spacing: -0.015em; }
+.landing .saying { height: 44px; }
 .landing .prompt-box button[type="submit"] { height: 44px; padding-inline: 18px; font-size: 15px; }
 .landing-error { margin-top: 8px; font-size: 14px; line-height: 20px; font-weight: 450; }
 .landing-ideas { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 4px; margin-top: 4px; }

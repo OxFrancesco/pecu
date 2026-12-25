@@ -4,13 +4,14 @@ import { Effect, Fiber, Schedule, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
-import { Button, Form, IconButton, Sheet, TextArea, TextField, Toggle } from "../../runtime/kit.ts"
+import { Button, Form, IconButton, Sheet, TextField, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
 import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, forgetApp, rememberedName, rememberName } from "../device.ts"
 import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
+import { SayBox } from "../parts/PromptBox.ts"
 import { SignIn } from "../parts/SignIn.ts"
 import { savePicture } from "../picture.ts"
 import { AppRoute } from "../routes.ts"
@@ -310,7 +311,7 @@ const lobby = RoomDef.fragment((h, room: Room, written: number, model: Lobby) =>
       room.owner && Form(h, {
         onSubmit: RoomMessage.SubmittedChange(),
         children: [
-          TextArea(h, { label: COPY.site.sayItAgain, value: model.change, onInput: ({ value }) => RoomMessage.UpdatedChange({ value }) }),
+          SayBox(h, { label: COPY.site.sayItAgain, value: model.change, onInput: ({ value }) => RoomMessage.UpdatedChange({ value }) }),
           Button(h, { type: "submit", disabled: model.busy || model.change.trim() === "" }).children(COPY.site.tryAgain)
         ]
       })
@@ -377,9 +378,8 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
       Form(h, {
         onSubmit: RoomMessage.SubmittedChange(),
         children: [
-          TextArea(h, {
+          SayBox(h, {
             label: COPY.site.whatChange,
-            hideLabel: true,
             value: model.change,
             placeholder: COPY.site.changePlaceholder,
             onInput: ({ value }) => RoomMessage.UpdatedChange({ value })

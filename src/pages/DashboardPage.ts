@@ -5,7 +5,7 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
-import { Button, Form, Section, Sheet, TextArea, Toggle } from "../../runtime/kit.ts"
+import { Button, Form, Section, Sheet, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { whatsappCode } from "../../shared/whatsapp.ts"
 import { takeChosen, takePayment } from "../arrival.ts"
@@ -16,7 +16,7 @@ import { warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
 import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { MyAccount, PlanSheet } from "../parts/PlanSheet.ts"
-import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
+import { makeApp, ownWords, PromptBox, SayBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
 import { sendLink } from "../share.ts"
 
@@ -392,8 +392,8 @@ export const DashboardPage = Html.component({
           Form(h, {
             onSubmit: HomeMessage.SubmittedChange(),
             children: [
-              TextArea(h, {
-                label: COPY.site.whatChange, hideLabel: true, value: model.change, placeholder: COPY.site.changePlaceholder,
+              SayBox(h, {
+                label: COPY.site.whatChange, value: model.change, placeholder: COPY.site.changePlaceholder,
                 onInput: ({ value }) => HomeMessage.UpdatedChange({ value })
               }),
               Button(h, { type: "submit", disabled: model.change.trim() === "" }).children(COPY.site.changeIt)
