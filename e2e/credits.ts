@@ -121,7 +121,7 @@ try {
   await page.goto(`${site}/dashboard`)
   await page.locator(`#card-${lunch} [data-settings]`).dispatchEvent("click")
   await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
-  await page.getByLabel(COPY.site.whatChange).fill("Add water")
+  await page.getByRole("textbox", { name: COPY.site.whatChange }).fill("Add water")
   await page.getByRole("button", { name: COPY.site.changeIt }).tap()
   await page.waitForTimeout(1500)
   check("a change to it is the account's", (await run("testing:owner", { slug: lunch }))?._id === user._id)
