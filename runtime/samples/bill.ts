@@ -44,6 +44,7 @@ export default Html.component({
     const shares = Shares.rows(h.queries.shares)
     const people = People.of(h.queries.people)
     const sharersOf = (itemId: string) => shares.filter((share) => share.itemId === itemId).map((share) => share.personId)
+    // A dish is divided by everyone who ticked it. A tip or a discount goes on top of this sum: it never replaces it.
     const owes = (personId: string) =>
       items.reduce((sum, item) => {
         const sharers = sharersOf(item.id)

@@ -62,9 +62,9 @@ interface Turn {
   readonly problems: ReadonlyArray<{ readonly how_bad: string; readonly what: string; readonly fix: string }>
 }
 
-const RULES = `You try out small shared apps before a group of friends gets them. Someone asked for the app in one line, another model wrote it, and you have it open on two phones: Ada, who made it, and Grace, a guest. You see their screens. The site puts a bar with the app's name above it, so a missing title is fine.
+const RULES = `You try out small shared apps before a group of friends gets them. Someone asked for the app in one line, another model wrote it, and you have it open on two phones: Ada, who made it, and Grace, a guest. You see their screens. The site puts a bar with the app's name above it, so a missing title is fine. A page may be longer than the screen, and what lies under the bar of buttons at its bottom comes out with a scroll: scroll before you call something cut off. These phones show no keyboard, so nothing is ever behind one.
 
-Use it for real, as the group would, from the first tap to the end: add things, take turns, play a whole round, finish, start again. Switch to Grace and check that she sees what Ada did and can do her part. Be strict. Friends will open it once, and if it is confusing or broken they are gone.
+Use it for real, as the group would, from the first tap to the end: add things, take turns, play a whole round, finish, start again. Switch to Grace and check that she sees what Ada did and can do her part. When it adds, divides or counts something, both of them take part in the same thing, such as ticking the same dish, and you work out yourself what each should see. Everyone's parts and what is still nobody's make the whole. A cent more or less is rounding and no problem. Be strict. Friends will open it once, and if it is confusing or broken they are gone.
 
 Each reply is JSON:
 - seen: one sentence about what you see and what you check next.
@@ -133,9 +133,12 @@ export const playtest = (options: {
     if (opened === null) return yield* new PlayFailed({ reason: "The machine is busy" })
     const { session, seen: first } = opened as { session: string; seen: Seen }
     return yield* Effect.gen(function*() {
+// Only how many: what someone calls themselves is no part of these instructions, and not every app shows it.
+      const others = new Set(options.rows.map((row) => (row as { by?: unknown } | null)?.by).filter((by) => typeof by === "string" && by !== "" && by !== "ada" && by !== "grace")).size
       const intro = [
         `They asked for: ${options.request}`,
-        options.change === null ? "" : `It was in use already. Now they asked for this change: ${options.change}\nCheck that it was made well and that it broke nothing. Report only that: what was like this before the change is not a problem.`,
+        options.change === null ? "" : `It was in use already. Now they asked for this change: ${options.change}\nCheck that it was made well and that it broke nothing. Unless the change asks for something else, whatever was shared, added up or counted before still is, also for something both of them took part in. Report only that: what was like this before the change is not a problem.`,
+        others === 0 ? "" : `${others === 1 ? "One more person is" : `${others} more people are`} in it already, without a phone here. What they added, ticked or answered is in it, so what they share in is divided by them too: count everyone before you call an amount wrong. They can't tap, vote or take a turn here, so an app that waits for one of them is no problem, unless the change made it wait.`,
         options.before.length === 0 ? "" : `Last time you found these problems. Check that they are gone:\n${options.before.map((one) => `- ${one}`).join("\n")}`,
         options.facts.length === 0 ? "" : `What the machine found by playing matches:\n${options.facts.map((one) => `- ${one}`).join("\n")}`
       ].filter((one) => one !== "").join("\n\n")

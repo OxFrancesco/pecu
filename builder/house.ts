@@ -82,6 +82,15 @@ export const openHouse = async (compiled: Compiled, seed: ReadonlyArray<RawRow>,
   ])
   const html = frameDocument({ runtimeJs, runtimeCss, ...compiled, dark: false })
   let rows: ReadonlyArray<RawRow> = seed
+  /**
+   * Whoever put something into it before. They are in the app without a phone here, as people are who aren't looking right now. When
+   * the app didn't know them, a dish they had ticked too cost half of its price for no reason anyone could see, and whoever tried
+   * the app had the split taken out (25 December 2026).
+   */
+  const others = [...new Map(seed.flatMap((row) => {
+    const { by, byName } = (row ?? {}) as { by?: unknown; byName?: unknown }
+    return typeof by === "string" && by !== "" && typeof byName === "string" && byName.trim() !== "" ? [[by, { id: by, name: byName }] as const] : []
+  })).values()]
   let writes = 0
   const errors: Array<string> = []
   const guests: Array<Guest> = []
@@ -92,7 +101,9 @@ export const openHouse = async (compiled: Compiled, seed: ReadonlyArray<RawRow>,
   const say = (name: string, call: string, ...args: ReadonlyArray<unknown>) =>
     pages.get(name)?.evaluate(([call, args]) => (globalThis as any)[call as string](...(args as Array<unknown>)), [call, args] as const).catch(() => undefined)
   const push = () => {
-    const people = [...pages.keys()].map((name) => ({ id: name.toLowerCase(), name }))
+    const here = [...pages.keys()].map((name) => ({ id: name.toLowerCase(), name }))
+    // The two with a phone first: they start a round, and are what a picture shows.
+    const people = [...here, ...others.filter((one) => !here.some(({ id }) => id === one.id))]
     return Promise.all([...pages.keys()].map((name) => say(name, "push", { me: { id: name.toLowerCase(), name, host: name === "Ada" }, people, rows })))
   }
   const apply = (op: Op, name: string): boolean => {

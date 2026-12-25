@@ -2,7 +2,7 @@ import { v } from "convex/values"
 import { Data, Effect, Schedule } from "effect"
 import { applyReply } from "../shared/edits"
 import { EXAMPLE, GAME_EXAMPLE } from "../shared/example.gen"
-import { CHANGE_FORMAT, GUIDE, NEW_APP_FORMAT } from "../shared/guide"
+import { CHANGE_FORMAT, CHANGE_RULES, FIX_RULES, GUIDE, NEW_APP_FORMAT } from "../shared/guide"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
@@ -92,7 +92,7 @@ export const run = internalAction({
           role: "user",
           content: job.source === null || job.change === null
             ? `${job.app.request}\n\n${NEW_APP_FORMAT}`
-            : `This app is in use. It was made for: ${job.app.request}\n\nThe current file:\n\n\`\`\`ts\n${job.source}\`\`\`\n\nChange this: ${job.change}\n\n${CHANGE_FORMAT}`
+            : `This app is in use. It was made for: ${job.app.request}\n\nThe current file:\n\n\`\`\`ts\n${job.source}\`\`\`\n\nChange this: ${job.change}\n\n${CHANGE_RULES}\n\n${CHANGE_FORMAT}`
         }
       ]
       let source = job.source
@@ -146,7 +146,8 @@ export const run = internalAction({
           stage = "reply"
         }
         yield* step("fixing", title)
-        messages.push({ role: "user", content: `${stage === "play" ? (plays === PLAYS - 1 && bad >= 10 ? "Two people tried it and could not use it. Write the whole file again from the start, simpler, without these problems" : "It works, but two people tried it and this has to be better") : "That did not work"}:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${CHANGE_FORMAT}` })
+        const rewrite = stage === "play" && plays === PLAYS - 1 && bad >= 10
+        messages.push({ role: "user", content: `${stage === "play" ? (rewrite ? "Two people tried it and could not use it. Write the whole file again from the start, simpler, without these problems" : "It works, but two people tried it and this has to be better") : "That did not work"}:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${rewrite ? "" : `${FIX_RULES}\n\n`}${CHANGE_FORMAT}` })
       }
       return best ?? (yield* new NeverWorked({ problems: problems.length, stage }))
     }).pipe(

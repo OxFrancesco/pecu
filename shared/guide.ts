@@ -153,6 +153,7 @@ For your own elements use Tailwind classes and only these colours: background fo
 - It works the second it opens. If the request gives names, dates or numbers, put them in: when the table is empty, offer one button that adds them.
 - Never make people wait for others. The first person to open it is alone and must be able to use all of it at once: add things, start the game, enter a score. When it needs more players than have joined, anyone can add players by typing their names, next to the ones who joined. An \`Empty\` that only says to wait is a dead end.
 - Two people try it before anyone gets it, from the first tap to the end. Go through that yourself: every button does something people can see, every number adds up, nobody can get stuck, and what is finished can start again.
+- The sums are right. What people share is divided by how many share it, and what everyone owes, with what is still nobody's, is the whole bill, also with a tip or a discount.
 - Think through what several people do at once, what a latecomer sees, and what happens at the end (a winner, a total, everyone ready).
 - Build everything asked for and nothing else. No settings nobody asked for.
 - Write in the language of the request.
@@ -169,6 +170,13 @@ The request was "Pong".
 \`\`\`ts
 ${gameExample}\`\`\`
 `
+
+/** With every change to an app people use. */
+export const CHANGE_RULES = `Change what this asks for and nothing else. What it doesn't mention still works afterwards as it does now: what the app shows, how things are added and ticked, and how every number is worked out.
+Something that comes on top of a sum, such as a tip, a discount or a fee, is applied to the result of the code that works the sum out, and that code stays as it is: \`const withTip = (personId: string) => owes(personId) * 1.1\`. Written again from the start, a dish that two people share easily ends up in full on both their bills. Only when the change asks for another way to work it out, such as splitting everything equally, does that code change.`
+
+/** With every list of things to put right. */
+export const FIX_RULES = `Put only these right, in the smallest edits that do it. Leave every sum and every rule that isn't named here exactly as it is.`
 
 export const NEW_APP_FORMAT = `Reply with a first line \`TITLE: \` and a name of one to four words, in sentence case. Then the whole file in one \`\`\`ts block. Nothing else.`
 
