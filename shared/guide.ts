@@ -176,7 +176,7 @@ export const CHANGE_RULES = `Change what this asks for and nothing else. What it
 Something that comes on top of a sum, such as a tip, a discount or a fee, is applied to the result of the code that works the sum out, and that code stays as it is: \`const withTip = (personId: string) => owes(personId) * 1.1\`. Written again from the start, a dish that two people share easily ends up in full on both their bills. Only when the change asks for another way to work it out, such as splitting everything equally, does that code change.`
 
 /** With every list of things to put right. */
-export const FIX_RULES = `Put only these right, in the smallest edits that do it. Leave every sum and every rule that isn't named here exactly as it is.`
+export const FIX_RULES = `Put only these right, in the smallest edits that do it. Leave every sum and every rule that isn't named here exactly as it is. Never put something you drew yourself in the place of a kit part (\`Top\`, \`Empty\`, \`List\`, \`Sheet\`, the footer of a \`Page\`): put right what it shows, or use the kit part that fits better. Take one away only when a problem says it shouldn't be there.`
 
 export const NEW_APP_FORMAT = `Reply with a first line \`TITLE: \` and a name of one to four words, in sentence case. Then the whole file in one \`\`\`ts block. Nothing else.`
 
