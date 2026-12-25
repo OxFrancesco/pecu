@@ -9,7 +9,7 @@ import { Backend } from "../Backend.ts"
 import { forgetDevice, keptFace, rememberedName } from "../device.ts"
 import { Face, randomFace } from "../face.ts"
 import { PageBar } from "../parts.ts"
-import { ClaimApps, MyAccount } from "../parts/account.ts"
+import { ClaimApps, lastAccount, MyAccount } from "../parts/account.ts"
 import { SignIn } from "../parts/SignIn.ts"
 
 const SettingsMessage = UiSchema.TaggedEnum({
@@ -86,13 +86,13 @@ export const SettingsPage = Html.component({
   },
   view: (h, model) => {
     const loaded = AsyncResult.isSuccess(h.queries.account)
-    const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : null
+    const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : lastAccount()
     const now = model.picked ?? account?.face ?? keptFace()
     const faces = [model.first ?? now, ...model.faces]
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       PageBar(h, { title: COPY.plan.settings }),
       h.main.class("flex flex-col gap-8 pt-4 pb-12").children(
-        loaded && account !== null && !model.signing && h.div.key("face").class("rise").children(Section(h, {
+        account !== null && !model.signing && h.div.key("face").class("rise").children(Section(h, {
           title: COPY.plan.facesTitle,
           children: [
             h.div.class("faces").children(faces.map((face, at) =>
@@ -102,7 +102,7 @@ export const SettingsPage = Html.component({
             Button(h, { variant: "secondary", onPress: SettingsMessage.ClickedOthers() }).children(COPY.plan.otherFaces)
           ]
         })),
-        loaded && account !== null && !model.signing && h.div.key("leave").class("flex flex-col border-t pt-6").children(
+        account !== null && !model.signing && h.div.key("leave").class("flex flex-col border-t pt-6").children(
           Button(h, { variant: "ghost", disabled: model.busy, onPress: SettingsMessage.ClickedSignOut(), className: "-ml-4 self-start" }).children(COPY.plan.signOut)
         ),
         loaded && (account === null || model.signing) && SignIn(h, {

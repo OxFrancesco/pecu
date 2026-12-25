@@ -46,7 +46,7 @@ if (known === null) save("pecu.key", deviceKey)
 export const forgetDevice = () => {
   left = true
   kept = []
-  ;["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine", "pecu.face", "pecu.plan"].forEach(forget)
+  ;["pecu.name", "pecu.passkey", "pecu.link", "pecu.back", "pecu.pictures", "pecu.mine", "pecu.face", "pecu.plan", "pecu.account"].forEach(forget)
 }
 
 export const rememberedName = (): string => read("pecu.name") ?? ""
@@ -122,6 +122,21 @@ export const keptApps = (): ReadonlyArray<KeptApp> | null => {
 }
 /** Someone else is here now, or nobody. */
 export const forgetApps = () => forget("pecu.mine")
+/** Whether someone is signed in here, as far as this browser knows. */
+export const hasSession = (): boolean => {
+  try {
+    return Object.keys(localStorage).some((name) => name.startsWith("__convexAuthRefreshToken"))
+  } catch {
+    return false
+  }
+}
+/** The account as it last was, for the time before the server answers. Nothing is paid or changed from it. */
+export const rememberAccount = (account: object | null) => {
+  if (account === null) forgetAccount()
+  else if (!left) save("pecu.account", JSON.stringify(account))
+}
+export const keptAccount = (): unknown => parse<unknown>("pecu.account", null)
+export const forgetAccount = () => forget("pecu.account")
 /** An app that is gone must not show up again for the moment before the server answers. */
 export const forgetApp = (slug: string) => {
   const apps = keptApps()

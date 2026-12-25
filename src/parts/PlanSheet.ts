@@ -8,7 +8,7 @@ import { COPY } from "../../shared/copy.ts"
 import { FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, rememberChoice, rememberedName } from "../device.ts"
-import { ClaimApps, MyAccount, TierCard, TierMark, tierOf } from "./account.ts"
+import { ClaimApps, lastAccount, MyAccount, TierCard, TierMark, tierOf } from "./account.ts"
 import { SignIn } from "./SignIn.ts"
 
 const Plan = Schema.Literals(["each", "three", "seven"])
@@ -165,7 +165,10 @@ export const PlanSheet = Html.component({
     })
     const manage = (variant: "default" | "secondary") => Button(h, { variant, disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage)
     if (slug === null) {
-      if (!loaded) return h.div.key("page")
+      if (!loaded) {
+        const before = lastAccount()
+        return h.div.key("page").children(before !== null && TierCard(h, { tier: tierOf(before), kept: before.kept, included: before.included }))
+      }
       const free = !paying
       return h.div.key("page").class("rise flex flex-col gap-8").children(
         h.div.key("now").class("flex flex-col gap-3").children(

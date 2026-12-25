@@ -1,13 +1,13 @@
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
 import { Sheet } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
-import { deviceKey, keptFace, rememberedName, rememberFace } from "../device.ts"
+import { deviceKey, hasSession, keptAccount, keptFace, rememberAccount, rememberedName, rememberFace } from "../device.ts"
 import { Face } from "../face.ts"
 import { AppRoute } from "../routes.ts"
 import { DrawTier, type Tier } from "../tier.ts"
@@ -22,9 +22,15 @@ const Account = Schema.Struct({
 export class MyAccount extends Query.StreamService<MyAccount>()("plan/MyAccount", { success: Schema.NullOr(Account) }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const backend = yield* Backend
-    return () => (backend.watch(api.users.me, {}) as Stream.Stream<typeof Account.Type | null>).pipe(Stream.tap((account) => Effect.sync(() => { if (account !== null && account.face !== null) rememberFace(account.face) })))
+    return () => (backend.watch(api.users.me, {}) as Stream.Stream<typeof Account.Type | null>).pipe(Stream.tap((account) => Effect.sync(() => {
+      rememberAccount(account)
+      if (account !== null && account.face !== null) rememberFace(account.face)
+    })))
   }))
 }
+
+/** The account as this device last saw it, or null when it never did. Only to look at until the server has answered. */
+export const lastAccount = (): typeof Account.Type | null => Option.getOrNull(Schema.decodeUnknownOption(Account)(keptAccount()))
 
 /** Someone who signs in here does it for their apps, so the ones made on this device join the account. */
 export class ClaimApps extends Command.Service<ClaimApps>()("account/ClaimApps", { args: {} }) {
@@ -73,8 +79,9 @@ export const AccountSheet = Html.component({
     StoppedSignIn: ($) => $.evolve({ signing: false })
   },
   view: (h, model) => {
-    const loaded = AsyncResult.isSuccess(h.queries.account)
-    const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : null
+    // Nobody has to wait for the server to hear that they are a stranger here.
+    const loaded = AsyncResult.isSuccess(h.queries.account) || !hasSession()
+    const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : lastAccount()
     const row = (href: string, name: string, detail: string, late = false) =>
       h.a.key(name).attr("href", href).class("press flex min-h-14 items-center gap-3 text-sm font-medium").children(
         h.span.class("flex-1").children(name),
@@ -87,10 +94,10 @@ export const AccountSheet = Html.component({
       title: loaded && account === null ? COPY.signIn.title : COPY.plan.account,
       onClose: AccountMessage.ClickedClose(),
       children: [
-        account !== null && !model.signing && h.div.key("in").class("flex flex-col gap-2").children(
-          TierCard(h, { tier: tierOf(account), kept: account.kept, included: account.included, face: account.face ?? keptFace() }),
+        (account !== null || !loaded) && !model.signing && h.div.key("in").class("flex flex-col gap-2").children(
+          account !== null && TierCard(h, { tier: tierOf(account), kept: account.kept, included: account.included, face: account.face ?? keptFace() }),
           h.nav.attr("aria-label", COPY.plan.account).class("flex flex-col divide-y").children(
-            row(AppRoute.Plan.href(), COPY.plan.title, account.late ? COPY.plan.lateShort : "", account.late),
+            row(AppRoute.Plan.href(), COPY.plan.title, account?.late === true ? COPY.plan.lateShort : "", account?.late),
             row(AppRoute.Settings.href(), COPY.plan.settings, "")
           )
         ),

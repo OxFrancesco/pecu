@@ -7,7 +7,7 @@ import { ConvexError } from "convex/values"
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
 import { COPY } from "../shared/copy.ts"
-import { deviceKey, forgetApps, keepLinkSecret, keptFace, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
+import { deviceKey, forgetAccount, forgetApps, keepLinkSecret, keptFace, linkSecret, newPasskeyName, passkeyName, rememberPasskeyName } from "./device.ts"
 
 /** A failed request, with words for the person using the site. */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: Schema.String }) {}
@@ -51,6 +51,24 @@ const ceremony = async <A>(work: () => Promise<A>): Promise<A> => {
   }
 }
 
+/** Longer than renewing a session takes on a bad line. */
+const RENEWAL = 10_000
+/** How long another tab may be at it before this one stops waiting. */
+const TURN = 4000
+
+/**
+ * Tabs renew their session one at a time, under a lock they share. A phone can put a tab to sleep right in the middle of that, and
+ * then every other one would wait for it, for good. The one that is stuck loses its turn. Its lock is the only one here that has
+ * the word in its name.
+ */
+const passStuckTab = async (): Promise<void> => {
+  // Which of the tabs this one is shows on a lock only it can have. Its own renewal has an end by itself.
+  const mine = `pecu.tab.${crypto.randomUUID()}`
+  const held = await navigator.locks.request(mine, async () => (await navigator.locks.query()).held ?? [])
+  const me = held.find(({ name }) => name === mine)?.clientId
+  for (const { clientId, name } of held) if (name?.startsWith("__convexAuthRefreshToken") === true && clientId !== me) await navigator.locks.request(name, { steal: true }, () => undefined)
+}
+
 export class Backend extends Context.Service<Backend, {
   readonly watch: <Q extends Query>(query: Q, args: FunctionArgs<Q>) => Stream.Stream<FunctionReturnType<Q>>
   readonly onUpdate: <Q extends Query>(query: Q, args: FunctionArgs<Q>, use: (value: FunctionReturnType<Q>) => void) => () => void
@@ -71,7 +89,8 @@ export class Backend extends Context.Service<Backend, {
     const url = import.meta.env.VITE_CONVEX_URL as string
     const client = new ConvexClient(url)
     // Refreshing a session happens while the other client waits for it, so it needs its own way to the server.
-    const http = new ConvexHttpClient(url)
+    // It has an end, because the lock is held until it answers.
+    const http = new ConvexHttpClient(url, { fetch: ((to: RequestInfo | URL, options?: RequestInit) => fetch(to, { ...options, signal: AbortSignal.timeout(RENEWAL) })) as typeof fetch })
     const auth = new AuthClient({
       mode: "spa",
       storage: defaultStorage(),
@@ -81,7 +100,21 @@ export class Backend extends Context.Service<Backend, {
         signOut: async (refreshToken) => void await http.mutation(api.auth.signOut, { refreshToken })
       }
     })
-    const useSession = () => client.setAuth(auth.fetchAccessToken)
+    /** Every question to the server waits for this, so it comes back with an answer sooner or later, whatever the line or another tab does. */
+    const accessToken = async (options: { readonly forceRefreshToken: boolean }): Promise<string | null> => {
+      if (!options.forceRefreshToken) return auth.fetchAccessToken(options)
+      for (;;) {
+        const waiting = "locks" in navigator ? setTimeout(() => void passStuckTab().catch(() => undefined), TURN) : undefined
+        try {
+          return await auth.fetchAccessToken(options)
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 2000))
+        } finally {
+          clearTimeout(waiting)
+        }
+      }
+    }
+    const useSession = () => client.setAuth(accessToken)
     /** Whose session it is. A refreshed one is still theirs. */
     const holder = (jwt: string | null): string | null => {
       try {
@@ -100,7 +133,10 @@ export class Backend extends Context.Service<Backend, {
       token = next.token
       // Convex refreshes by itself. It only has to hear about someone coming or going.
       if (!changed) return
-      if (started) forgetApps()
+      if (started) {
+        forgetApps()
+        forgetAccount()
+      }
       useSession()
     })
     const known = auth.init().then(() => {
