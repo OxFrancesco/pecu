@@ -35,6 +35,12 @@ try {
   await page.waitForTimeout(1000)
   check("on the free plan checkout is one tap away", await page.getByRole("radio", { name: SAY.names.three }).isChecked() && await page.getByRole("button", { name: SAY.pay }).isEnabled())
   await picture(page, `${out}/free-plan.png`)
+  // A folding phone, closed, with the bars its browser has until someone scrolls.
+  await page.setViewportSize({ width: 475, height: 590 })
+  await page.waitForTimeout(300)
+  check("the way to checkout is on the first screen, with the browser's bars", await page.getByRole("button", { name: SAY.pay }).evaluate((one) => one.getBoundingClientRect().bottom) <= 590, `ends at ${Math.round(await page.getByRole("button", { name: SAY.pay }).evaluate((one) => one.getBoundingClientRect().bottom))}`)
+  await picture(page, `${out}/fold-plan.png`)
+  await page.setViewportSize({ width: 390, height: 780 })
   const user = await run("testing:owner", { slug })
   const put = (plan: string, more: object = {}) => run("billing:setPlan", { user: user._id, customer: "cus_test", subscription: "sub_test", paying: true, plan, endsAt: null, late: false, covers: 10, fresh: false, slug: null, ...more })
   for (const plan of ["each", "three", "seven"] as const) {

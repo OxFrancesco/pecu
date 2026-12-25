@@ -226,6 +226,27 @@ const cases: Record<string, () => Promise<void>> = {
     await page.waitForTimeout(4000)
     check("cancelled while it is written down, nothing comes", await field(page).inputValue() === "" && await page.locator(".saying").count() === 0)
   },
+  /** Signed in, with a session that other tabs keep from being renewed: dictation has nothing to do with that. */
+  waiting: async () => {
+    const page = await listener("waiting", "e2e/sounds/padel.wav", PHONE)
+    await fingerprint(page.context(), page)
+    await page.goto(`${site}/dashboard`)
+    await button(page, COPY.plan.openAccount).tap()
+    await button(page, COPY.signIn.withPasskey).tap()
+    await page.getByRole("dialog").getByRole("link", { name: COPY.plan.settings }).waitFor()
+    await page.waitForTimeout(800)
+    // No answer to any question that needs the session.
+    await page.context().route(/refreshSession/, () => undefined)
+    await page.context().routeWebSocket(/\/sync$/, () => undefined)
+    await page.reload()
+    await button(page, SAY.start).tap()
+    await button(page, SAY.done).waitFor({ timeout: 4000 })
+    await page.waitForTimeout(7600)
+    const began = performance.now()
+    await button(page, SAY.done).tap()
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#request")!.value !== "", undefined, { timeout: 34_000 })
+    check("dictation doesn't wait for the session", performance.now() - began < 6000 && has(await field(page).inputValue(), "padel"), `${Math.round(performance.now() - began)} ms`)
+  },
   silent: async () => {
     await Bun.write("test-output/silence.wav", silence())
     const page = await listener("silent", "test-output/silence.wav", PHONE)

@@ -7,7 +7,7 @@ import { Button, Section, Sheet } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
 import { Backend } from "../Backend.ts"
-import { deviceKey, rememberChoice, rememberedName } from "../device.ts"
+import { deviceKey, hasSession, rememberChoice, rememberedName } from "../device.ts"
 import { ClaimApps, lastAccount, MyAccount, TierCard, TierMark, tierOf } from "./account.ts"
 import { SignIn } from "./SignIn.ts"
 
@@ -120,9 +120,12 @@ export const PlanSheet = Html.component({
   },
   view: (h, model) => {
     const { open, slug } = h.props
-    const loaded = AsyncResult.isSuccess(h.queries.account) && AsyncResult.isSuccess(h.queries.place)
+    const answered = AsyncResult.isSuccess(h.queries.account)
+    const loaded = answered && AsyncResult.isSuccess(h.queries.place)
+    /** On its own page everything is there at once, as it was last time. Its buttons wait for the server. */
+    const waits = slug === null && !answered && hasSession()
     // On its own page the account waits until signing in has said how it went, or that part would be gone before it can.
-    const account = AsyncResult.isSuccess(h.queries.account) && !(slug === null && model.signing) ? h.queries.account.value : null
+    const account = slug === null && model.signing ? null : AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : waits ? lastAccount() : null
     const paying = account !== null && account.paying
     const kept = account?.kept ?? 0
     // Paying by the app for no more than the free ones is no plan at all, and one that is ending or unpaid has to be put right first.
@@ -134,15 +137,15 @@ export const PlanSheet = Html.component({
     /** One plan to choose. Someone who pays sees what it would cost them, with the apps they keep. */
     const option = (id: PlanId) => {
       // Paying by the app starts with an app, so on its own page there is nothing to pay for yet.
-      const waits = id === "each" && slug === null && !paying
+      const needsApp = id === "each" && slug === null && !paying
       const own = paying ? monthly(id, kept) : COPY.plan.prices[id]
-      return h.label.key(id).class("plan-option").attr("data-waits", waits ? "" : undefined).children(
-        h.input.attrs({ type: "radio", disabled: waits ? "" : undefined, name: `plan-${slug ?? "account"}`, value: id, "aria-label": `${COPY.plan.names[id]}, ${paying ? COPY.plan.projected(own, kept) : `${own}${id === "each" ? COPY.plan.unitEach : COPY.plan.unit}`}${waits ? `. ${COPY.plan.eachNote}` : ""}` })
+      return h.label.key(id).class("plan-option").attr("data-waits", needsApp ? "" : undefined).children(
+        h.input.attrs({ type: "radio", disabled: needsApp || waits ? "" : undefined, name: `plan-${slug ?? "account"}`, value: id, "aria-label": `${COPY.plan.names[id]}, ${paying ? COPY.plan.projected(own, kept) : `${own}${id === "each" ? COPY.plan.unitEach : COPY.plan.unit}`}${needsApp ? `. ${COPY.plan.eachNote}` : ""}` })
           .checked(picked === id).on("change", PlanMessage.Picked({ plan: id })),
         h.span.class("plan-dot").attr("aria-hidden", "true"),
         slug === null && TierMark(h, { tier: id, kept }),
-        h.span.class("plan-name").children(COPY.plan.names[id], waits && h.span.class("block text-xs font-normal text-muted-foreground").children(COPY.plan.eachNote)),
-        waits
+        h.span.class("plan-name").children(COPY.plan.names[id], needsApp && h.span.class("block text-xs font-normal text-muted-foreground").children(COPY.plan.eachNote)),
+        needsApp
           ? h.span.class("plan-rate-stack").children(rate(id, own, COPY.plan.unit), h.span.class("text-xs text-muted-foreground").children(COPY.plan.unitEach.slice(COPY.plan.unit.length).trim()))
           : rate(id, own, id === "each" && !paying ? COPY.plan.unitEach : COPY.plan.unit)
       )
@@ -156,23 +159,21 @@ export const PlanSheet = Html.component({
     // One more app has to wait until the last bill is paid.
     const blocked = paying && account.late && !within
     const error = model.error !== "" && h.p.key("error").attr("role", "alert").class("text-sm text-destructive-text").children(model.error)
-    const signIn = ((account === null && !free) || model.signing) && SignIn(h, {
+    // Someone the server hasn't answered yet may well be signed in.
+    const signIn = (((slug === null ? !waits : loaded) && account === null && !free) || model.signing) && SignIn(h, {
       key: "sign-in",
       props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: slug === null ? "/plan" : `/a/${slug}`,
         // An email's link opens another page. The plan they were looking at is chosen there too, also when they left it as it was.
         plan: slug === null ? picked : null },
       onEmit: { Started: () => PlanMessage.StartedSignIn(), SignedIn: () => PlanMessage.SignedInHere(), Stopped: () => PlanMessage.StoppedSignIn() }
     })
-    const manage = (variant: "default" | "secondary") => Button(h, { variant, disabled: model.busy, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage)
+    const manage = (variant: "default" | "secondary") => Button(h, { variant, disabled: model.busy || waits, onPress: PlanMessage.ClickedManage() }).children(COPY.plan.manage)
     if (slug === null) {
-      if (!loaded) {
-        const before = lastAccount()
-        return h.div.key("page").children(before !== null && TierCard(h, { tier: tierOf(before), kept: before.kept, included: before.included }))
-      }
       const free = !paying
-      return h.div.key("page").class("rise flex flex-col gap-8").children(
+      return h.div.key("page").class("rise flex flex-col gap-6").children(
         h.div.key("now").class("flex flex-col gap-3").children(
-          TierCard(h, { tier: tierOf(account), kept, included: account?.included ?? FREE }),
+          // A session that was never seen on this device could have any plan.
+          !(waits && account === null) && TierCard(h, { tier: tierOf(account), kept, included: account?.included ?? FREE }),
           paying && h.div.key("summary").attrs({ role: "group", "aria-label": COPY.plan.summary }).class("flex flex-col gap-1").children(
             h.p.class("plan-total").children(COPY.plan.total(monthly(account.plan, kept, gift))),
             gift && account.endsAt === null && line(COPY.plan.gift(new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" }).format(account.giftUntil!), planOf(account.plan).price)),
@@ -187,9 +188,9 @@ export const PlanSheet = Html.component({
             choices(free ? [...everyPlan.filter((id) => id !== "each"), "each"] : others),
             line(`${COPY.plan.extra} ${COPY.plan.switching}`),
             !(model.billing && paying) && error,
-            free && signIn,
-            free && account !== null && !model.signing && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-            paying && picked !== null && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked]))
+            (free || model.signing) && signIn,
+            free && (account !== null || waits) && !model.signing && Button(h, { disabled: model.busy || waits, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
+            paying && picked !== null && Button(h, { disabled: model.busy || waits, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked]))
           ]
         })),
         paying && h.div.key("billing").children(Section(h, { title: COPY.plan.billingTitle, children: [(model.billing || others.length === 0) && error, manage(account.late ? "default" : "secondary")] }))

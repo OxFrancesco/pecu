@@ -8,7 +8,9 @@ import { components, internal } from "./_generated/api"
 const SITE = process.env.SITE_URL ?? "http://localhost:5180"
 const DOMAIN = process.env.PASSKEY_DOMAIN ?? new URL(SITE).hostname
 
-const auth = setupConvexAuth({ component: components.auth })
+// Every open tab renews its session this often. At the usual minute, a phone that puts tabs to sleep catches one in the middle of it
+// all the time.
+const auth = setupConvexAuth({ component: components.auth, accessTokenTtlSeconds: 15 * 60 })
 export const { signOut, refreshSession, isAuthenticated } = auth
 
 export const {

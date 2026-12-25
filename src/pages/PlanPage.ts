@@ -40,7 +40,7 @@ export const PlanPage = Html.component({
   view: (h, model) =>
     h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       PageBar(h, { title: COPY.plan.title }),
-      h.main.class("flex flex-col gap-6 pt-4 pb-12").children(
+      h.main.class("flex flex-col gap-6 pb-12").children(
         model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
         PlanSheet(h, { key: "plan", props: { open: true, slug: null, chosen: model.chosen }, onEmit: { RequestedClose: () => PageMessage.Ignored() } })
       )

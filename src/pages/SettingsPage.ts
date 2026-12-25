@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api"
 import { Button, Section } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
-import { forgetDevice, keptFace, rememberedName } from "../device.ts"
+import { forgetDevice, hasSession, keptFace, rememberedName } from "../device.ts"
 import { Face, randomFace } from "../face.ts"
 import { PageBar } from "../parts.ts"
 import { ClaimApps, lastAccount, MyAccount } from "../parts/account.ts"
@@ -85,27 +85,28 @@ export const SettingsPage = Html.component({
     StoppedSignIn: ($) => $.evolve({ signing: false })
   },
   view: (h, model) => {
-    const loaded = AsyncResult.isSuccess(h.queries.account)
+    // Nobody has to wait for the server to hear that they are a stranger here.
+    const loaded = AsyncResult.isSuccess(h.queries.account) || !hasSession()
     const account = AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value : lastAccount()
     const now = model.picked ?? account?.face ?? keptFace()
     const faces = [model.first ?? now, ...model.faces]
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       PageBar(h, { title: COPY.plan.settings }),
       h.main.class("flex flex-col gap-8 pt-4 pb-12").children(
-        account !== null && !model.signing && h.div.key("face").class("rise").children(Section(h, {
+        (account !== null || !loaded) && !model.signing && h.div.key("face").class("rise").children(Section(h, {
           title: COPY.plan.facesTitle,
           children: [
             h.div.class("faces").children(faces.map((face, at) =>
-              h.button.key(String(face)).attrs({ type: "button", "aria-label": COPY.plan.faceLabel(at + 1, faces.length), "aria-pressed": face === now ? "true" : "false" })
+              h.button.key(String(face)).attrs({ type: "button", "aria-label": COPY.plan.faceLabel(at + 1, faces.length), disabled: loaded ? undefined : "", "aria-pressed": face === now ? "true" : "false" })
                 .on("click", SettingsMessage.PickedFace({ face })).class("press").children(Face(h, { face, size: 72 })))),
             model.error !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.error),
-            Button(h, { variant: "secondary", onPress: SettingsMessage.ClickedOthers() }).children(COPY.plan.otherFaces)
+            Button(h, { variant: "secondary", disabled: !loaded, onPress: SettingsMessage.ClickedOthers() }).children(COPY.plan.otherFaces)
           ]
         })),
-        account !== null && !model.signing && h.div.key("leave").class("flex flex-col border-t pt-6").children(
-          Button(h, { variant: "ghost", disabled: model.busy, onPress: SettingsMessage.ClickedSignOut(), className: "-ml-4 self-start" }).children(COPY.plan.signOut)
+        (account !== null || !loaded) && !model.signing && h.div.key("leave").class("flex flex-col border-t pt-6").children(
+          Button(h, { variant: "ghost", disabled: model.busy || !loaded, onPress: SettingsMessage.ClickedSignOut(), className: "-ml-4 self-start" }).children(COPY.plan.signOut)
         ),
-        loaded && (account === null || model.signing) && SignIn(h, {
+        ((loaded && account === null) || model.signing) && SignIn(h, {
           key: "sign-in",
           props: { name: rememberedName(), needsName: false, label: COPY.signIn.withPasskey, place: "/settings" },
           onEmit: { Started: () => SettingsMessage.StartedSignIn(), SignedIn: () => SettingsMessage.SignedInHere(), Stopped: () => SettingsMessage.StoppedSignIn() }

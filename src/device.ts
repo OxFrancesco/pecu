@@ -21,10 +21,13 @@ const put = (name: string, value: string): boolean => {
 }
 const save = (name: string, value: string) => {
   if (put(name, value)) return
-  // The pictures are the only big thing in there, and they can be fetched again.
+  forgetPictures()
+  put(name, value)
+}
+/** The only big thing in there, and they can be fetched again. */
+export const forgetPictures = () => {
   kept = []
   forget("pecu.pictures")
-  put(name, value)
 }
 const forget = (name: string) => {
   try {
@@ -133,9 +136,10 @@ export const hasSession = (): boolean => {
 /** The account as it last was, for the time before the server answers. Nothing is paid or changed from it. */
 export const rememberAccount = (account: object | null) => {
   if (account === null) forgetAccount()
-  else if (!left) save("pecu.account", JSON.stringify(account))
+  // Another tab may have signed out while this answer was on its way.
+  else if (!left && hasSession()) save("pecu.account", JSON.stringify(account))
 }
-export const keptAccount = (): unknown => parse<unknown>("pecu.account", null)
+export const keptAccount = (): unknown => !hasSession() ? null : parse<unknown>("pecu.account", null)
 export const forgetAccount = () => forget("pecu.account")
 /** An app that is gone must not show up again for the moment before the server answers. */
 export const forgetApp = (slug: string) => {

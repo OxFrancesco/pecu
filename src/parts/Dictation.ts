@@ -92,7 +92,7 @@ class Dictate extends Command.Service<Dictate>()("dictation/Dictate", { args: Ru
       else if (audio === null) fail(SAY.nothing)
       else if (audio === "failed") fail(SAY.failed)
       else {
-        say(yield* backend.act(api.dictation.write, { key: deviceKey, audio, languages: [...navigator.languages] }).pipe(
+        say(yield* backend.actAlone(api.dictation.write, { key: deviceKey, audio, languages: [...navigator.languages] }).pipe(
           Effect.timeout("32 seconds"),
           Effect.match({
             onSuccess: (words) => words === "" ? DictationMessage.Failed({ run, reason: SAY.nothing }) : DictationMessage.HeardWords({ run, words }),

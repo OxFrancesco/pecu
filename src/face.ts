@@ -4,7 +4,8 @@ import { AVATAR } from "./avatar.wasm.ts"
 
 // Paper faces, folded by avatar/fold.blood. The same number is the same face everywhere.
 
-const INKS = ["#000", "#fff", "#8c8c8c", "#404040"]
+// Eyes, and the three sides of the paper. The colours come from what the face lies on (styles.css).
+const INKS = ["var(--face-eye)", "var(--face-light)", "var(--face-half)", "var(--face-shade)"]
 interface Fold { readonly ink: string; readonly path: string }
 
 const makeFolder = (): ((face: number) => ReadonlyArray<Fold>) | null => {
@@ -49,13 +50,13 @@ const foldsOf = (face: number): ReadonlyArray<Fold> | null => {
 
 export const randomFace = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
 
-/** Someone's face on its black tile. `size` is the tile's, in pixels. */
+/** Someone's face, right on whatever is behind it. `size` in pixels. */
 export const Face = <M>(h: Html.H<M>, options: { readonly face: number; readonly size: number }) => {
   const folds = foldsOf(options.face)
   return h.span.class("face").attr("aria-hidden", "true").style({ width: `${options.size}px`, height: `${options.size}px` }).children(
     h.svg.key(String(options.face)).attrs({ viewBox: folds === null ? "4 4 58 56" : "0 0 64 64" }).children(
       folds === null
-        ? [h.path.attrs({ d: MASCOT.body + MASCOT.legs, "fill-rule": "evenodd", fill: "#fff" }), h.path.attrs({ d: MASCOT.bodyTone + MASCOT.legsTone, fill: "#8c8c8c" })]
+        ? [h.path.attrs({ d: MASCOT.body + MASCOT.legs, "fill-rule": "evenodd", fill: "var(--face-light)" }), h.path.attrs({ d: MASCOT.bodyTone + MASCOT.legsTone, fill: "var(--face-half)" })]
         : folds.map(({ ink, path }) => h.path.attrs({ d: path, fill: ink }))
     )
   )
