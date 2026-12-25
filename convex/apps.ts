@@ -5,7 +5,7 @@ import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { HOUR, isOwner, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
+import { HOUR, isOwner, isPaused, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
@@ -87,6 +87,7 @@ export const claimDevice = async (ctx: MutationCtx, who: { readonly device: stri
 }
 
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
+  if (isPaused()) throw sorry(options.spaceId === undefined ? COPY.site.paused : COPY.text.paused)
   const request = cleanRequest(options.request)
   await spend(ctx, options.ownerHash, options.user)
   const slug = newSlug()
@@ -115,7 +116,8 @@ const create = async (ctx: MutationCtx, options: { request: string; ownerHash: s
   return { appId, slug }
 }
 
-const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string) => {
+const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string, byText = false) => {
+  if (isPaused()) throw sorry(byText ? COPY.text.paused : COPY.site.pausedChange)
   const request = cleanRequest(text)
   if (app.step !== null) throw sorry("Wait for the last change to finish.")
   await spend(ctx, app.ownerHash, app.ownerId)
@@ -128,6 +130,8 @@ const change = async (ctx: MutationCtx, app: Doc<"apps">, text: string) => {
   const changeId = await ctx.db.insert("changes", { appId: app._id, text: request, status: "working" })
   await startBuild(ctx, app._id, changeId)
 }
+
+export const paused = query({ args: {}, returns: v.boolean(), handler: async () => isPaused() })
 
 export const make = mutation({
   args: { request: v.string(), key: v.string() },
@@ -252,7 +256,7 @@ export const putBack = mutation({
     // Everything made on this device before its maker signed in counts among the account's apps, before there is a place for this one.
     if (who.user !== null) await claimDevice(ctx, { device: who.device, user: who.user })
     // One that was being made starts again, if its maker may have one more made now.
-    const again = app.step !== null && app.current === null && (await limits.limit(ctx, "buildPerPerson", { key: app.ownerHash })).ok &&
+    const again = !isPaused() && app.step !== null && app.current === null && (await limits.limit(ctx, "buildPerPerson", { key: app.ownerHash })).ok &&
       (await isPaying(ctx, who.user) || (await limits.limit(ctx, "buildEveryone")).ok)
     // It has as long as it had. One without an end date gets its place back while there is one that costs nothing. What never worked
     // doesn't take one.
@@ -330,6 +334,7 @@ export const mayKeep = internalMutation({
     // Nothing that costs more happens before its maker has seen the price and said yes.
     if (await keptBy(ctx, user) >= await includedFor(ctx, user)) {
       if (!extra) return { kind: "extra" as const }
+      if (isPaused()) throw sorry(COPY.plan.paused)
       if ((await ctx.db.get(user))?.late === true) throw sorry(COPY.plan.lateBlocked)
     }
     const keptAt = Math.max(Date.now(), (app.keptAt ?? 0) + 1)
@@ -428,7 +433,7 @@ export const changeFromText = internalMutation({
   handler: async (ctx, { appId, text }) => {
     const app = await ctx.db.get(appId)
     if (app === null || app.expiresAt <= Date.now()) throw sorry("That one is already gone.")
-    await change(ctx, app, text)
+    await change(ctx, app, text, true)
     return null
   }
 })

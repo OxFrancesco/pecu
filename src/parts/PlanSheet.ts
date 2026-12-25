@@ -9,6 +9,7 @@ import { FREE, monthly, planOf, type PlanId, PLANS } from "../../shared/plan.ts"
 import { Backend } from "../Backend.ts"
 import { deviceKey, hasSession, rememberChoice, rememberedName } from "../device.ts"
 import { ClaimApps, lastAccount, MyAccount, TierCard, TierMark, tierOf } from "./account.ts"
+import { isPaused, Paused, PausedLine } from "./paused.ts"
 import { SignIn } from "./SignIn.ts"
 
 const Plan = Schema.Literals(["each", "three", "seven"])
@@ -90,7 +91,7 @@ export const PlanSheet = Html.component({
   model: Schema.Struct({ busy: Schema.Boolean, signing: Schema.Boolean, error: Schema.String, /** It came from the button to Stripe's billing page. */ billing: Schema.Boolean, picked: Schema.NullOr(Plan) }),
   message: PlanMessage,
   events: PlanEvents,
-  queries: { account: { query: MyAccount, args: () => ({}) }, place: { query: FreePlace, args: ({ props }) => ({ wanted: props.open && props.slug !== null }) } },
+  queries: { paused: { query: Paused, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) }, place: { query: FreePlace, args: ({ props }) => ({ wanted: props.open && props.slug !== null }) } },
   restore: false
 }).make({
   init: ($) => ({ busy: false, signing: false, error: "", billing: false, picked: $.props.chosen ?? null }),
@@ -120,6 +121,8 @@ export const PlanSheet = Html.component({
   },
   view: (h, model) => {
     const { open, slug } = h.props
+    /** Nobody pays for something that can't be made. What someone has already can be managed as always. */
+    const paused = isPaused(h.queries.paused)
     const answered = AsyncResult.isSuccess(h.queries.account)
     const loaded = answered && AsyncResult.isSuccess(h.queries.place)
     /** On its own page everything is there at once, as it was last time. Its buttons wait for the server. */
@@ -189,8 +192,9 @@ export const PlanSheet = Html.component({
             line(`${COPY.plan.extra} ${COPY.plan.switching}`),
             !(model.billing && paying) && error,
             (free || model.signing) && signIn,
-            free && (account !== null || waits) && !model.signing && Button(h, { disabled: model.busy || waits, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-            paying && picked !== null && Button(h, { disabled: model.busy || waits, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked]))
+            paused && PausedLine(h, { text: COPY.plan.paused }),
+            free && (account !== null || waits) && !model.signing && Button(h, { disabled: paused || model.busy || waits, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
+            paying && picked !== null && Button(h, { disabled: paused || model.busy || waits, onPress: PlanMessage.ClickedSwitch({ plan: picked }) }).children(COPY.plan.switchTo(COPY.plan.names[picked]))
           ]
         })),
         paying && h.div.key("billing").children(Section(h, { title: COPY.plan.billingTitle, children: [(model.billing || others.length === 0) && error, manage(account.late ? "default" : "secondary")] }))
@@ -207,14 +211,15 @@ export const PlanSheet = Html.component({
         blocked && h.p.key("blocked").class("text-sm text-destructive-text").children(COPY.plan.lateBlocked),
         loaded && account !== null && !paying && !free && h.p.key("full").class("text-sm").children(COPY.plan.full),
         loaded && !paying && !free && h.div.key("prices").class("flex flex-col gap-3").children(choices(everyPlan), picked === "each" && line(COPY.plan.each), line(COPY.plan.extra)),
+        paused && loaded && !free && !within && PausedLine(h, { text: COPY.plan.paused }),
         error,
         signIn,
         loaded && (account !== null || free) && !model.signing && h.div.key("actions").class("flex flex-col gap-2").children(
-          !paying && !free && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
-          (paying || free) && !blocked && model.error !== COPY.plan.card && Button(h, { disabled: model.busy, onPress: PlanMessage.ClickedKeep({ extra: !free && !within }) }).children(free || within ? COPY.plan.keep : COPY.plan.keepExtra),
+          !paying && !free && Button(h, { disabled: paused || model.busy, onPress: PlanMessage.ClickedPay() }).children(COPY.plan.pay),
+          (paying || free) && !blocked && model.error !== COPY.plan.card && Button(h, { disabled: model.busy || (paused && !free && !within), onPress: PlanMessage.ClickedKeep({ extra: !free && !within }) }).children(free || within ? COPY.plan.keep : COPY.plan.keepExtra),
           paying && (blocked || model.error === COPY.plan.card) && manage("default")
         )
       ]
     })
   }
-}).pipe(Component.provide([MyAccount.layer, FreePlace.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ClaimApps.layer]))
+}).pipe(Component.provide([Paused.layer, MyAccount.layer, FreePlace.layer, OpenStripe.layer, KeepApp.layer, SwitchPlan.layer, ClaimApps.layer]))

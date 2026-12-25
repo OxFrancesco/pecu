@@ -12,6 +12,7 @@ import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
 import { GitHub, Logo, Partners } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
+import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { TwoBills } from "../parts/TwoBills.ts"
 import { AppRoute } from "../routes.ts"
@@ -69,6 +70,7 @@ export const LandingPage = Html.component({
     kept: Schema.Boolean
   }),
   message: LandingMessage,
+  queries: { paused: { query: Paused, args: () => ({}) } },
   restore: false
 }).make({
   init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, kept: false }),
@@ -77,7 +79,7 @@ export const LandingPage = Html.component({
     UpdatedRequest: ($, { value }) => $.evolve({ request: value, error: "" }).run(GetReady.make().pipe(Command.asNoop)),
     PickedIdea: ($, { value }) => $.evolve({ request: value, error: "" }).run(FocusRequest.make().pipe(Command.asNoop)).run(GetReady.make().pipe(Command.asNoop)),
     SubmittedRequest: ($) =>
-      $.model.sending || $.model.request.trim() === "" ? $.model : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
+      $.model.sending || isPaused($.queries.paused) || $.model.request.trim() === "" ? $.model : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),
     SucceededMakeApp: ($, { slug }) => $.evolve({ sending: false }).run(Go.Room.push({ params: { slug } }).pipe(Command.asNoop)),
     FailedMakeApp: ($, { reason }) => $.evolve({ sending: false, error: reason }),
     ClickedWhatsApp: ($) => $.evolve({ whatsapp: true, code: () => whatsappCode($.model.request) }),
@@ -105,9 +107,10 @@ export const LandingPage = Html.component({
           h.form.class("landing-form").on("submit", LandingMessage.SubmittedRequest()).children(
             h.label.attr("for", "request").class("sr-only").children(COPY.site.ask),
             PromptBox(h, {
-              request: model.request, sending: model.sending, onInput: (value) => LandingMessage.UpdatedRequest({ value }),
+              request: model.request, sending: model.sending, paused: isPaused(h.queries.paused), onInput: (value) => LandingMessage.UpdatedRequest({ value }),
               onSubmit: LandingMessage.SubmittedRequest(), onCode: LandingMessage.ClickedWhatsApp()
             }),
+            isPaused(h.queries.paused) && PausedLine(h, { text: COPY.site.paused, className: "mt-3 text-center" }),
             model.error !== "" && h.p.attr("role", "alert").class("landing-error").children(model.error),
             h.ul.attr("aria-label", COPY.site.ideasLabel).class("landing-ideas").children(
               IDEAS.map(({ label, request }) =>
@@ -162,4 +165,4 @@ export const LandingPage = Html.component({
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: LandingMessage.ClosedWhatsApp() })
     )
   }
-}).pipe(Component.provide([MakeApp.layer]))
+}).pipe(Component.provide([MakeApp.layer, Paused.layer]))

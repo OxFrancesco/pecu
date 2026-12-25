@@ -64,6 +64,9 @@ export const COPY = {
     binLeft: (hours: number) => hours < 1 ? "Under an hour left" : hours === 1 ? "1 hour left" : `${hours} hours left`,
     isBack: (title: string) => `${title} is back`,
     tooLate: "That app is gone for good.",
+    /** While nothing can be built. */
+    paused: "Pecu can't make new apps right now. Existing apps still work.",
+    pausedChange: "Pecu can't change apps right now. This app still works.",
     settingsOf: (title: string) => `Settings for ${title}`,
     openSettings: (title: string) => `Open settings for ${title}`,
     moveEarlier: (title: string) => `Move ${title} earlier`,
@@ -153,6 +156,7 @@ export const COPY = {
     oldLink: "This link expired, was already used, or opened in the wrong browser. Ask for a new one."
   },
   plan: {
+    paused: "Pecu isn't selling new plans while it can't make apps. Existing plans stay as they are.",
     account: "Account",
     title: "Plan",
     settings: "Settings",
@@ -222,6 +226,7 @@ export const COPY = {
     readyNote: "To change something, tell me here.",
     changed: (title: string) => `Done. I updated ${title} for everyone.`,
     failed: "That didn't work. Try again or say it another way.",
+    paused: "Pecu can't make or change apps right now. Existing apps still work as always.",
     onlyText: "I can only read text for now. Type what you need.",
     cantOpen: "I couldn't use that. Send a photo, a voice note or a text."
   }

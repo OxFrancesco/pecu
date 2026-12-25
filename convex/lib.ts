@@ -16,6 +16,9 @@ export const MAX_ROWS = 1000
 export const MAX_ROW_BYTES = 4000
 export const MAX_MEMBERS = 200
 
+/** Set on the deployment while the machine that builds apps can't run: `PECU_PAUSED=1`. Nothing has to be released for it. */
+export const isPaused = () => process.env.PECU_PAUSED === "1"
+
 /** An error whose text is for the person using the site. */
 export const sorry = (message: string) => new ConvexError(message)
 

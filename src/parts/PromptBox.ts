@@ -47,6 +47,7 @@ export const SayBox = <M>(h: Html.H<M>, options: {
 export const PromptBox = <M>(h: Html.H<M>, options: {
   readonly request: string
   readonly sending: boolean
+  readonly paused: boolean
   readonly onInput: (value: string) => M
   readonly onSubmit: M
   readonly onCode: M
@@ -64,7 +65,7 @@ export const PromptBox = <M>(h: Html.H<M>, options: {
       h.button.key("code").attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.site.whatsapp, title: COPY.site.whatsapp }).on("click", options.onCode)
         .class(buttonClass({ variant: "ghost", size: "icon" }), "by-mouse mr-auto").children(WhatsApp(h)),
       Dictation(h, { key: "dictation", props: {} }),
-      Button(h, { type: "submit", disabled: options.sending || options.request.trim() === "" }).children(COPY.site.make)
+      Button(h, { type: "submit", disabled: options.sending || options.paused || options.request.trim() === "" }).children(COPY.site.make)
     )
   )
 

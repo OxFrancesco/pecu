@@ -12,6 +12,7 @@ import { deviceKey, forgetApp, rememberedName, rememberName } from "../device.ts
 import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { AccountSheet } from "../parts/account.ts"
 import { HoldDelete } from "../parts/HoldDelete.ts"
+import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SayBox } from "../parts/PromptBox.ts"
 import { SignIn } from "../parts/SignIn.ts"
@@ -223,6 +224,7 @@ const RoomDef = Html.component({
   }),
   message: RoomMessage,
   queries: {
+    paused: { query: Paused, args: () => ({}) },
     room: { query: OpenRoom, args: ({ props }) => ({ slug: props.slug }) },
     progress: { query: Progress, args: ({ props }) => ({ slug: props.slug }) }
   },
@@ -387,7 +389,8 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
             placeholder: COPY.site.changePlaceholder,
             onInput: ({ value }) => RoomMessage.UpdatedChange({ value })
           }),
-          Button(h, { type: "submit", disabled: model.busy || room.step !== null || model.change.trim() === "" }).children(COPY.site.changeIt)
+          isPaused(h.queries.paused) && PausedLine(h, { text: COPY.site.pausedChange }),
+          Button(h, { type: "submit", disabled: isPaused(h.queries.paused) || model.busy || room.step !== null || model.change.trim() === "" }).children(COPY.site.changeIt)
         ]
       }),
       h.div.class("flex flex-col divide-y border-t").children(
@@ -459,7 +462,7 @@ export const RoomPage = RoomDef.make({
     CompletedShare: ($, { copied }) => $.evolve({ copied }),
     UpdatedChange: ($, { value }) => $.evolve({ change: value }),
     SubmittedChange: ($) =>
-      $.model.change.trim() === ""
+      isPaused($.queries.paused) || $.model.change.trim() === ""
         ? $.model
         : $.evolve({ busy: true, sheet: null, listed: changesOf($.queries.room) }).run(AskChange.make({ slug: $.props.slug, text: $.model.change })),
     SucceededAskChange: ($) => $.evolve({ busy: false, crashed: false }).run(WaitForSheetExit.make()),
@@ -527,4 +530,4 @@ export const RoomPage = RoomDef.make({
       room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug, title: room.title }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))
+}).pipe(Component.provide([Paused.layer, OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

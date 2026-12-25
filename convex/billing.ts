@@ -7,7 +7,7 @@ import { components, internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { action, type ActionCtx, httpAction, internalAction, internalMutation, internalQuery } from "./_generated/server"
 import { expireAt, keptBy } from "./apps"
-import { LIFE, NEVER, sorry } from "./lib"
+import { isPaused, LIFE, NEVER, sorry } from "./lib"
 import { limits } from "./limits"
 import { report } from "./report"
 import { planId } from "./schema"
@@ -206,6 +206,7 @@ export const checkout = action({
   returns: v.string(),
   handler: async (ctx, { slug, key, plan: wanted = "seven" }): Promise<string> => {
     const id = await signedIn(ctx)
+    if (isPaused()) throw sorry(COPY.plan.paused)
     // Paying by the app needs an app to pay for.
     if (wanted === "each" && slug === null) throw sorry("Choose an app to keep first.")
     if (slug !== null && !/^[a-z0-9]{10}$/.test(slug)) throw sorry("Reload the page and try again.")
@@ -416,6 +417,7 @@ export const change = action({
   returns: v.null(),
   handler: async (ctx, { plan }) => {
     const id = await signedIn(ctx)
+    if (isPaused()) throw sorry(COPY.plan.paused)
     if (!await ctx.runMutation(internal.billing.mayPay, { user: id })) throw sorry("Slow down a little.")
     try {
       await alone(ctx, id, async (still) => {

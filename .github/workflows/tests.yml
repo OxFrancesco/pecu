@@ -1,0 +1,63 @@
+# The browser tests on Convex's local backend, in groups that run side by side. No keys and no real services: nothing here can
+# reach the live site. It runs for branches named try/..., and by hand.
+name: Tests
+on:
+  push:
+    branches: ["try/**"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Names from e2e/, instead of all of them
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  types:
+    if: ${{ !inputs.tests }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.4.4 }
+      - run: bun install --frozen-lockfile
+      - run: bun run runtime
+      # The types of the server's functions are written by the local backend.
+      - run: CONVEX_AGENT_MODE=anonymous node_modules/.bin/convex dev --once --typecheck disable
+      - run: bun run check
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(inputs.tests && format('["{0}"]', inputs.tests) || '["paused flight","bin order","touch asleep","touch-edges:home touch-edges:room","account sign-in face","stuck-tab free members","deleted limits home-extras gone","landing changing"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.4.4 }
+      - run: bun install --frozen-lockfile
+      - name: Chromium
+        run: |
+          node_modules/.bin/playwright-core install --with-deps chromium
+          sudo ln -sf "$(find ~/.cache/ms-playwright -path '*chrome-linux*/chrome' -type f | head -1)" /usr/bin/chromium
+          # Ubuntu keeps programs it doesn't know from the namespaces Chromium's own sandbox is made of.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sudo apt-get install -y -q ffmpeg > /dev/null
+      # Tailwind leaves out what git ignores, and that is where the builder puts an app while it compiles it. The builder has no git.
+      - run: rm -rf .git
+      - run: bash scripts/local.sh ${{ matrix.group }}
+      - name: What failed
+        if: failure()
+        run: grep -hE "FAIL|^- |rror" test-output/local-*.txt | cut -c1-300 | head -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ strategy.job-index }}
+          path: |
+            test-output/**/*.png
+            test-output/local-*.txt
+          retention-days: 3
