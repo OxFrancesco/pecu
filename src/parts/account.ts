@@ -71,7 +71,7 @@ export const AccountSheet = Html.component({
   model: Schema.Struct({ signing: Schema.Boolean }),
   message: AccountMessage,
   events: AccountEvents,
-  queries: { account: { query: MyAccount, args: () => ({}) }, credits: { query: MyCredits, args: ({ props }) => ({ wanted: props.open }) } },
+  queries: { account: { query: MyAccount, args: () => ({}) }, credits: { query: MyCredits, args: () => ({ wanted: true }) } },
   restore: false
 }).make({
   init: () => ({ signing: false }),

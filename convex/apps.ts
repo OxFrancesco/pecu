@@ -152,7 +152,11 @@ export const askChange = mutation({
   args: { slug: v.string(), key: v.string(), text: v.string() },
   returns: v.null(),
   handler: async (ctx, { slug, key, text }) => {
-    await change(ctx, await ownedApp(ctx, slug, key), text)
+    const app = await ownedApp(ctx, slug, key)
+    const who = await whoIs(ctx, key)
+    // It is their account that has it changed, so the app joins it first.
+    if (who.user !== null && app.ownerId === undefined) await claimDevice(ctx, { device: who.device, user: who.user })
+    await change(ctx, (await ctx.db.get(app._id))!, text)
     return null
   }
 })

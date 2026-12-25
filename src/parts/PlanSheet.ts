@@ -146,7 +146,7 @@ export const PlanSheet = Html.component({
       const needsApp = id === "each" && slug === null && !paying
       const own = paying ? monthly(id, kept) : COPY.plan.prices[id]
       return h.label.key(id).class("plan-option").attr("data-waits", needsApp ? "" : undefined).children(
-        h.input.attrs({ type: "radio", disabled: needsApp || waits ? "" : undefined, name: `plan-${slug ?? "account"}`, value: id, "aria-label": `${COPY.plan.names[id]}, ${paying ? COPY.plan.projected(own, kept) : `${own}${id === "each" ? COPY.plan.unitEach : COPY.plan.unit}`}${needsApp ? `. ${COPY.plan.eachNote}` : ""}` })
+        h.input.attrs({ type: "radio", disabled: needsApp || waits ? "" : undefined, name: `plan-${slug ?? "account"}`, value: id, "aria-label": `${COPY.plan.names[id]}, ${paying ? COPY.plan.projected(own, kept) : `${own}${id === "each" ? COPY.plan.unitEach : COPY.plan.unit}`}${needsApp ? `. ${COPY.plan.eachNote}` : `, ${COPY.credits.month(creditsOf(id, creditsFor(id)))}`}` })
           .checked(picked === id).on("change", PlanMessage.Picked({ plan: id })),
         h.span.class("plan-dot").attr("aria-hidden", "true"),
         slug === null && TierMark(h, { tier: id, kept }),

@@ -432,6 +432,8 @@ export const change = action({
         if (now.status === "past_due") throw sorry(COPY.plan.lateBlocked)
         if (now.cancel_at !== null || now.cancel_at_period_end) throw sorry(COPY.plan.ending)
         if (planIn(now) === plan) throw sorry(COPY.plan.samePlan(COPY.plan.names[plan]))
+        const waits = await ctx.runQuery(internal.credits.waitsFor, { user: id, plan }) as number | null
+        if (waits !== null) throw sorry(COPY.plan.usedMore(COPY.plan.names[plan], waits))
         await needsCard(client, now)
         if (planOf(plan).included < planOf(planIn(now)).included) await ctx.runMutation(internal.billing.expectPlan, { user: id, plan })
         const wanted = linesFor(plan, await ctx.runMutation(internal.billing.keptCount, { user: id }))

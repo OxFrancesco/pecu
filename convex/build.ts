@@ -6,6 +6,7 @@ import { CHANGE_FORMAT, CHANGE_RULES, FIX_RULES, GUIDE, NEW_APP_FORMAT } from ".
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
+import { keyOf, makerOf } from "./credits"
 import { ask, type ChatMessage, ModelFailed } from "./model"
 import { nameIt } from "./naming"
 import { playtest } from "./playtest"
@@ -178,7 +179,7 @@ export const run = internalAction({
       else if (error instanceof ModelFailed || error instanceof BuilderFailed) await report(error._tag, { where: "build", kind, reason: error.reason })
       else await report("BuildFailed", { where: "build", kind, reason: error instanceof Error ? error.name : "unknown" })
     } finally {
-      await ctx.runMutation(internal.credits.charge, { appId, build, cost })
+      await ctx.runMutation(internal.credits.charge, { appId, build, cost, who: keyOf(makerOf(job.app)) })
     }
     return null
   }

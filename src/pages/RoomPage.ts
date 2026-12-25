@@ -226,9 +226,9 @@ const RoomDef = Html.component({
   message: RoomMessage,
   queries: {
     paused: { query: Paused, args: () => ({}) },
-    // Only for its maker, who is the one to change it.
-    credits: { query: MyCredits, args: ({ model }) => ({ wanted: model.sheet === "edit" }) },
     room: { query: OpenRoom, args: ({ props }) => ({ slug: props.slug }) },
+    // Only for its maker, who is the one to change it.
+    credits: { query: MyCredits, args: ({ queries }) => ({ wanted: roomOf(queries.room)?.owner === true }) },
     progress: { query: Progress, args: ({ props }) => ({ slug: props.slug }) }
   },
   // Never from the browser's history: that would open an app that is gone, with everything in it.
@@ -321,7 +321,8 @@ const lobby = RoomDef.fragment((h, room: Room, written: number, model: Lobby) =>
         onSubmit: RoomMessage.SubmittedChange(),
         children: [
           SayBox(h, { label: COPY.site.sayItAgain, value: model.change, onInput: ({ value }) => RoomMessage.UpdatedChange({ value }) }),
-          Button(h, { type: "submit", disabled: model.busy || model.change.trim() === "" }).children(COPY.site.tryAgain)
+          isPaused(h.queries.paused) ? PausedLine(h, { text: COPY.site.paused }) : OutLine(h, { result: h.queries.credits }),
+          Button(h, { type: "submit", disabled: isPaused(h.queries.paused) || isOut(h.queries.credits) || model.busy || model.change.trim() === "" }).children(COPY.site.tryAgain)
         ]
       })
     ),

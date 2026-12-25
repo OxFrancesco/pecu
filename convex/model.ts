@@ -43,6 +43,7 @@ const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Prom
   let finish: string | null = null
   let thought = 0
   let rest = ""
+  let usage: Chunk["usage"]
   for (;;) {
     const { done, value } = await reader.read()
     rest += done ? decoder.decode() : decoder.decode(value, { stream: true })
@@ -52,14 +53,18 @@ const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Prom
       if (!line.startsWith("data: ") || line.startsWith("data: [DONE]")) continue
       const chunk = JSON.parse(line.slice(6)) as Chunk
       if (chunk.error !== undefined) throw new ModelFailed({ reason: "stopped half way", again: true })
-      if (chunk.usage !== undefined) options.onUsage?.(chunk.usage)
+      // It counts up, so only the last one says what the whole reply cost.
+      usage = chunk.usage ?? usage
       const delta = chunk.choices?.[0]?.delta
       thought += delta?.reasoning?.length ?? 0
       text += delta?.content ?? ""
       finish = chunk.choices?.[0]?.finish_reason ?? finish
       options.onProgress?.(thought + text.length, text !== "")
     }
-    if (done) return { text, finish }
+    if (done) {
+      if (usage !== undefined) options.onUsage?.(usage)
+      return { text, finish }
+    }
   }
 }
 

@@ -1,10 +1,11 @@
 import { v } from "convex/values"
 import { COPY } from "../shared/copy"
-import { creditsOf, FREE } from "../shared/plan"
+import { creditsOf, FREE, planOf } from "../shared/plan"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
-import { internalMutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { sorry, userHash, whoIs } from "./lib"
+import { internalMutation, internalQuery, type MutationCtx, query, type QueryCtx } from "./_generated/server"
+import { userHash, whoIs } from "./lib"
+import { planId } from "./schema"
 
 // What making and changing apps costs at the model, for each person and month. A credit is a cent of it. The plan says how many
 // there are, so another plan counts at once. Sending texts and dictation have limits of their own (convex/limits.ts).
@@ -15,7 +16,7 @@ interface Maker {
   readonly ownerHash: string
 }
 export const makerOf = (app: Pick<Doc<"apps">, "ownerId" | "ownerHash">): Maker => ({ user: app.ownerId ?? null, ownerHash: app.ownerHash })
-const keyOf = ({ user, ownerHash }: Maker) => user === null ? ownerHash : userHash(user)
+export const keyOf = ({ user, ownerHash }: Maker) => user === null ? ownerHash : userHash(user)
 
 /** Set aside for an app that is being made, because what it costs is known only at the end. */
 const USUAL = 5
@@ -44,17 +45,20 @@ const write = async (ctx: MutationCtx, who: string, month: Month) => {
   else await ctx.db.patch(found._id, next)
 }
 
-const totalFor = async (ctx: QueryCtx, user: Id<"users"> | null): Promise<number> => {
+const keptOf = async (ctx: QueryCtx, user: Id<"users">) =>
+  (await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user).eq("kept", true)).take(500)).length
+/** How many there are each month, and whether a larger plan would have more. A plan that isn't paid for has no more than none. */
+const monthly = async (ctx: QueryCtx, user: Id<"users"> | null): Promise<{ readonly total: number; readonly larger: boolean }> => {
   const known = user === null ? null : await ctx.db.get(user)
-  if (known?.paying !== true) return creditsOf(null, FREE)
-  const kept = await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", known._id).eq("kept", true)).take(500)
-  return creditsOf(known.plan ?? "seven", kept.length)
+  if (known?.paying !== true || known.late === true) return { total: creditsOf(null, FREE), larger: true }
+  const plan = planOf(known.plan).id
+  return { total: creditsOf(plan, await keptOf(ctx, known._id)), larger: plan !== "seven" }
 }
 
 const balance = async (ctx: QueryCtx, maker: Maker) => {
-  const [total, month] = [await totalFor(ctx, maker.user), await read(ctx, keyOf(maker))]
+  const [{ larger, total }, month] = [await monthly(ctx, maker.user), await read(ctx, keyOf(maker))]
   // Less than one whole credit is none.
-  return { left: Math.max(0, Math.floor(total - month.used)), total, running: month.running.length }
+  return { left: Math.max(0, Math.floor(total - month.used)), total, larger, running: month.running.length }
 }
 
 /** Why this maker can't have anything made right now, or null when they can. */
@@ -71,16 +75,18 @@ export const begin = async (ctx: MutationCtx, app: Doc<"apps">, build: number, u
   await write(ctx, who, { ...month, running: [...month.running, { appId: app._id, build, until }] })
 }
 
-/** What one build came to, in dollars, also when nothing came out of it. */
+/** What one build came to, in dollars, also when nothing came out of it. `who` is for an app that ran out in the meantime. */
 export const charge = internalMutation({
-  args: { appId: v.id("apps"), build: v.number(), cost: v.number() },
+  args: { appId: v.id("apps"), build: v.number(), cost: v.number(), who: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { appId, build, cost }) => {
+  handler: async (ctx, { appId, build, cost, ...args }) => {
     const app = await ctx.db.get(appId)
-    if (app === null) return null
-    const who = keyOf(makerOf(app))
+    const who = app === null ? args.who : keyOf(makerOf(app))
+    if (who === undefined) return null
     const month = await read(ctx, who)
-    await write(ctx, who, { ...month, used: month.used + cost * 100, running: month.running.filter((one) => one.appId !== appId || one.build !== build) })
+    const running = month.running.filter((one) => one.appId !== appId || one.build !== build)
+    const spent = Number.isFinite(cost) && cost > 0 ? cost * 100 : 0
+    if (spent > 0 || running.length < month.running.length) await write(ctx, who, { ...month, used: month.used + spent, running })
     return null
   }
 })
@@ -97,13 +103,28 @@ export const bringAlong = async (ctx: MutationCtx, who: { readonly device: strin
   await write(ctx, who.device, { used: device.used, moved: device.used, running: [] })
 }
 
+/**
+ * When someone may go down to a plan, or null for now. Stripe gives back the days they don't use, so what the larger one had more
+ * of can't be used up first.
+ */
+export const waitsFor = internalQuery({
+  args: { user: v.id("users"), plan: planId },
+  returns: v.union(v.number(), v.null()),
+  handler: async (ctx, { user, plan }) => {
+    const kept = await keptOf(ctx, user)
+    const { total } = await monthly(ctx, user)
+    const next = creditsOf(plan, kept)
+    return next < total && (await read(ctx, userHash(user))).used > next ? nextMonth(Date.now()) : null
+  }
+})
+
 /** What whoever asks has left this month. */
 export const mine = query({
   args: { key: v.string() },
-  returns: v.object({ left: v.number(), total: v.number(), resets: v.number() }),
+  returns: v.object({ left: v.number(), total: v.number(), resets: v.number(), larger: v.boolean() }),
   handler: async (ctx, { key }) => {
     const { device, user } = await whoIs(ctx, key)
-    const { left, total } = await balance(ctx, { user, ownerHash: device })
-    return { left, total, resets: nextMonth(Date.now()) }
+    const { larger, left, total } = await balance(ctx, { user, ownerHash: device })
+    return { left, total, larger, resets: nextMonth(Date.now()) }
   }
 })

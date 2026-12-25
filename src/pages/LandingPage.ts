@@ -12,6 +12,7 @@ import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
 import { GitHub, Logo, Partners } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
+import { hasSession, keptApps } from "../device.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
 import { makeApp, ownWords, PromptBox, WhatsAppSheet } from "../parts/PromptBox.ts"
@@ -71,7 +72,8 @@ export const LandingPage = Html.component({
     kept: Schema.Boolean
   }),
   message: LandingMessage,
-  queries: { paused: { query: Paused, args: () => ({}) }, credits: { query: MyCredits, args: () => ({ wanted: true }) } },
+  // Most people here are new and have used none, so nobody asks for them.
+  queries: { paused: { query: Paused, args: () => ({}) }, credits: { query: MyCredits, args: () => ({ wanted: hasSession() || keptApps() !== null }) } },
   restore: false
 }).make({
   init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, kept: false }),
