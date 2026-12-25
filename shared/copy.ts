@@ -212,7 +212,7 @@ export const COPY = {
     busy: "Another change to your plan is still running. Try again in a moment."
   },
   credits: {
-    left: (left: number, total: number) => `${many(left)} of ${many(total)} credits left this month`,
+    left: (left: number, total: number) => `${many(left)} of ${many(total)} credits left`,
     month: (credits: number) => `${many(credits)} credits a month`,
     about: "Only making or changing an app uses credits, about 2 to 15 for a new app and 2 for a change. Credits reset on the 1st of each month.",
     out: (resets: number) => `You're out of credits until ${dayOf(resets)}. Existing apps still work.`,

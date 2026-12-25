@@ -70,8 +70,8 @@ const rosette = (pen: CanvasRenderingContext2D, x: number, y: number, size: numb
   pen.restore()
 }
 
-/** As wide as a plan's name gets on its card, with some room. */
-const WORDS = 168
+/** As wide as the longest line on its card, the credits left, with some room. */
+const WORDS = 188
 /** Dots around the rosette, thinner further out. They leave the lower left to the words. */
 const halo = (pen: CanvasRenderingContext2D, width: number, height: number, x: number, y: number, time: number, open: number) => {
   pen.fillStyle = "#000"
