@@ -114,7 +114,8 @@ export const waitsFor = internalQuery({
     const kept = await keptOf(ctx, user)
     const { total } = await monthly(ctx, user)
     const next = creditsOf(plan, kept)
-    return next < total && (await read(ctx, userHash(user))).used > next ? nextMonth(Date.now()) : null
+    const { running, used } = await read(ctx, userHash(user))
+    return next < total && used + running.length * USUAL > next ? nextMonth(Date.now()) : null
   }
 })
 

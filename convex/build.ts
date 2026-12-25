@@ -83,7 +83,7 @@ export const run = internalAction({
     }
     /** What all of this comes to at the model, in dollars. */
     let cost = 0
-    const onUsage = (usage: { readonly cost?: number }) => { cost += usage.cost ?? 0 }
+    const onUsage = (usage: { readonly cost?: number }) => { if (usage.cost !== undefined && usage.cost > 0) cost += usage.cost }
     const isNew = changeId === null
     const name = Effect.gen(function*() {
       const named = yield* nameIt(job.app.request, onUsage)

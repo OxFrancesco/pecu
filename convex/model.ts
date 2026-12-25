@@ -37,13 +37,21 @@ export interface AskOptions {
 
 /** Reads a reply sent as server-sent events, a line at a time, and why it ended: null when the line just went quiet. */
 const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Promise<{ readonly text: string; readonly finish: string | null }> => {
+  // It counts up, so only the last one says what the whole reply cost, also when that breaks off.
+  let usage: Chunk["usage"]
+  try {
+    return await readAll(body, options, (seen) => { usage = seen })
+  } finally {
+    if (usage !== undefined) options.onUsage?.(usage)
+  }
+}
+const readAll = async (body: ReadableStream<Uint8Array>, options: AskOptions, used: (usage: NonNullable<Chunk["usage"]>) => void): Promise<{ readonly text: string; readonly finish: string | null }> => {
   const decoder = new TextDecoder()
   const reader = body.getReader()
   let text = ""
   let finish: string | null = null
   let thought = 0
   let rest = ""
-  let usage: Chunk["usage"]
   for (;;) {
     const { done, value } = await reader.read()
     rest += done ? decoder.decode() : decoder.decode(value, { stream: true })
@@ -52,19 +60,15 @@ const read = async (body: ReadableStream<Uint8Array>, options: AskOptions): Prom
     for (const line of lines) {
       if (!line.startsWith("data: ") || line.startsWith("data: [DONE]")) continue
       const chunk = JSON.parse(line.slice(6)) as Chunk
+      if (chunk.usage != null) used(chunk.usage)
       if (chunk.error !== undefined) throw new ModelFailed({ reason: "stopped half way", again: true })
-      // It counts up, so only the last one says what the whole reply cost.
-      usage = chunk.usage ?? usage
       const delta = chunk.choices?.[0]?.delta
       thought += delta?.reasoning?.length ?? 0
       text += delta?.content ?? ""
       finish = chunk.choices?.[0]?.finish_reason ?? finish
       options.onProgress?.(thought + text.length, text !== "")
     }
-    if (done) {
-      if (usage !== undefined) options.onUsage?.(usage)
-      return { text, finish }
-    }
+    if (done) return { text, finish }
   }
 }
 
