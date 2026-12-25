@@ -117,3 +117,12 @@ action sends it to Cohere Transcribe 2 through OpenRouter with MAI-Transcribe
 2.5 as backup, and DeepSeek Flash removes filler words (`convex/dictation.ts`).
 The action stores no recordings or words. The Convex rate limiter sets
 per-person and total daily limits.
+
+### 2026-12-25 - 05b74ba
+We split the crowded account sheet into an account sheet, `/plan`, and
+`/settings`, where people choose from eight paper faces (`src/parts/account.ts`,
+`src/pages/PlanPage.ts`, `src/pages/SettingsPage.ts`). We draw each plan as
+folded paper (`src/tier.ts`): three folds for Free, one per kept app from 4 to 8
+for Pay as you go, a moving six-fold accordion for Up to 6 apps, and a turning
+ten-point rosette for Up to 10 apps. Stripe returns people to `/plan`.
+`e2e/account.ts` checks every plan.
