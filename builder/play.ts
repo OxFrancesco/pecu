@@ -49,18 +49,31 @@ const sweep = setInterval(() => {
 sweep.unref?.()
 
 const CONTROLS = "button, input, select, textarea, [role=button], a[href], canvas"
+/**
+ * What can be used right now. With a sheet open that is only what is in it, as for a person: a covered "Add a dish" was taken for the
+ * sheet's own "Add", which was missing here until something was typed, and apps that worked were sent back (25 December 2026). So what
+ * can't be pressed yet is named too, and keeps its number. Pictures that only decorate are no courts.
+ */
 const controlsOf = (guest: Guest) => guest.frame.evaluate((selector) => {
-  const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((one) => {
+  // The one on top: a sheet under another one is inert as a whole, and one an app drew itself may stay in the page when it is closed.
+  const sheet = [...document.querySelectorAll<HTMLElement>("[role=dialog], [role=alertdialog]")].filter((one) => {
     const box = one.getBoundingClientRect()
-    return box.width > 0 && box.height > 0 && getComputedStyle(one).visibility !== "hidden" && !(one as HTMLButtonElement).disabled
-  }).slice(0, 40)
+    const style = getComputedStyle(one)
+    return box.width > 0 && box.height > 0 && (one.hasAttribute("data-starting-style") || (box.bottom > 0 && box.top < innerHeight)) &&
+      style.visibility !== "hidden" && style.opacity !== "0" && style.pointerEvents !== "none" && one.closest("[aria-hidden=true], [inert]") === null
+  }).at(-1)
+  const all = [...(sheet ?? document).querySelectorAll<HTMLElement>(selector)].filter((one) => {
+    const box = one.getBoundingClientRect()
+    return box.width > 0 && box.height > 0 && getComputedStyle(one).visibility !== "hidden" && one.closest("[aria-hidden=true], [inert]") === null
+  }).slice(0, 80)
   ;(globalThis as any).__controls = all
   return all.map((one, at) => {
     const box = one.getBoundingClientRect()
     const label = one.getAttribute("aria-label") ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent ?? ""
-    const kind = one.tagName === "CANVAS" ? "court of a game" : one.tagName === "INPUT" && (one as HTMLInputElement).type === "checkbox" ? ((one as HTMLInputElement).checked ? "ticked box" : "box to tick") : one.tagName === "INPUT" || one.tagName === "TEXTAREA" ? `field, has "${(one as HTMLInputElement).value}"` : one.tagName === "SELECT" ? `list, has "${(one as HTMLSelectElement).value}"` : "button"
+    const kind = one.tagName === "CANVAS" ? "court of a game" : one.tagName === "INPUT" && (one as HTMLInputElement).type === "checkbox" ? ((one as HTMLInputElement).checked ? "ticked box" : "box to tick") : one.tagName === "INPUT" || one.tagName === "TEXTAREA" ? ((one as HTMLInputElement).value === "" && (one as HTMLInputElement).placeholder !== "" ? `empty field, with the grey example "${(one as HTMLInputElement).placeholder.slice(0, 60)}",` : `field, has "${(one as HTMLInputElement).value}"`) : one.tagName === "SELECT" ? `list, has "${(one as HTMLSelectElement).value}"` : "button"
     const where = one.tagName === "CANVAS" ? ` from ${Math.round(box.left)},${Math.round(box.top)} to ${Math.round(box.right)},${Math.round(box.bottom)}` : box.top > innerHeight || box.bottom < 0 ? " (off screen, scroll to it)" : ""
-    return `${at}: ${kind} "${label.trim().replace(/\s+/g, " ").slice(0, 60)}"${where}`
+    const waits = (one as HTMLButtonElement).disabled ? " (can't be used yet)" : ""
+    return `${at}: ${kind} "${label.trim().replace(/\s+/g, " ").slice(0, 60)}"${where}${waits}`
   })
 }, CONTROLS).catch(() => [] as Array<string>)
 
@@ -151,9 +164,9 @@ const perform = async (session: Session, guest: Guest, action: Action, notes: Ar
       ;(sheet ?? document.scrollingElement!).scrollBy(0, by)
     }, number(action.by, -3000, 3000)).catch(() => undefined)
   } else {
-    const target = await frame.evaluateHandle((at) => (globalThis as any).__controls?.[at] ?? null, number(action.control, 0, 60)).then((one) => one.asElement(), () => null)
+    const target = await frame.evaluateHandle((at) => (globalThis as any).__controls?.[at] ?? null, number(action.control, 0, 80)).then((one) => one.asElement(), () => null)
     if (target === null) notes.push(`There is no control ${action.control}.`)
-    else if (action.do === "tap") await target.tap({ timeout: 1200 }).catch(() => notes.push(`Control ${action.control} could not be pressed: something covers it, or it is gone.`))
+    else if (action.do === "tap") await target.tap({ timeout: 1200 }).catch(() => notes.push(`Control ${action.control} could not be pressed: something covers it, it can't be used yet, or it is gone.`))
     else {
       const picks = await target.evaluate((one) => one.tagName === "SELECT").catch(() => false)
       await (picks ? target.selectOption({ label: String(action.text) }, { timeout: 1200 }) : target.fill(String(action.text).slice(0, 200), { timeout: 1200 }))
