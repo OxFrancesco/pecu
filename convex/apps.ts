@@ -5,12 +5,15 @@ import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { HOUR, isOwner, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, userHash, type Who, whoIs } from "./lib"
+import { HOUR, isOwner, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
 /** How long a build may take before the app stops waiting for it. Convex ends an action after ten minutes. */
 const BUILD_LIMIT = 11 * 60 * 1000
+
+/** Deleted by its maker, who can still put it back. */
+const inTrash = (app: Doc<"apps">): app is Doc<"apps"> & { trashed: NonNullable<Doc<"apps">["trashed"]> } => app.trashed !== undefined && app.trashed.at + TRASH > Date.now()
 
 const changeOrNone = v.union(v.id("changes"), v.null())
 
@@ -80,7 +83,7 @@ export const adopt = async (ctx: MutationCtx, app: Doc<"apps">, user: Id<"users"
  */
 export const claimDevice = async (ctx: MutationCtx, who: { readonly device: string; readonly user: Id<"users"> }) => {
   const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).take(300)
-  for (const app of apps) if (app.ownerId === undefined && app.expiresAt > Date.now()) await adopt(ctx, app, who.user)
+  for (const app of apps) if (app.ownerId === undefined && (app.expiresAt > Date.now() || inTrash(app))) await adopt(ctx, app, who.user)
 }
 
 const create = async (ctx: MutationCtx, options: { request: string; ownerHash: string; user?: Id<"users"> | null; spaceId?: string }) => {
@@ -145,13 +148,14 @@ export const askChange = mutation({
   }
 })
 
-/** Everything someone made that is still there, the newest first. */
-const appsOf = async (ctx: QueryCtx, who: Who): Promise<ReadonlyArray<Doc<"apps">>> => {
-  const byDevice = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).order("desc").take(30)
-  const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(60)
+/** Everything someone made, the newest first, with what they deleted in the last two days. */
+const allOf = async (ctx: QueryCtx, who: Who): Promise<ReadonlyArray<Doc<"apps">>> => {
+  const byDevice = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", who.device)).order("desc").take(60)
+  const byUser = who.user === null ? [] : await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", who.user!)).order("desc").take(100)
   const all = new Map([...byDevice.filter((app) => app.ownerId === undefined), ...byUser].map((app) => [app._id, app]))
-  return [...all.values()].filter((app) => app.expiresAt > Date.now()).sort((a, b) => b._creationTime - a._creationTime)
+  return [...all.values()].sort((a, b) => b._creationTime - a._creationTime)
 }
+const appsOf = async (ctx: QueryCtx, who: Who) => (await allOf(ctx, who)).filter((app) => app.expiresAt > Date.now())
 const orderOf = (ctx: QueryCtx, owner: string) => ctx.db.query("orders").withIndex("by_owner", (q) => q.eq("owner", owner)).unique()
 
 export const mine = query({
@@ -214,8 +218,54 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, { slug, key }) => {
     const app = await ownedApp(ctx, slug, key)
-    await expireAt(ctx, app, 0)
+    const at = Date.now()
+    if (app.expireJob !== undefined) await ctx.scheduler.cancel(app.expireJob)
+    const expireJob = await ctx.scheduler.runAt(at + TRASH, internal.apps.expire, { appId: app._id })
+    await ctx.db.patch(app._id, { expiresAt: at, expireJob, kept: false, trashed: { at, kept: app.kept === true, left: app.expiresAt === NEVER ? LIFE : app.expiresAt - at } })
     if (app.kept === true && app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
+    return null
+  }
+})
+
+/** What someone deleted and can still put back, the last one first. */
+export const deleted = query({
+  args: { key: v.string() },
+  returns: v.array(v.object({ slug: v.string(), title: v.string(), art: v.union(v.string(), v.null()), until: v.number() })),
+  handler: async (ctx, { key }) =>
+    (await allOf(ctx, await whoIs(ctx, key))).filter(inTrash).sort((a, b) => b.trashed.at - a.trashed.at).slice(0, 40)
+      .map(({ slug, title, art, trashed }) => ({ slug, title, art: art ?? null, until: trashed.at + TRASH }))
+})
+
+/** Takes a deleted app out of the bin, with everything people put in it. */
+export const putBack = mutation({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug, key }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    // Put back from another tab: it is there, which is what they want.
+    if (app !== null && app.trashed === undefined && app.expiresAt > Date.now()) return null
+    if (app === null || !inTrash(app)) throw sorry(COPY.site.tooLate)
+    const who = await whoIs(ctx, key)
+    if (!isOwner(app, who)) throw sorry("Only the person who made this can do that.")
+    if (!(await limits.limit(ctx, "manage", { key: app._id })).ok) throw sorry("Slow down a little.")
+    const { kept, left } = app.trashed
+    // Everything made on this device before its maker signed in counts among the account's apps, before there is a place for this one.
+    if (who.user !== null) await claimDevice(ctx, { device: who.device, user: who.user })
+    // One that was being made starts again, if its maker may have one more made now.
+    const again = app.step !== null && app.current === null && (await limits.limit(ctx, "buildPerPerson", { key: app.ownerHash })).ok &&
+      (await isPaying(ctx, who.user) || (await limits.limit(ctx, "buildEveryone")).ok)
+    // It has as long as it had. One without an end date gets its place back while there is one that costs nothing. What never worked
+    // doesn't take one.
+    const stays = kept && (app.current !== null || again) && await hasRoom(ctx, { user: who.user, ownerHash: app.ownerHash })
+    await ctx.db.patch(app._id, { trashed: undefined })
+    await expireAt(ctx, app, stays ? NEVER : Date.now() + Math.max(HOUR, left))
+    if (app.step === null) return null
+    // A change that was being made has to be asked for again.
+    const asked = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", app._id)).order("desc").first()
+    if (asked?.status === "working") await ctx.db.patch(asked._id, { status: "failed" })
+    if (again) await startBuild(ctx, app._id, null)
+    // The next build has another number, so one that still runs can't touch it.
+    else await ctx.db.patch(app._id, { build: (app.build ?? 0) + 1, step: null, status: app.current === null ? "failed" : "ready" })
     return null
   }
 })
@@ -226,7 +276,7 @@ export const expire = internalMutation({
   returns: v.null(),
   handler: async (ctx, { appId }) => {
     const app = await ctx.db.get(appId)
-    if (app === null || app.expiresAt > Date.now()) return null
+    if (app === null || app.expiresAt > Date.now() || inTrash(app)) return null
     const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(200)
     const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", appId)).take(200)
     const changes = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", appId)).take(100)
@@ -395,8 +445,8 @@ export const latestInSpace = internalQuery({
   args: { spaceId: v.string() },
   returns: v.union(v.null(), v.object({ appId: v.id("apps"), title: v.string(), request: v.string(), slug: v.string(), busy: v.boolean() })),
   handler: async (ctx, { spaceId }) => {
-    const app = await ctx.db.query("apps").withIndex("by_space", (q) => q.eq("spaceId", spaceId)).order("desc").first()
-    if (app === null || app.expiresAt <= Date.now()) return null
+    const app = (await ctx.db.query("apps").withIndex("by_space", (q) => q.eq("spaceId", spaceId)).order("desc").take(20)).find((one) => one.expiresAt > Date.now())
+    if (app === undefined) return null
     return { appId: app._id, title: app.title, request: app.request, slug: app.slug, busy: app.step !== null }
   }
 })
@@ -406,11 +456,12 @@ const SAMPLE_ROWS = 60
 const SAMPLE_BYTES = 200_000
 
 export const forBuild = internalQuery({
-  args: { appId: v.id("apps"), changeId: changeOrNone },
+  args: { appId: v.id("apps"), changeId: changeOrNone, build: v.number() },
   returns: v.any(),
-  handler: async (ctx, { appId, changeId }) => {
+  handler: async (ctx, { appId, changeId, build }) => {
     const app = await ctx.db.get(appId)
-    if (app === null) return null
+    // Deleted before the work began: nothing is written for it.
+    if (!isCurrent(app, build)) return null
     const current = app.current === null ? null : await ctx.db.get(app.current)
     const change = changeId === null ? null : await ctx.db.get(changeId)
     const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", appId)).take(SAMPLE_ROWS)

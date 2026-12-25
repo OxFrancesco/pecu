@@ -60,7 +60,7 @@ export const run = internalAction({
   args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
   returns: v.null(),
   handler: async (ctx, { appId, changeId, build }) => {
-    const job = await ctx.runQuery(internal.apps.forBuild, { appId, changeId }) as Job | null
+    const job = await ctx.runQuery(internal.apps.forBuild, { appId, changeId, build }) as Job | null
     if (job === null) return null
 
     const step = (name: "writing" | "testing" | "fixing", title: string | null) =>
@@ -123,6 +123,8 @@ export const run = internalAction({
             const version = { source, title, js: built.js, css: built.css, screenshot: built.screenshot }
             // It works, so from here on there is something to give them, whatever happens to the playing.
             best ??= version
+            // Playing costs something too, so not for one that was deleted in the meantime.
+            yield* step("testing", title)
             plays++
             const played = yield* playtest({
               request: job.app.request, change: job.change, js: built.js, css: built.css, rows: job.rows, facts: built.facts ?? [], before: found,

@@ -91,6 +91,8 @@ export const liveCard = (node: HTMLElement, options: {
   readonly words?: boolean
   /** Dots come from all over the card as it appears. */
   readonly enter?: boolean
+  /** It is under something that shows its cloud, and stays that cloud until `release`. */
+  readonly held?: boolean
 }) => {
   const { width, height } = options
   const board: Board = makeBoard(width, height)
@@ -115,6 +117,9 @@ export const liveCard = (node: HTMLElement, options: {
   let frame = 0
   let last = clock()
   let drawn = 0
+  let held = options.held === true
+  /** Until when it moves as smoothly as the flight that it takes over from. */
+  let quick = 0
   /** Dots on their way from one shape to the next, and what is drawn once they land. */
   let swarm: { readonly dots: Swarm; readonly from: number; readonly then: "scene" | "code" | "nothing" } | null = null
   let face: "scene" | "code" | "nothing" = "scene"
@@ -204,7 +209,7 @@ export const liveCard = (node: HTMLElement, options: {
     last = now
     const wanted = look.phase === "writing" ? 0.06 + clamp(look.written) * 0.86 : look.phase === "failed" ? Math.min(printed, 0.55) : 1
     // Never backwards, and never a jump: a late start catches up in about a second.
-    if (picture !== null) {
+    if (picture !== null && !held) {
       formed = still ? 1 : Math.min(1, formed + passed / 0.9)
       printed = still ? wanted : printed + (Math.max(wanted, printed) - printed) * (1 - Math.exp(-passed * (look.phase === "writing" ? 1.6 : 4)))
       if (wanted === 1 && printed > 0.995) printed = 1
@@ -234,6 +239,10 @@ export const liveCard = (node: HTMLElement, options: {
         face = swarm.then
         swarm = null
       }
+    }
+    // Also in the picture the last dot lands in: nothing may be drawn after it.
+    if (swarm !== null) {
+      // They are drawn.
     } else if (face === "code") {
       for (let at = 0; at < code.length; at += 2) plot(code[at]!, code[at + 1]!)
     } else if (face === "scene" && !(options.still === true && look.art !== null && picture === null && !missing)) {
@@ -260,15 +269,16 @@ export const liveCard = (node: HTMLElement, options: {
 
   /** Nothing on the card changes by itself any more. */
   const settled = () =>
-    swarm === null && (still || options.still === true) && (picture === null ? look.art === null || missing : formed === 1 && (printed === 1 || look.phase === "failed")) &&
-    (look.phase === "ready" || look.phase === "failed" || still)
+    swarm === null && (face === "code" ? flip === (look.code !== null && dark ? 1 : 0) : (still || options.still === true) && (picture === null ? look.art === null || missing : formed === 1 && (printed === 1 || look.phase === "failed")) &&
+    (look.phase === "ready" || look.phase === "failed" || still))
 
   const step = () => {
     frame = 0
     if (stopped || !seen || document.hidden) return
     const now = clock()
-    // Thirty frames a second is enough for a slow drift. Dots on the move get every frame.
-    const due = swarm !== null || now - drawn > 0.03
+    // Dots on the move get every frame, and thirty a second do for a slow drift. Only right after a flight it stays with the flight's pace.
+    // Small ones, of which several may be in the making at once, are drawn twenty times.
+    const due = swarm !== null || now < quick || now - drawn > (options.still === true ? 0.047 : 0.03)
     if (due) {
       drawn = now
       draw(now)
@@ -340,6 +350,11 @@ export const liveCard = (node: HTMLElement, options: {
   return {
     canvas: board.canvas,
     cell: CELL,
+    release: () => {
+      if (held) quick = clock() + 2
+      held = false
+      run()
+    },
     set: (next: CardLook) => {
       const before = look
       look = next
@@ -358,7 +373,11 @@ export const liveCard = (node: HTMLElement, options: {
         if (next.code !== null) {
           const from = cellsNow(clock())
           code = codeCells(next.code, width, height)
-          if (still) face = "code"
+          // Without anything on the card yet there are no dots to make it from.
+          if (still || from.length === 0) {
+            face = "code"
+            swarm = null
+          }
           else send(from, code, "code", { travel: 0.5, spread: 0.18, bend: 12 })
         } else if (still) face = "scene"
         else send(code, sceneCells(clock() + 0.68), "scene", { travel: 0.5, spread: 0.18, bend: 12 })

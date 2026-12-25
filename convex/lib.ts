@@ -7,6 +7,8 @@ export const HOUR = 60 * 60 * 1000
 export const DAY = 24 * HOUR
 /** How long an app stays when nobody pays for it. */
 export const LIFE = 7 * DAY
+/** How long a deleted app can be put back. */
+export const TRASH = 2 * DAY
 /** The end date of an app that has none: the last moment a date can hold. */
 export const NEVER = 8.64e15
 export const MAX_ROWS = 1000

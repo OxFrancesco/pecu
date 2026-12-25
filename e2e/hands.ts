@@ -1,6 +1,7 @@
 // A finger for the tests, and a row of cards for it to hold.
-import type { CDPSession, Page } from "playwright-core"
+import type { CDPSession, Locator, Page } from "playwright-core"
 import { compile } from "../builder/compile.ts"
+import { COPY } from "../shared/copy.ts"
 import { run } from "./lib.ts"
 
 /** One finger, in pixels. */
@@ -51,6 +52,20 @@ export const plant = async (key: string, source: string, cards: ReadonlyArray<re
 }
 
 export const orderOf = (on: Page) => on.locator(".cards > li .font-medium").allInnerTexts()
+/** Holds a finger on something for so long. */
+export const holdOn = async (page: Page, what: Locator, ms = 1300) => {
+  const box = (await what.boundingBox())!
+  const hand = await finger(page)
+  await hand.down(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForTimeout(ms)
+  await hand.up()
+}
+/** Deletes an app the way its maker does: held until the bin shuts. */
+export const holdDelete = async (page: Page, within: Page | Locator = page) => {
+  await page.waitForTimeout(250)
+  await holdOn(page, within.getByRole("button", { name: COPY.site.delete, exact: true }))
+  await page.waitForTimeout(800)
+}
 export const middleOf = async (on: Page, title: string) => {
   const box = (await on.locator(".cards > li", { hasText: title }).locator(".pass-small").boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }

@@ -46,6 +46,11 @@ export default defineSchema({
     expireJob: v.optional(v.id("_scheduled_functions")),
     /** True for an app with no end date. Its maker's plan pays for it. */
     kept: v.optional(v.boolean()),
+    /**
+     * Its maker deleted it, `at` this moment. `expiresAt` is that moment too, so it is gone for everyone, but it stays here for two
+     * days for its maker to put back. With what it had: whether it was kept, and how long it had left.
+     */
+    trashed: v.optional(v.object({ at: v.number(), kept: v.boolean(), left: v.number() })),
     /** When it was last kept, so a failed attempt can only undo itself. */
     keptAt: v.optional(v.number()),
     /** People sign in before they join. On for every new app; its maker can turn it off. */

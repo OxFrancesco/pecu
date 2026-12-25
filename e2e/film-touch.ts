@@ -1,5 +1,6 @@
 // Films the gestures on the real site, with a dot where the finger is: SITE=... bun e2e/film-touch.ts
 // Leaves test-output/film-touch.mp4. Its apps are planted for one device and deleted at the end.
+import { holdDelete } from "./hands.ts"
 import { $ } from "bun"
 import { ConvexHttpClient } from "convex/browser"
 import { mkdir, rm } from "node:fs/promises"
@@ -178,8 +179,7 @@ for (let left = await page.locator(".cards > li").count(); left > 0; left--) {
   await page.waitForTimeout(500)
   if (await page.locator(".cards > li").count() === 0) break
   await page.locator(".cards > li").first().click({ button: "right" })
-  await page.locator(".card-settings").getByRole("button", { name: "Delete", exact: true }).tap()
-  await page.locator(".card-settings").getByRole("button", { name: "Delete for everyone" }).tap()
+  await holdDelete(page, page.locator(".card-settings"))
   await page.waitForTimeout(900)
 }
 await page.waitForTimeout(600)

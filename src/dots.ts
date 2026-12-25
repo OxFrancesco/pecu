@@ -8,9 +8,25 @@ export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 /** The seconds every card and the flight share, so a cloud looks the same wherever it is drawn. */
 export const clock = () => performance.now() / 1000
 
+let tallest = { width: 0, height: 0 }
+/**
+ * The window's height without a keyboard. Android makes the page shorter while one is open, and the page someone goes to from there
+ * is as tall as ever: whatever is planned with the keyboard open has to know that.
+ */
+export const fullHeight = (): number => {
+  // A computer's window that got lower stays lower.
+  if (innerWidth !== tallest.width || !matchMedia("(pointer: coarse)").matches) tallest = { width: innerWidth, height: innerHeight }
+  else if (innerHeight > tallest.height) tallest = { width: innerWidth, height: innerHeight }
+  return tallest.height
+}
+if (typeof window !== "undefined") {
+  fullHeight()
+  addEventListener("resize", fullHeight, { passive: true })
+}
+
 /** A card's size in cells: as big as fits with room for what is under it. */
 export const cardCells = (): { readonly width: number; readonly height: number } => {
-  const room = Math.min((innerHeight * 0.5) / 1.4, innerWidth - 72, 300)
+  const room = Math.min((fullHeight() * 0.5) / 1.4, innerWidth - 72, 300)
   const width = Math.max(96, Math.floor(room / CELL / 2) * 2)
   return { width, height: Math.round(width * 1.4) }
 }
@@ -57,10 +73,10 @@ export interface Swarm {
 const easeInOut = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 
 /**
- * Moves the dots of one shape to the places of another. Neighbours leave and arrive together, so it reads as one body
- * and not as noise. When one shape has more dots, some of them split or meet on the way.
+ * Which dot of one shape goes to which place of another, when it leaves and on what bow. Neighbours leave and arrive together, so
+ * it reads as one body and not as noise. When one shape has more dots, some of them split or meet on the way.
  */
-export const makeSwarm = (from: Cells, to: Cells, options: { readonly travel: number; readonly spread: number; readonly bend: number }): Swarm => {
+export const pairDots = (from: Cells, to: Cells, options: { readonly travel: number; readonly spread: number; readonly bend: number }) => {
   const order = (cells: Cells, seed: number) =>
     Array.from({ length: cells.length / 2 }, (_, at) => at).map((at) => {
       const x = cells[at * 2]!
@@ -91,6 +107,12 @@ export const makeSwarm = (from: Cells, to: Cells, options: { readonly travel: nu
     bendX[at] = Math.cos(turn) * reach
     bendY[at] = Math.sin(turn) * reach
   }
+  return { count, fromX, fromY, toX, toY, wait, bendX, bendY }
+}
+
+/** Moves the dots of one shape to the places of another. */
+export const makeSwarm = (from: Cells, to: Cells, options: { readonly travel: number; readonly spread: number; readonly bend: number }): Swarm => {
+  const { count, fromX, fromY, toX, toY, wait, bendX, bendY } = pairDots(from, to, options)
   const seconds = options.travel + options.spread
   return {
     seconds,

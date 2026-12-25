@@ -79,6 +79,7 @@ html { overscroll-behavior: none; }
 
 /* Cards that can be held. The finger writes `translate`, so that never has a transition on the one that is held. The others
    make room, and the lift is a scale of its own. */
+.cards { position: relative; }
 .cards > li { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: scale var(--duration-press) var(--ease-out), opacity var(--duration-ui) var(--ease-out); }
 .cards > li > a, .cards > li > a * { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* For a keyboard, a screen reader and a mouse. A finger holds the card, so there the button takes no taps. */
@@ -97,6 +98,7 @@ html { overscroll-behavior: none; }
 .cards > li[data-lifted] > a { scale: 1; }
 .cards > li > a > .pass-small { transition: transform var(--duration-ui) var(--ease-out), box-shadow var(--duration-ui) var(--ease-out); }
 .cards > li[data-lifted] > a > .pass-small { transform: none; box-shadow: 0 14px 28px -10px oklch(0 0 0 / 0.45); }
+.cards > li > a > .pass-small[data-folding] { box-shadow: none; }
 .cards[data-sorting] { cursor: grabbing; }
 .cards[data-sorting] > li:not([data-moving]) { transition: translate var(--duration-ui) var(--ease-in-out); }
 /* While one card's settings are open, everything but that card steps back. */
@@ -108,6 +110,18 @@ html { overscroll-behavior: none; }
 }
 .card-settings[data-starting-style], .card-settings[data-ending-style] { opacity: 0; scale: 0.95; }
 .card-settings[data-ending-style] { transition-duration: var(--duration-exit); }
+/* Held to delete (src/hold.ts). The words are there twice, and the ones for a red ground are cut off where the dots end. */
+.hold { position: relative; display: flex; align-items: center; overflow: hidden; border-radius: var(--radius-box, 0.625rem); color: var(--destructive-text); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hold > .hold-dots { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.hold > .hold-line { position: relative; display: flex; flex: 1; align-items: center; gap: inherit; padding-inline: 0.75rem; }
+.hold > .hold-over { position: absolute; inset: 0; color: var(--destructive-foreground); clip-path: inset(0 100% 0 0); }
+.bin-lid { transform-box: view-box; transform-origin: 4.5px 7px; transition: transform var(--duration-press) var(--ease-out); }
+.hold[data-open] .bin-lid { transform: translate(-1px, -2.5px) rotate(-24deg); }
+/* While the bin shuts, nothing else around it can be pressed. */
+.card-settings:has(.hold[data-done]) :is(button, label), .sheet-panel:has(.hold[data-done]) :is(button, textarea, a, input, label) { pointer-events: none; }
+.held-paper { position: fixed; z-index: 60; right: auto; bottom: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; pointer-events: none; will-change: transform; }
+.cards > li[data-leaving] { opacity: 0 !important; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .bin-lid { transition: none; } .hold[data-open] .bin-lid { transform: none; } }
 /* The big card gives when it is pulled. Up and down stays with the page. It has a layer of its own: without one a phone draws
    the whole card and its shadow again for every step, while its dots are turning too. */
 .toss { will-change: transform; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -222,7 +236,7 @@ html[data-flight] .under { opacity: 0; translate: 0 10px; transition-delay: 0ms;
   opacity: 0; translate: 0 -8px; pointer-events: none; visibility: hidden;
   transition: opacity var(--duration-exit) var(--ease-out), translate var(--duration-exit) var(--ease-out), visibility var(--duration-exit);
 }
-.notice[data-shown] { opacity: 1; translate: 0 0; visibility: visible; transition-duration: var(--duration-ui); }
+.notice[data-shown] { opacity: 1; translate: 0 0; visibility: visible; pointer-events: auto; transition-duration: var(--duration-ui); }
 @media (prefers-reduced-motion: reduce) { .notice { translate: 0 0; } }
 
 /* Someone's paper face lies right on the page, with no tile. White paper on something dark, black paper on something light. */

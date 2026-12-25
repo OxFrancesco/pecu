@@ -1,5 +1,6 @@
 // The game over the real line: two people on the real site, through pecu.app's front, each on a phone of their own.
 //   SITE=... bun e2e/live.ts [seconds]
+import { holdDelete } from "./hands.ts"
 import { compile } from "../builder/compile.ts"
 import { COPY } from "../shared/copy.ts"
 import { appOf, check, finish, joinWithPasskey, log, phone, run, site } from "./lib.ts"
@@ -22,8 +23,7 @@ log("both have it open")
 /** Deletes the app the way its maker does. */
 const clean = async () => {
   await ada.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
-  await ada.page.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-  await ada.page.getByRole("button", { name: COPY.site.deleteSure }).tap()
+  await holdDelete(ada.page)
   await ada.page.waitForTimeout(1500)
 }
 const inside = (page: Page) => page.frames().find((frame) => frame !== page.mainFrame())!

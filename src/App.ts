@@ -1,7 +1,8 @@
-import { Router, UiSchema } from "@effect/ui"
+import { Command, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { COPY } from "../shared/copy.ts"
+import { arrivedAt } from "./flight.ts"
 import { DashboardPage } from "./pages/DashboardPage.ts"
 import { LandingPage } from "./pages/LandingPage.ts"
 import { LinkPage } from "./pages/LinkPage.ts"
@@ -10,6 +11,8 @@ import { PlanPage } from "./pages/PlanPage.ts"
 import { RoomPage } from "./pages/RoomPage.ts"
 import { SettingsPage } from "./pages/SettingsPage.ts"
 import { AppRoute } from "./routes.ts"
+
+const Arrive = Command.make("Arrive", { args: { page: Schema.Literals(["app", "other"]) } }, ({ page }) => Effect.sync(() => arrivedAt(page)))
 
 const AppMessage = UiSchema.TaggedEnum({ ChangedRoute: { route: AppRoute } })
 
@@ -20,7 +23,7 @@ export const App = Html.component({
   message: AppMessage
 }).make({
   init: ($) => ({ route: $.props.route }),
-  update: { ChangedRoute: ($, { route }) => $.evolve({ route: () => route }) },
+  update: { ChangedRoute: ($, { route }) => $.evolve({ route: () => route }).run(Arrive.make({ page: route._tag === "Room" ? "app" : "other" }).pipe(Command.asNoop)) },
   subscriptions: ({ model }) => [Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route }))],
   view: (h, { route }) =>
     AppRoute.match(route, {

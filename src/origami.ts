@@ -10,7 +10,7 @@ import { calm, CELL } from "./dots.ts"
 
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value))
 /** Things that turn over on the spot: slow at both ends. */
-const part = (at: number, from: number, to: number) => {
+export const part = (at: number, from: number, to: number) => {
   const t = clamp((at - from) / (to - from))
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 }
@@ -160,6 +160,67 @@ const drawPaper = (pen: CanvasRenderingContext2D, at: number, walk: number, pain
   pen.restore()
 }
 
+/** The colours of a sheet drawn `wide` pixels wide. A small one has a lighter tone on its back instead of dots. */
+const paintOf = (pen: CanvasRenderingContext2D, options: { readonly wide: number; readonly dense: number; readonly corner: number; readonly dots: boolean }): Omit<Paint, "front"> => {
+  const root = getComputedStyle(document.documentElement)
+  const ink = root.getPropertyValue("--foreground")
+  let tone: CanvasPattern | null = null
+  if (options.dots) {
+    const cell = Math.round(CELL * options.dense)
+    const dots = Object.assign(document.createElement("canvas"), { width: cell * 2, height: cell * 2 })
+    const dot = dots.getContext("2d")!
+    dot.fillStyle = ink
+    dot.fillRect(0, 0, cell, cell)
+    dot.fillRect(cell, cell, cell, cell)
+    tone = pen.createPattern(dots, "repeat")
+    tone?.setTransform(new DOMMatrix().scale(64 / options.wide))
+  }
+  return { ink, line: root.getPropertyValue("--pass-line"), corner: options.corner, tone }
+}
+
+/** How far the two folds in half are along, and the corner after them, `at` a moment of `foldingSheet`. */
+export const foldsAt = (at: number) => ({ over: part(at, 0, 0.4), up: part(at, 0.4, 0.8), corner: part(at, 0.8, 1) })
+/** How much of the small square's corner is turned over. */
+const CORNER = 19
+/** A card as a sheet of paper, `width` CSS pixels wide. At 0 it lies flat, at 1 it is folded twice into its upper left quarter, with a corner turned over. */
+export const foldingSheet = (front: HTMLCanvasElement, width: number) => {
+  const canvas = document.createElement("canvas")
+  const dense = Math.min(devicePixelRatio || 1, 3)
+  canvas.width = canvas.height = Math.round(width * dense)
+  const pen = canvas.getContext("2d")!
+  const paint = { ...paintOf(pen, { wide: canvas.width, dense, corner: (10 / width) * 64, dots: true }), front }
+  const page = getComputedStyle(document.documentElement).getPropertyValue("--background")
+  return {
+    canvas,
+    draw: (at: number) => {
+      pen.setTransform(1, 0, 0, 1, 0, 0)
+      pen.clearRect(0, 0, canvas.width, canvas.height)
+      pen.setTransform(canvas.width / 64, 0, 0, canvas.width / 64, 0, 0)
+      if (at < 0.8) return drawPaper(pen, at / 0.8, 0, paint)
+      const { corner } = foldsAt(at)
+      const shape = (points: Points, fill: string | CanvasPattern) => {
+        pen.beginPath()
+        points.forEach(([x, y], n) => n === 0 ? pen.moveTo(x, y) : pen.lineTo(x, y))
+        pen.closePath()
+        pen.fillStyle = fill
+        pen.fill()
+      }
+      shape(corner === 0 ? [[0, 0], [32, 0], [32, 32], [0, 32]] : [[CORNER, 0], [32, 0], [32, 32], [0, 32], [0, CORNER]], paint.ink)
+      if (corner === 0) return
+      const tip = CORNER * corner
+      const flap: Points = [[CORNER, 0], [0, CORNER], [tip, tip]]
+      if (corner > 0.5) {
+        // It lies on the paper now, with its other side up and a gap around it.
+        pen.globalCompositeOperation = "destination-out"
+        shape(flap.map(([x, y]) => [x + 1, y + 1] as const), "#000")
+        pen.globalCompositeOperation = "source-over"
+      }
+      if (corner > 0.5) shape(flap, page)
+      shape(flap, corner > 0.5 ? paint.tone ?? paint.ink : paint.ink)
+    }
+  }
+}
+
 type Mode = "hold" | "fold" | "walk" | "unfold"
 
 const origami = (node: HTMLElement, options: {
@@ -193,22 +254,7 @@ const origami = (node: HTMLElement, options: {
       canvas.height = Math.round(height * dense)
       paint = null
     }
-    if (paint === null) {
-      const root = getComputedStyle(document.documentElement)
-      const ink = root.getPropertyValue("--foreground")
-      let tone: CanvasPattern | null = null
-      if (!small) {
-        const cell = Math.round(CELL * dense)
-        const dots = Object.assign(document.createElement("canvas"), { width: cell * 2, height: cell * 2 })
-        const dot = dots.getContext("2d")!
-        dot.fillStyle = ink
-        dot.fillRect(0, 0, cell, cell)
-        dot.fillRect(cell, cell, cell, cell)
-        tone = pen.createPattern(dots, "repeat")
-        tone?.setTransform(new DOMMatrix().scale(64 / canvas.width))
-      }
-      paint = { ink, line: root.getPropertyValue("--pass-line"), corner: small ? 6 : (10 / width) * 64, tone }
-    }
+    paint ??= paintOf(pen, { wide: canvas.width, dense, corner: small ? 6 : (10 / width) * 64, dots: !small })
     return dense
   }
   const draw = () => {

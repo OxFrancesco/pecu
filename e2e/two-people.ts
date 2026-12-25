@@ -1,5 +1,6 @@
 // Drives the real site as two people on two phones: SITE=https://... bun e2e/two-people.ts "<request>" "<change>"
 // Leaves screenshots and a video of each phone in test-output/e2e.
+import { holdDelete } from "./hands.ts"
 import { mkdir, rename, rm } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
 import { appOf, check, finish, joinWithPasskey, log, phone, picture, problems, site, vitals } from "./lib.ts"
@@ -93,8 +94,7 @@ try {
   if (process.env.KEEP !== "1") {
     await maker.page.getByRole("button", { name: "Close" }).tap()
     await maker.page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
-    await maker.page.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-    await maker.page.getByRole("button", { name: COPY.site.deleteSure }).tap()
+    await holdDelete(maker.page)
     await guest.page.getByText(COPY.site.gone).waitFor({ timeout: 8000 }).then(() => check("deleting closes it for Luca too", true), () => check("deleting closes it for Luca too", false))
     await guest.page.waitForTimeout(1500)
     await shot(guest, "8-gone-half")

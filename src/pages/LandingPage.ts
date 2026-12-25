@@ -74,10 +74,7 @@ export const LandingPage = Html.component({
   init: () => ({ request: "", sending: false, error: "", whatsapp: false, code: null, kept: false }),
   update: {
     ClickedSkip: ($) => $.evolve({}).run(SkipToRequest.make().pipe(Command.asNoop)),
-    UpdatedRequest: ($, { value }) => {
-      const next = $.evolve({ request: value, error: "" })
-      return $.model.request === "" ? next.run(GetReady.make().pipe(Command.asNoop)) : next
-    },
+    UpdatedRequest: ($, { value }) => $.evolve({ request: value, error: "" }).run(GetReady.make().pipe(Command.asNoop)),
     PickedIdea: ($, { value }) => $.evolve({ request: value, error: "" }).run(FocusRequest.make().pipe(Command.asNoop)).run(GetReady.make().pipe(Command.asNoop)),
     SubmittedRequest: ($) =>
       $.model.sending || $.model.request.trim() === "" ? $.model : $.evolve({ sending: true, error: "" }).run(MakeApp.make({ request: $.model.request })),

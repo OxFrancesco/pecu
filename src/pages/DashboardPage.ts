@@ -16,6 +16,7 @@ import { warmUp } from "../flight.ts"
 import { HoldCards } from "../gestures.ts"
 import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { AccountSheet, MyAccount } from "../parts/account.ts"
+import { HoldDelete } from "../parts/HoldDelete.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { makeApp, ownWords, PromptBox, SayBox, WhatsAppSheet } from "../parts/PromptBox.ts"
 import { AppRoute } from "../routes.ts"
@@ -35,6 +36,15 @@ class MyApps extends Query.StreamService<MyApps>()("home/MyApps", { success: Sch
         rememberApps(apps)
         return apps
       }))
+  }))
+}
+
+const Deleted = Schema.Struct({ slug: Schema.String, title: Schema.String, art: Schema.NullOr(Schema.String), until: Schema.Number })
+/** What they deleted in the last two days. */
+class DeletedApps extends Query.StreamService<DeletedApps>()("home/DeletedApps", { success: Schema.Array(Deleted) }) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const backend = yield* Backend
+    return () => backend.watch(api.apps.deleted, { key: deviceKey }) as Stream.Stream<ReadonlyArray<typeof Deleted.Type>>
   }))
 }
 
@@ -67,10 +77,15 @@ const HomeMessage = UiSchema.TaggedEnum({
   ToggledGuard: { checked: Schema.Boolean },
   ClickedKeep: {},
   ClickedLetGo: {},
-  ClickedDelete: {},
-  ClickedConfirmDelete: {},
+  HeldDelete: {},
+  PassedBinning: {},
+  BinnedApp: {},
   CompletedAction: {},
-  Deleted: { title: Schema.String },
+  Deleted: { title: Schema.String, slug: Schema.String },
+  ClickedBin: {},
+  ClosedBin: {},
+  ClickedPutBack: { slug: Schema.String, title: Schema.String },
+  PutBack: { title: Schema.String, slug: Schema.String },
   FailedAction: { reason: Schema.String },
   PassedNotice: {}
 })
@@ -108,7 +123,7 @@ class Arrange extends Command.Service<Arrange>()("home/Arrange", { args: { slugs
 
 /** What the settings of a card do to its app. */
 class Manage extends Command.Service<Manage>()("home/Manage", {
-  args: { slug: Schema.String, title: Schema.String, what: Schema.Literals(["guard", "unguard", "letGo", "remove"]) },
+  args: { slug: Schema.String, title: Schema.String, what: Schema.Literals(["guard", "unguard", "letGo", "remove", "putBack"]) },
   success: HomeMessage
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
@@ -116,10 +131,15 @@ class Manage extends Command.Service<Manage>()("home/Manage", {
     return ({ slug, title, what }) => {
       const who = { slug, key: deviceKey }
       return act(
-        what === "remove" ? backend.mutate(api.apps.remove, who).pipe(Effect.tap(() => Effect.sync(() => forgetApp(slug))))
+        what === "remove" ? backend.mutate(api.apps.remove, who).pipe(
+          Effect.tap(() => Effect.sync(() => forgetApp(slug))),
+          // The others close the gap first. By then the list is without it, so nothing has to hide its card any more.
+          Effect.tap(() => Effect.sleep("350 millis"))
+        )
           : what === "letGo" ? backend.mutate(api.apps.letGo, who)
+          : what === "putBack" ? backend.mutate(api.apps.putBack, who)
           : backend.mutate(api.apps.guard, { ...who, guarded: what === "guard" }),
-        what === "remove" ? HomeMessage.Deleted({ title }) : HomeMessage.CompletedAction()
+        what === "remove" ? HomeMessage.Deleted({ title, slug }) : what === "putBack" ? HomeMessage.PutBack({ title, slug }) : HomeMessage.CompletedAction()
       )
     }
   }))
@@ -166,18 +186,23 @@ const inOrder = (listed: ReadonlyArray<Mine>, order: ReadonlyArray<string>): Rea
 
 const nameOf = (app: Mine | undefined) => app === undefined || app.title === "" ? COPY.site.beingMade : app.title
 
+/** 0 for less than one. */
+const hoursLeft = (until: number) => {
+  const hours = (until - Date.now()) / 3_600_000
+  return hours < 1 ? 0 : Math.round(hours)
+}
+
 interface Settings {
   readonly how: typeof How.Type
   readonly held: boolean
   readonly copied: boolean
-  readonly deleting: boolean
 }
 
 /** What a card opens when it is held: everything its maker can do to it without going in. */
 const cardSettings = (h: Html.H<typeof HomeMessage.Type>, app: Mine | undefined, model: Settings, place: { readonly first: boolean; readonly last: boolean }) => {
-  const line = (icon: IconName, label: string, message: typeof HomeMessage.Type, options: { readonly red?: boolean; readonly disabled?: boolean; readonly byKey?: boolean } = {}) =>
+  const line = (icon: IconName, label: string, message: typeof HomeMessage.Type, options: { readonly disabled?: boolean; readonly byKey?: boolean } = {}) =>
     h.button.key(icon).attrs({ type: "button", disabled: options.disabled === true ? "" : undefined }).on("click", message)
-      .class("press flex h-11 w-full items-center gap-3 rounded-box px-3 text-left text-sm font-medium hover:bg-accent disabled:opacity-50", options.red === true ? "text-destructive-text" : "", options.byKey === true ? "by-key" : "")
+      .class("press flex h-11 w-full items-center gap-3 rounded-box px-3 text-left text-sm font-medium hover:bg-accent disabled:opacity-50", options.byKey === true ? "by-key" : "")
       .children(Icon(h, { name: icon }), label)
   return Popover(h, {
     key: "card",
@@ -203,9 +228,7 @@ const cardSettings = (h: Html.H<typeof HomeMessage.Type>, app: Mine | undefined,
               ),
               !place.first && line("back", COPY.site.moveEarlier(nameOf(app)), HomeMessage.ClickedMove({ by: -1 }), { byKey: true }),
               !place.last && line("forward", COPY.site.moveLater(nameOf(app)), HomeMessage.ClickedMove({ by: 1 }), { byKey: true }),
-              model.deleting
-                ? line("trash", COPY.site.deleteSure, HomeMessage.ClickedConfirmDelete(), { red: true })
-                : line("trash", COPY.site.delete, HomeMessage.ClickedDelete(), { red: true })
+              HoldDelete(h, { card: `card-${app.slug}`, open: model.held, className: "h-11 w-full gap-3 text-left text-sm font-medium", onHeld: HomeMessage.HeldDelete(), onBinned: HomeMessage.BinnedApp() })
             )
           )
         )
@@ -233,7 +256,14 @@ export const DashboardPage = Html.component({
     held: Schema.Boolean,
     how: How,
     copied: Schema.Boolean,
-    deleting: Schema.Boolean,
+    /** The delete button was held to the end, and the card is on its way into the bin. */
+    binning: Schema.Boolean,
+    /** The apps that lie in it now, until the server has taken them off the list. */
+    leaving: Schema.Array(Schema.String),
+    /** The sheet with what was deleted. */
+    bin: Schema.Boolean,
+    /** What the message on the screen can bring back. */
+    undo: Schema.NullOr(Schema.Struct({ slug: Schema.String, title: Schema.String })),
     /** The order they were just dragged into, until the server has it too. */
     order: Schema.Array(Schema.String),
     /** Counts those, so only the answer to the last one ends it. */
@@ -246,13 +276,13 @@ export const DashboardPage = Html.component({
     said: Schema.String
   }),
   message: HomeMessage,
-  queries: { mine: { query: MyApps, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) } },
+  queries: { mine: { query: MyApps, args: () => ({}) }, deleted: { query: DeletedApps, args: () => ({}) }, account: { query: MyAccount, args: () => ({}) } },
   // Never from the browser's history: it would show a list from before, with apps that are gone.
   restore: false
 }).make({
   init: ($) => {
     const start = $.set({
-      request: "", sending: false, error: "", plan: false, account: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, deleting: false, order: [], moves: 0,
+      request: "", sending: false, error: "", plan: false, account: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, binning: false, leaving: [], bin: false, undo: null, order: [], moves: 0,
       changing: false, change: "", notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
@@ -260,10 +290,7 @@ export const DashboardPage = Html.component({
     return paid === null ? start : start.run(ConfirmPayment.make({ session: paid }))
   },
   update: {
-    UpdatedRequest: ($, { value }) => {
-      const next = $.evolve({ request: value, error: "" })
-      return $.model.request === "" ? next.run(GetReady.make().pipe(Command.asNoop)) : next
-    },
+    UpdatedRequest: ($, { value }) => $.evolve({ request: value, error: "" }).run(GetReady.make().pipe(Command.asNoop)),
     PickedIdea: ($, { value }) => $.evolve({ request: value, error: "" }).run(FocusRequest.make().pipe(Command.asNoop)).run(GetReady.make().pipe(Command.asNoop)),
     SubmittedRequest: ($) =>
       $.model.sending || $.model.request.trim() === ""
@@ -278,8 +305,9 @@ export const DashboardPage = Html.component({
     ConfirmedPayment: ($) => $.evolve({}).run(Go.Plan.push().pipe(Command.asNoop)),
     RequestedClosePlan: ($) =>
       $.evolve({ plan: false }).run(FocusCard.make({ slug: $.model.keeping }).pipe(Command.asNoop)),
-    HeldCard: ($, { slug, how }) => $.evolve({ card: slug, held: true, how, copied: false, deleting: false }),
-    ClosedCard: ($) => $.model.held ? $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)) : $.model,
+    HeldCard: ($, { slug, how }) => $.evolve({ card: slug, held: true, how, copied: false, binning: false }),
+    // Nothing closes them while the card flies into their bin.
+    ClosedCard: ($) => $.model.binning ? $.model : $.model.held ? $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)) : $.model,
     Arranged: ($, { slugs, slug }) =>
       $.evolve({ order: slugs, moves: $.model.moves + 1, said: COPY.site.moved(nameOf(mineOf($.queries.mine, $.model.before)?.find((app) => app.slug === slug)), slugs.indexOf(slug) + 1, slugs.length) })
         .run(Arrange.make({ slugs, move: $.model.moves + 1 })),
@@ -305,27 +333,36 @@ export const DashboardPage = Html.component({
     ToggledGuard: ($, { checked }) => $.evolve({ copied: false }).run(Manage.make({ slug: $.model.card, title: "", what: checked ? "guard" : "unguard" })),
     ClickedKeep: ($) => $.evolve({ held: false, plan: true, keeping: $.model.card }),
     ClickedLetGo: ($) => $.evolve({ held: false }).run(Manage.make({ slug: $.model.card, title: "", what: "letGo" })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
-    ClickedDelete: ($) => $.evolve({ deleting: true, copied: false }),
-    ClickedConfirmDelete: ($) => {
+    HeldDelete: ($) => $.evolve({ binning: true, copied: false }),
+    // The card went away under it: from another tab, or with the page.
+    PassedBinning: ($) => $.evolve({ binning: false, held: false }),
+    BinnedApp: ($) => {
       const mine = inOrder(mineOf($.queries.mine, $.model.before) ?? [], $.model.order)
       const at = mine.findIndex((app) => app.slug === $.model.card)
-      return $.evolve({ held: false })
+      return $.evolve({ held: false, binning: false, leaving: [...$.model.leaving, $.model.card] })
         .run(Manage.make({ slug: $.model.card, title: nameOf(mine[at]), what: "remove" }))
         .run(FocusCard.make({ slug: (mine[at + 1] ?? mine[at - 1])?.slug ?? null }).pipe(Command.asNoop))
     },
     CompletedAction: ($) => $.model,
-    Deleted: ($, { title }) => $.evolve({ said: COPY.site.deleted(title) }),
-    FailedAction: ($, { reason }) => $.evolve({ order: [], notice: reason, noticed: true }),
+    Deleted: ($, { title, slug }) => $.evolve({ said: "", leaving: $.model.leaving.filter((one) => one !== slug), notice: COPY.site.deleted48(title), noticed: true, undo: { slug, title } }),
+    ClickedBin: ($) => $.evolve({ bin: true, noticed: false }),
+    ClosedBin: ($) => $.evolve({ bin: false }),
+    ClickedPutBack: ($, { slug, title }) => $.evolve({ noticed: false }).run(Manage.make({ slug, title, what: "putBack" })),
+    // The sheet goes with the last one in it.
+    PutBack: ($, { title, slug }) => $.evolve({ said: COPY.site.isBack(title), bin: $.model.bin && (AsyncResult.isSuccess($.queries.deleted) ? $.queries.deleted.value.filter((app) => app.slug !== slug).length : 0) > 0 }),
+    FailedAction: ($, { reason }) => $.evolve({ order: [], leaving: [], notice: reason, noticed: true, undo: null }),
     PassedNotice: ($) => $.evolve({ noticed: false })
   },
   subscriptions: ({ model }) => [
-    model.noticed && Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep("5 seconds"), HomeMessage.PassedNotice()))),
+    model.binning && Subscription.make("binning", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("2 seconds"), HomeMessage.PassedBinning()))),
+    model.noticed && Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep(model.undo === null ? "5 seconds" : "8 seconds"), HomeMessage.PassedNotice()))),
     model.copied && Subscription.make("copied", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("1200 millis"), HomeMessage.ClosedCard())))
   ],
   view: (h, model) => {
     const listed = mineOf(h.queries.mine, model.before)
     const mine = listed === null ? null : inOrder(listed, model.order)
     const held = mine?.find((app) => app.slug === model.card)
+    const deleted = AsyncResult.isSuccess(h.queries.deleted) ? h.queries.deleted.value : []
     const own = ownWords(model.request)
     const card = "press group flex flex-col gap-2.5 rounded-box text-left"
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
@@ -357,15 +394,16 @@ export const DashboardPage = Html.component({
           )
         ),
         // Nothing until the list is here, so an empty page never flashes past someone who has apps.
-        mine !== null && mine.length > 0 && Section(h, {
+        mine !== null && (mine.length > 0 || deleted.length > 0) && Section(h, {
           title: COPY.site.yours,
+          action: deleted.length > 0 ? [Button(h, { variant: "ghost", size: "sm", onPress: HomeMessage.ClickedBin(), className: "-mr-3" }).children(COPY.site.bin)] : undefined,
           children: [
             h.ul.class("cards grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3").attr("data-open", model.held && held !== undefined ? "" : undefined).onMount(
               HoldCards({ open: model.held && held !== undefined ? model.card : null }).pipe(Mount.map((did) =>
                 did.kind === "open" ? HomeMessage.HeldCard({ slug: did.slug, how: did.how }) : did.kind === "close" ? HomeMessage.ClosedCard() : HomeMessage.Arranged({ slugs: did.slugs, slug: did.slug })))
             ).children(
               mine.map((app) =>
-                h.li.key(app.slug).attrs({ id: `card-${app.slug}`, "data-slug": app.slug }).children(
+                h.li.key(app.slug).attrs({ id: `card-${app.slug}`, "data-slug": app.slug, "data-leaving": model.leaving.includes(app.slug) ? "" : undefined }).children(
                   h.a.attrs({ draggable: "false", "aria-keyshortcuts": "ContextMenu Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" }).attr("href", AppRoute.Room.href({ params: { slug: app.slug } })).class(card).children(
                     SmallPass(h, { art: app.art, phase: app.status === "ready" ? "ready" : app.status === "failed" ? "failed" : "writing", changing: app.changing }),
                     h.span.class("flex flex-col px-0.5").children(
@@ -405,11 +443,32 @@ export const DashboardPage = Html.component({
         ]
       }),
       h.p.attrs({ role: "alert", "data-shown": model.noticed ? "" : undefined })
-        .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-lg")
-        .children(model.notice),
+        .class("notice fixed inset-x-4 top-16 z-10 mx-auto w-fit max-w-sm rounded-box border bg-popover text-sm text-popover-foreground shadow-lg", model.undo === null ? "px-4 py-3 text-center" : "flex items-center gap-2 py-1.5 pr-1.5 pl-4")
+        .children(
+          h.span.class("min-w-0 flex-1").children(model.notice),
+          model.undo !== null && Button(h, { variant: "secondary", size: "sm", onPress: HomeMessage.ClickedPutBack(model.undo) }).children(COPY.site.putBack)
+        ),
+      Sheet(h, {
+        key: "bin",
+        open: model.bin,
+        title: COPY.site.binTitle,
+        onClose: HomeMessage.ClosedBin(),
+        children: [
+          h.ul.class("flex flex-col divide-y").children(deleted.map((app) =>
+            h.li.key(app.slug).class("flex items-center gap-3 py-3 first:pt-0").children(
+              h.div.class("w-16 shrink-0").children(SmallPass(h, { art: app.art, phase: "ready" })),
+              h.div.class("flex min-w-0 flex-1 flex-col").children(
+                h.span.class("truncate text-sm font-medium").children(app.title || COPY.site.beingMade),
+                h.span.class("text-xs text-muted-foreground").children(COPY.site.binLeft(hoursLeft(app.until)))
+              ),
+              Button(h, { variant: "secondary", size: "sm", onPress: HomeMessage.ClickedPutBack({ slug: app.slug, title: app.title || COPY.site.beingMade }) }).attr("aria-label", COPY.site.putBackOf(app.title || COPY.site.beingMade)).children(COPY.site.putBack)
+            )
+          ))
+        ]
+      }),
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: HomeMessage.ClosedWhatsApp() }),
       AccountSheet(h, { key: "account", props: { open: model.account }, onEmit: { RequestedClose: () => HomeMessage.ClosedAccount() } }),
       model.keeping !== null && PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "" }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([MyApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))
+}).pipe(Component.provide([MyApps.layer, DeletedApps.layer, MyAccount.layer, MakeApp.layer, ConfirmPayment.layer, Arrange.layer, Manage.layer, AskChange.layer]))

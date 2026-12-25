@@ -2,7 +2,7 @@
 import { v } from "convex/values"
 import { internal } from "./_generated/api"
 import { internalMutation, internalQuery } from "./_generated/server"
-import { hash, LIFE, NEVER, newSlug } from "./lib"
+import { hash, LIFE, NEVER, newSlug, TRASH } from "./lib"
 import { limits } from "./limits"
 
 export const plant = internalMutation({
@@ -127,13 +127,32 @@ export const bump = internalMutation({
   }
 })
 
+export const idOf = internalQuery({
+  args: { slug: v.string() },
+  returns: v.union(v.id("apps"), v.null()),
+  handler: async (ctx, { slug }) => (await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique())?._id ?? null
+})
+
+/** Two days go by for a deleted app. */
+export const twoDaysOn = internalMutation({
+  args: { slug: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app?.trashed === undefined) throw new Error("That one isn't deleted")
+    await ctx.db.patch(app._id, { trashed: { ...app.trashed, at: app.trashed.at - TRASH } })
+    await ctx.scheduler.runAfter(0, internal.apps.expire, { appId: app._id })
+    return null
+  }
+})
+
 export const expireNow = internalMutation({
   args: { slug: v.string() },
   returns: v.null(),
   handler: async (ctx, { slug }) => {
     const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
     if (app === null) return null
-    await ctx.db.patch(app._id, { expiresAt: 0 })
+    await ctx.db.patch(app._id, { expiresAt: 0, trashed: undefined })
     await ctx.scheduler.runAfter(0, internal.apps.expire, { appId: app._id })
     return null
   }

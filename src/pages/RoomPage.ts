@@ -11,6 +11,7 @@ import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, forgetApp, rememberedName, rememberName } from "../device.ts"
 import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
 import { AccountSheet } from "../parts/account.ts"
+import { HoldDelete } from "../parts/HoldDelete.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SayBox } from "../parts/PromptBox.ts"
 import { SignIn } from "../parts/SignIn.ts"
@@ -123,8 +124,9 @@ const RoomMessage = UiSchema.TaggedEnum({
   ClickedSignIn: {},
   ClickedLetGo: {},
   RequestedClosePlan: {},
-  ClickedDelete: {},
-  ClickedConfirmDelete: {},
+  HeldDelete: {},
+  PassedBinning: {},
+  BinnedApp: {},
   CompletedAction: {},
   FailedAction: { reason: Schema.String },
   RefusedWrite: { reason: Schema.String },
@@ -209,7 +211,8 @@ const RoomDef = Html.component({
     /** A sign-in is under way, so its part stays until it says how it went. */
     signing: Schema.Boolean,
     copied: Schema.Boolean,
-    deleting: Schema.Boolean,
+    /** The delete button was held to the end, and its bin is shutting. */
+    binning: Schema.Boolean,
     /** The app has drawn itself, so the card has opened. */
     shown: Schema.Boolean,
     crashed: Schema.Boolean,
@@ -356,7 +359,6 @@ interface Editing {
   readonly change: string
   readonly listed: number
   readonly busy: boolean
-  readonly deleting: boolean
   readonly now: number
 }
 
@@ -400,9 +402,7 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
             : Button(h, { variant: "secondary", size: "sm", onPress: RoomMessage.ClickedKeep() }).children(COPY.site.keep)
         ),
         h.div.class("flex justify-end pt-3").children(
-          model.deleting
-            ? Button(h, { variant: "destructive", size: "sm", onPress: RoomMessage.ClickedConfirmDelete() }).children(COPY.site.deleteSure)
-            : Button(h, { variant: "ghost", size: "sm", onPress: RoomMessage.ClickedDelete() }).children(COPY.site.delete)
+          HoldDelete(h, { card: null, open, className: "-mr-3 h-8 gap-2 text-sm font-medium pointer-coarse:h-11", onHeld: RoomMessage.HeldDelete(), onBinned: RoomMessage.BinnedApp() })
         )
       )
     ]
@@ -420,7 +420,7 @@ export const RoomPage = RoomDef.make({
       busy: false,
       signing: false,
       copied: false,
-      deleting: false,
+      binning: false,
       shown: false,
       crashed: false,
       notice: "",
@@ -454,8 +454,8 @@ export const RoomPage = RoomDef.make({
       const room = roomOf($.queries.room)
       return room === null ? $.model : $.evolve({}).run(SaveCard.make({ slug: $.props.slug, title: room.title, art: room.art }))
     },
-    ClickedEdit: ($) => $.evolve({ sheet: "edit", deleting: false }),
-    ClosedSheet: ($) => $.evolve({ sheet: null, deleting: false, listed: changesOf($.queries.room) }),
+    ClickedEdit: ($) => $.evolve({ sheet: "edit", binning: false }),
+    ClosedSheet: ($) => $.model.binning ? $.model : $.evolve({ sheet: null, listed: changesOf($.queries.room) }),
     CompletedShare: ($, { copied }) => $.evolve({ copied }),
     UpdatedChange: ($, { value }) => $.evolve({ change: value }),
     SubmittedChange: ($) =>
@@ -469,8 +469,10 @@ export const RoomPage = RoomDef.make({
     ClickedKeep: ($) => $.evolve({ sheet: "plan", listed: changesOf($.queries.room) }),
     ClickedLetGo: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "letGo" })),
     RequestedClosePlan: ($) => $.evolve({ sheet: null }),
-    ClickedDelete: ($) => $.evolve({ deleting: true }),
-    ClickedConfirmDelete: ($) => $.evolve({ busy: true, sheet: null }).run(Manage.make({ slug: $.props.slug, what: "remove" })),
+    // Nothing closes the sheet while the bin shuts.
+    HeldDelete: ($) => $.evolve({ binning: true }),
+    PassedBinning: ($) => $.evolve({ binning: false, sheet: null }),
+    BinnedApp: ($) => $.evolve({ binning: false, busy: true, sheet: null }).run(Manage.make({ slug: $.props.slug, what: "remove" })),
     CompletedAction: ($) => $.evolve({ busy: false }),
     FailedAction: ($, { reason }) => $.evolve({ busy: false, notice: reason, noticed: true }),
     RefusedWrite: ($, { reason }) => $.evolve({ notice: reason, noticed: true }),
@@ -481,6 +483,7 @@ export const RoomPage = RoomDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make("clock", 0, () => Stream.tick("30 seconds").pipe(Stream.map(() => RoomMessage.Ticked({ now: Date.now() })))),
+    model.binning && Subscription.make("binning", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("2 seconds"), RoomMessage.PassedBinning()))),
     model.noticed &&
     Subscription.make("notice", model.notice, () => Stream.fromEffect(Effect.as(Effect.sleep("5 seconds"), RoomMessage.PassedNotice()))),
     model.copied && Subscription.make("copied", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("2 seconds"), RoomMessage.CompletedShare({ copied: false }))))

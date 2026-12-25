@@ -2,7 +2,7 @@ import { Mount } from "@effect/ui"
 import { Effect, Schema, Stream } from "effect"
 import { type CardLook, liveCard } from "./card.ts"
 import { cardCells, CELL } from "./dots.ts"
-import { landFlight } from "./flight.ts"
+import { cancelFlight, inFlight, landFlight } from "./flight.ts"
 import { foldCard } from "./origami.ts"
 
 const Phase = Schema.Literals(["writing", "testing", "fixing", "ready", "failed", "gone"])
@@ -26,12 +26,18 @@ const run = (node: HTMLElement, first: Shown & { readonly size: "lobby" | "small
     // What was asked for may still be in the air as dots. The card waits for them, unseen, in the place they fly to.
     if (big) node.dataset.waiting = ""
     let look: CardLook = first
-    const flown = big ? yield* Effect.promise(() => landFlight(node)) : false
+    // The card is made while they are still in the air, so that nothing is left to do when they arrive.
+    const coming = big && inFlight()
     const card = yield* Effect.acquireRelease(
-      Effect.sync(() => liveCard(node, { ...cells, look, words: big, still: !big, enter: big && !flown && first.art !== null })),
+      Effect.sync(() => liveCard(node, { ...cells, look, words: big, still: !big, enter: big && !coming && first.art !== null, held: coming })),
       (live) => Effect.sync(() => live.stop())
     )
+    const lift = coming ? yield* Effect.promise(() => landFlight(node)).pipe(Effect.onInterrupt(() => Effect.sync(cancelFlight))) : null
+    const flown = lift !== null
+    card.release()
     delete node.dataset.waiting
+    // Both show the same cloud. The one on top goes when the one under it has been on the screen.
+    if (lift !== null) requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(lift)))
     node.dataset.landed = flown ? "flown" : "here"
     const paper = big ? null : yield* Effect.acquireRelease(Effect.sync(() => foldCard(node, () => card.canvas)), (made) => Effect.sync(made.stop))
     paper?.set(first.changing)

@@ -1,7 +1,7 @@
 // What goes wrong around gestures: SITE=... bun e2e/touch-edges.ts home|room      leaves test-output/touch-<part>/*.png
 import { mkdir, rm } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
-import { allAtRest, finger, middleOf, orderOf, plant } from "./hands.ts"
+import { allAtRest, finger, middleOf, orderOf, plant, holdDelete } from "./hands.ts"
 import { appOf, browser, check, finish, joinWithPasskey, log, phone, picture, run, site } from "./lib.ts"
 
 const part = process.argv[2] ?? "home"
@@ -156,11 +156,10 @@ const home = async () => {
   await hand.up()
   await page.waitForTimeout(300)
   check("the next card can be held", await popup.isVisible())
-  await popup.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-  await popup.getByRole("button", { name: COPY.site.deleteSure }).tap()
+  await holdDelete(page, popup)
   await page.waitForTimeout(1000)
   check("after a delete the focus is on the card next to it", await focused() === "Santa" && (await orderOf(page)).join() === "Quiz,Santa,Dinner", `${await focused()} in ${(await orderOf(page)).join()}`)
-  check("and that is said too", (await page.locator("[role=status]").allInnerTexts()).includes(COPY.site.deleted("Padel")))
+  check("and that is said too", (await page.locator("[role=alert]").allInnerTexts()).some((text) => text.includes(COPY.site.deleted48("Padel"))))
 
   // For people who asked for less motion a drag ends at once, and is over then.
   await page.emulateMedia({ reducedMotion: "reduce" })

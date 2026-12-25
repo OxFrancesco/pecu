@@ -36,7 +36,7 @@ The [game runtime](runtime/game.ts) simulates 60 steps per second on each phone.
 
 By default, people join with a passkey or an email link through [Convex Auth](convex/auth.ts). The maker can turn off "Ask people to sign in" so guests can join with just a name.
 
-You can keep 3 apps free with no end date. Other apps are free to make. [Pecu deletes them after 7 days](convex/apps.ts) unless you keep them.
+You can keep 3 apps free with no end date. Other apps are free to make. [Pecu deletes them after 7 days](convex/apps.ts) unless you keep them. To delete an app, hold its delete button. You have 48 hours to bring it back with everything in it. After that, Pecu erases it.
 
 | [Plan](shared/plan.ts) | Monthly price |
 | --- | --- |
@@ -128,7 +128,9 @@ Use a dedicated test deployment. Set `SITE` to its frontend URL and point the Co
 - `bun run e2e` builds an app, joins as two people, changes it and deletes it. It saves screenshots and a video of each phone in `test-output/e2e/`.
 - `bun e2e/dictation.ts` plays recorded speech into a simulated microphone and calls the real models through OpenRouter.
 - `bun e2e/smooth.ts` times the card animations as Pecu builds an app.
-- `bun e2e/order.ts` checks dashboard ordering. It needs `CONVEX_DEPLOY_KEY` even if the CLI is signed in.
+- `bun e2e/order.ts` checks dashboard ordering. It also runs on the local backend.
+- `bun e2e/bin.ts` holds the delete button with a finger, a mouse and a keyboard. It checks which deleted apps you can bring back and for how long.
+- `bun e2e/flight.ts` checks the animation from the prompt to the app's card, including when you go back or rotate the phone halfway through.
 - `bun e2e/live.ts` plays Pong over the Worker. `bun e2e/line.ts` checks who can connect to a match.
 - `bun e2e/hostile.ts` checks whether a generated app can reach the parent page or the network.
 - `bun e2e/plan.ts` checks checkout, extra apps, plan changes and cancellation. Use Stripe test mode and set the matching `STRIPE_SECRET_KEY` in your shell.

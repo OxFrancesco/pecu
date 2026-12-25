@@ -2,7 +2,7 @@
 import { mkdir, rm } from "node:fs/promises"
 import type { Page } from "playwright-core"
 import { COPY } from "../shared/copy.ts"
-import { finger, middleOf, orderOf, plant } from "./hands.ts"
+import { finger, middleOf, orderOf, plant, holdDelete } from "./hands.ts"
 import { appOf, check, finish, joinWithPasskey, log, phone, picture, sees, site } from "./lib.ts"
 
 const dir = "test-output/touch"
@@ -143,8 +143,7 @@ at = await middle("Late")
 await hand.down(at.x, at.y)
 await page.waitForTimeout(650)
 await hand.up()
-await popup.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-await popup.getByRole("button", { name: COPY.site.deleteSure }).tap()
+await holdDelete(page, popup)
 await page.waitForTimeout(900)
 
 // Change, from outside the app.
@@ -164,10 +163,9 @@ at = await middle("Quiz")
 await hand.down(at.x, at.y)
 await page.waitForTimeout(650)
 await hand.up()
-await popup.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-await popup.getByRole("button", { name: COPY.site.deleteSure }).tap()
+await holdDelete(page, popup)
 await page.waitForTimeout(1200)
-check("delete asks once and then does it", (await order()).join() === "Lisbon,Santa,Padel,Dinner", (await order()).join())
+check("held to the end, delete does it", (await order()).join() === "Lisbon,Santa,Padel,Dinner", (await order()).join())
 // Without a finger: the keyboard moves a card and opens its settings.
 await page.locator(".cards > li", { hasText: "Lisbon" }).locator("a").focus()
 await page.keyboard.press("Alt+ArrowRight")

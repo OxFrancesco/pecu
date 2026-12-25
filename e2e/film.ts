@@ -1,5 +1,6 @@
 // Films the whole way on the real site: asks for a game, plays it, changes it with the wand, and watches both animations.
 //   SITE=... bun e2e/film.ts        leaves test-output/film.mp4
+import { holdDelete } from "./hands.ts"
 import { $ } from "bun"
 import { mkdir, rm } from "node:fs/promises"
 import type { CDPSession, Page } from "playwright-core"
@@ -126,7 +127,6 @@ await $`ffmpeg -v error -y -f concat -safe 0 -i ${dir}/list.txt -vf fps=30,scale
 for (const { frames, name } of scenes) log(`${name}: ${frames.length} pictures`)
 
 await page.getByRole("button", { name: COPY.site.edit, exact: true }).tap()
-await page.getByRole("button", { name: COPY.site.delete, exact: true }).tap()
-await page.getByRole("button", { name: COPY.site.deleteSure }).tap()
+await holdDelete(page)
 await page.waitForTimeout(1500)
 await finish()

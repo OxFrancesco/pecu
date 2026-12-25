@@ -22,7 +22,7 @@ interface Point {
   readonly y: number
 }
 
-const buzz = (ms: number) => {
+export const buzz = (ms: number) => {
   try {
     navigator.vibrate?.(ms)
   } catch {
@@ -245,7 +245,24 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
 
   // Cards came, went or changed places. After a drop that is the new order, and in the same moment nothing is out of place any
   // more. In the middle of a hold it is another device, and the places the drag was measured by are gone.
+  /** Where the cards are, for the ones that close a gap. */
+  let places = new Map<HTMLElement, Point>()
+  const learn = () => { places = new Map(items().map((item) => [item, { x: item.offsetLeft, y: item.offsetTop }])) }
+  /** A card that went leaves a gap, and one that came needs one: the others slide there. */
+  const closeUp = () => {
+    const before = places
+    learn()
+    if (phase !== "idle" && phase !== "open" || calm()) return
+    // After a drag the finger and the others brought them there already.
+    if (before.size === places.size) return
+    for (const [item, at] of places) {
+      const was = before.get(item)
+      if (was === undefined || (was.x === at.x && was.y === at.y)) continue
+      item.animate({ translate: [`${was.x - at.x}px ${was.y - at.y}px`, "0 0"] }, { duration: 260, easing: "cubic-bezier(0.77, 0, 0.175, 1)" })
+    }
+  }
   const changed = new MutationObserver(() => {
+    closeUp()
     // The page shows it now. From here on what it shows counts, whoever changes it.
     if (asked.length > 0 && items().every((item, at) => item.dataset.slug === asked[at])) asked = []
     // Moving an element takes the focus off it.
@@ -261,6 +278,9 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
     rest()
   })
   changed.observe(list, { childList: true })
+  learn()
+  const sizes = new ResizeObserver(learn)
+  sizes.observe(list)
 
   const on = <K extends keyof GlobalEventHandlersEventMap>(target: EventTarget, name: K, work: (event: GlobalEventHandlersEventMap[K]) => void, options: AddEventListenerOptions = {}) =>
     target.addEventListener(name, work as EventListener, { signal: stop.signal, ...options })
@@ -434,6 +454,7 @@ const holdCards = (list: HTMLElement, tell: (held: Held) => void) => {
     stop: () => {
       stop.abort()
       changed.disconnect()
+      sizes.disconnect()
       rest()
     }
   }

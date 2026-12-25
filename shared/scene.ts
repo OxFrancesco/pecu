@@ -46,6 +46,20 @@ export interface Look {
 export const TAP_LIFE = 1.1
 export const SHINE = 0.9
 
+const PUFFS = Array.from({ length: 6 }, (_, n) => ({
+  speed: 0.35 + chance(n) * 0.4,
+  from: chance(n + 20) * 6.28,
+  far: 0.1 + chance(n + 40) * 0.17,
+  radius: 0.13 + chance(n + 60) * 0.1
+}))
+/** The puffs a card's cloud is made of at a moment, around its middle. `r` is squared. src/flight.worker.ts draws the same cloud. */
+export const cloudBalls = (width: number, cx: number, cy: number, time: number) =>
+  PUFFS.map((puff) => ({
+    x: cx + Math.cos(time * puff.speed + puff.from) * puff.far * width * 1.15,
+    y: cy + Math.sin(time * puff.speed * 1.3 + puff.from) * puff.far * width * 0.8,
+    r: (puff.radius * width) ** 2
+  }))
+
 /**
  * What a card shows, as a tone from 0 to 1 for each cell: a cloud while nobody knows what it will be, then the app's
  * picture. The words under it stand on clear ground, so the tone fades out before them.
@@ -106,24 +120,11 @@ export const makeScene = (width: number, height: number, options: { readonly wor
     }
   }
 
-  const puffs = Array.from({ length: 6 }, (_, n) => ({
-    speed: 0.35 + chance(n) * 0.4,
-    from: chance(n + 20) * 6.28,
-    far: 0.1 + chance(n + 40) * 0.17,
-    radius: 0.13 + chance(n + 60) * 0.1
-  }))
-
   const tones = (out: Float32Array, look: Look) => {
     const { time, dark, formed } = look
     const turnX = Math.cos(time * 0.7) * 0.75
     const turnY = Math.sin(time * 0.7) * 0.75
-    const balls = formed < 1
-      ? puffs.map((puff) => ({
-        x: cx + Math.cos(time * puff.speed + puff.from) * puff.far * width * 1.15,
-        y: cy + Math.sin(time * puff.speed * 1.3 + puff.from) * puff.far * width * 0.8,
-        r: (puff.radius * width) ** 2
-      }))
-      : []
+    const balls = formed < 1 ? cloudBalls(width, cx, cy, time) : []
     const taps = look.taps.filter((tap) => time - tap.at >= 0 && time - tap.at < TAP_LIFE)
     // The printing edge runs a little past both ends, so 0 shows nothing and 1 shows everything.
     const edge = top - 14 + look.printed * (size + 28)
