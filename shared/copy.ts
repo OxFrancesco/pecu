@@ -3,6 +3,11 @@ import { EXTRA_CREDITS, EXTRA_PRICE, FREE_CREDITS, type PlanId, planOf } from ".
 
 /** Months of credits begin at the same moment for everyone, so the day is the one in UTC. */
 const dayOf = (at: number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(at)
+/** "2027-01-02 19:30" as people say it, on the clock it was written for. */
+const momentOf = (when: string) => {
+  const [day = "", time = ""] = when.split(" ")
+  return `${new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`))}, ${time}`
+}
 const many = (count: number) => count.toLocaleString("en")
 
 export const COPY = {
@@ -219,6 +224,81 @@ export const COPY = {
     out: (resets: number) => `You're out of credits until ${dayOf(resets)}. Existing apps still work.`,
     more: "See plans",
     last: "Pecu may need your last credits for what it's working on. Try again when it's done."
+  },
+  /** What apps can do outside themselves, and the accounts that takes. */
+  connect: {
+    title: "Connections",
+    /** Google's own page says this name, so nobody should wonder whose it is. */
+    through: "You sign in through Composio. Google shows that name.",
+    throughOther: "You sign in through Composio.",
+    connect: (name: string) => `Connect ${name}`,
+    opening: (name: string) => `Opening ${name}`,
+    remove: "Remove",
+    removeOf: (name: string) => `Remove ${name}`,
+    connected: "Connected",
+    may: {
+      googlecalendar: "Pecu can see and add events. An app only acts when you agree.",
+      googledrive: "Pecu can only see the files it makes.",
+      splitwise: "Pecu can see your groups and add expenses."
+    },
+    isOn: (name: string) => `${name} is connected`,
+    closeTab: "You can close this tab.",
+    backToApp: "Back to the app",
+    finishing: "Connecting",
+    notDone: "That didn't connect. Try again from the app.",
+    otherBrowser: "Open this in the browser where you pressed Connect.",
+    signInFirst: "Sign in first",
+    failed: "That didn't work. Try again.",
+    lost: "That account is no longer connected. Connect it again.",
+    off: "Pecu can't connect accounts right now.",
+    tooMuch: "Pecu has reached today's limit for this. Try again tomorrow.",
+    noLink: "That page couldn't be read. Try another link.",
+    badLink: "That doesn't look like a link.",
+    noPlaces: "Pecu can't search for places right now. Type the address instead.",
+    badPhoto: "That photo couldn't be added. Try another one.",
+    manyPhotos: "This app is full of photos. Remove some first.",
+    noPhotos: "There are no photos to save.",
+    calendar: { title: "Add to your calendar", button: "Add to Google Calendar", done: "Added to your calendar", allDay: "All day" },
+    busy: { title: "Share when you're busy", button: "Share my busy times", note: "The app gets the times, not what they are. Others in it may see them.", done: "Shared your busy times" },
+    album: { title: "Save the album", button: "Save to Google Drive", photos: (count: number) => count === 1 ? "1 photo" : `${count} photos`, done: (saved: number, missed: number) => missed === 0 ? "Saved to Google Drive" : `Saved ${saved} photos. ${missed} didn't go through.`, open: "Open the folder" },
+    splitwise: { title: "Send to Splitwise", button: "Send it", group: "Group", pick: "Pick someone", who: "Who's who", paid: "Who paid", noGroups: "You have no groups on Splitwise. Make one there first.", loading: "Looking up your groups", done: "Sent to Splitwise" },
+    place: { title: "Place", way: "Directions", map: "Open in Google Maps" },
+    sheet: { title: "Send to a Google Sheet", row: "Google Sheet", button: "Make the sheet", note: "Everything people add shows up in it within a minute.", done: "The sheet is ready", open: "Open", openLong: "Open the sheet", stop: "Stop", start: "Set up", stopped: "Stopped", again: "Start again" }
+  },
+  remind: {
+    title: "Get a reminder",
+    chat: "Get it on WhatsApp",
+    chatNote: "Send the message that's already typed.",
+    email: "Your email",
+    byEmail: "Email me",
+    orEmail: "Use email instead",
+    sent: (email: string) => `Check ${email} and open the link to turn it on.`,
+    isSet: "Your reminder is set",
+    past: "That time has already passed.",
+    far: "Reminders go up to a year ahead.",
+    many: "You have 20 reminders in this app already.",
+    lapsed: "This reminder is no longer waiting. Set it again in the app.",
+    noMail: "Pecu can't send that email right now. Try again later.",
+    set: (text: string, when: string) => `Done. On ${momentOf(when)} I'll remind you: ${text}`,
+    when: momentOf,
+    proveMail: {
+      subject: "Turn on your reminder",
+      preview: "One tap and it's set.",
+      title: "Turn on your reminder",
+      button: "Remind me",
+      note: "Someone typed this address in an app on Pecu to get one reminder.",
+      copy: "If the button doesn't work, open this link:",
+      footer: "If that wasn't you, ignore this email and nothing will come."
+    },
+    mail: (text: string, title: string) => ({
+      subject: text,
+      preview: title,
+      title: text,
+      button: `Open ${title}`,
+      note: `You asked for this reminder in ${title}.`,
+      copy: "If the button doesn't work, open this link:",
+      footer: "This was the only email for this reminder. Pecu has already forgotten your address."
+    })
   },
   mail: {
     subject: "Your sign-in link",

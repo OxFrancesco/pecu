@@ -5,12 +5,16 @@ import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon } from "../../runtime/icons.ts"
 import { Button, Form, IconButton, Sheet, TextField, Toggle } from "../../runtime/kit.ts"
+import { Ask } from "../../shared/ask.ts"
 import { COPY } from "../../shared/copy.ts"
 import { Backend } from "../Backend.ts"
 import { takeJoin, takePayment } from "../arrival.ts"
 import { deviceKey, forgetApp, rememberedName, rememberName } from "../device.ts"
 import { FoldingStrip, LiveMark, Logo, Nothing, Pass, timeLeft, Walker } from "../parts.ts"
+import { answerAsk } from "../asks.ts"
 import { AccountSheet } from "../parts/account.ts"
+import { AskSheet } from "../parts/AskSheet.ts"
+import { LiveSheet, SheetLine } from "../parts/sheets.ts"
 import { HoldDelete } from "../parts/HoldDelete.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
@@ -135,6 +139,12 @@ const RoomMessage = UiSchema.TaggedEnum({
   ShownApp: {},
   CrashedApp: {},
   PassedNotice: {},
+  /** The app wants something its person has to agree to. */
+  Asked: { id: Schema.Number, ask: Ask },
+  ClosedAsk: {},
+  DidAsk: { said: Schema.String },
+  ClickedSheet: {},
+  ClickedStopSheet: {},
   Ticked: { now: Schema.Number }
 })
 
@@ -160,7 +170,7 @@ class AskChange extends Command.Service<AskChange>()("room/AskChange", { args: {
 
 /** What only the maker can do to the app itself. */
 class Manage extends Command.Service<Manage>()("room/Manage", {
-  args: { slug: Schema.String, what: Schema.Literals(["guard", "unguard", "letGo", "remove"]) },
+  args: { slug: Schema.String, what: Schema.Literals(["guard", "unguard", "letGo", "remove", "stopSheet"]) },
   success: RoomMessage
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
@@ -170,6 +180,7 @@ class Manage extends Command.Service<Manage>()("room/Manage", {
       return act(
         what === "remove" ? backend.mutate(api.apps.remove, who).pipe(Effect.tap(() => Effect.sync(() => forgetApp(who.slug))))
           : what === "letGo" ? backend.mutate(api.apps.letGo, who)
+          : what === "stopSheet" ? backend.mutate(api.sheets.stop, who)
           : backend.mutate(api.apps.guard, { ...who, guarded: what === "guard" }),
         RoomMessage.CompletedAction()
       )
@@ -184,6 +195,9 @@ class ConfirmPayment extends Command.Service<ConfirmPayment>()("room/ConfirmPaym
     return ({ session }) => act(backend.act(api.billing.confirm, { session }), RoomMessage.CompletedAction())
   }))
 }
+
+/** Tells the app that nothing came of what it asked. */
+const Decline = Command.make("Decline", { args: { id: Schema.Number } }, ({ id }) => Effect.sync(() => answerAsk(id, { ok: false, why: "" })))
 
 const SendLink = Command.make("SendLink", { args: { slug: Schema.String, title: Schema.String } }, ({ slug, title }) =>
   Effect.promise(() => sendLink(slug, title)).pipe(Effect.map((copied) => RoomMessage.CompletedShare({ copied }))))
@@ -221,6 +235,9 @@ const RoomDef = Html.component({
     notice: Schema.String,
     /** Off a moment before the words go, so the message can leave. */
     noticed: Schema.Boolean,
+    /** What was asked last. It stays here while its panel leaves. */
+    asked: Schema.NullOr(Schema.Struct({ id: Schema.Number, ask: Ask })),
+    asking: Schema.Boolean,
     now: Schema.Number
   }),
   message: RoomMessage,
@@ -229,6 +246,7 @@ const RoomDef = Html.component({
     room: { query: OpenRoom, args: ({ props }) => ({ slug: props.slug }) },
     // Only for its maker, who is the one to change it.
     credits: { query: MyCredits, args: ({ queries }) => ({ wanted: roomOf(queries.room)?.owner === true }) },
+    sheet: { query: LiveSheet, args: ({ props, queries }) => ({ slug: props.slug, wanted: roomOf(queries.room)?.owner === true && roomOf(queries.room)?.me !== null }) },
     progress: { query: Progress, args: ({ props }) => ({ slug: props.slug }) }
   },
   // Never from the browser's history: that would open an app that is gone, with everything in it.
@@ -402,6 +420,7 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
           Toggle(h, { label: COPY.site.guard, checked: room.guarded, onToggle: ({ checked }) => RoomMessage.ToggledGuard({ checked }) }),
           h.p.class("-mt-1 text-xs text-muted-foreground").children(COPY.site.guardHint)
         ),
+        SheetLine(h, { sheet: h.queries.sheet, busy: model.busy, onStart: RoomMessage.ClickedSheet(), onStop: RoomMessage.ClickedStopSheet() }),
         h.div.class("flex min-h-14 items-center justify-between gap-3").children(
           h.span.class("text-sm").children(timeLeft(room.expiresAt, model.now) || COPY.site.keptForGood),
           room.expiresAt === null
@@ -432,6 +451,8 @@ export const RoomPage = RoomDef.make({
       crashed: false,
       notice: "",
       noticed: false,
+      asked: null,
+      asking: false,
       now: Date.now()
     }).run(Preload.make().pipe(Command.asNoop))
     const paid = takePayment()
@@ -486,6 +507,12 @@ export const RoomPage = RoomDef.make({
     ShownApp: ($) => $.evolve({ shown: true, code: false }),
     CrashedApp: ($) => $.evolve({ crashed: true, shown: true }),
     PassedNotice: ($) => $.evolve({ noticed: false }),
+    // One at a time: whatever an app asks while a panel is open is not for now.
+    Asked: ($, { ask, id }) => $.model.asking || $.model.sheet !== null ? $.evolve({}).run(Decline.make({ id }).pipe(Command.asNoop)) : $.evolve({ asked: () => ({ id, ask }), asking: true }),
+    ClosedAsk: ($) => $.evolve({ asking: false }),
+    DidAsk: ($, { said }) => $.evolve({ asking: false, notice: said, noticed: true }),
+    ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true }),
+    ClickedStopSheet: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "stopSheet" })),
     Ticked: ($, { now }) => $.evolve({ now })
   },
   subscriptions: ({ model }) => [
@@ -514,7 +541,7 @@ export const RoomPage = RoomDef.make({
         joined && room.me !== null && h.div.key("app").class("app-frame absolute inset-0").onMount(
           RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, pass: room.pass, me: { ...room.me, host: room.owner } }).pipe(
             Mount.map((result) =>
-              result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
+              result.kind === "asked" ? RoomMessage.Asked({ id: result.id, ask: result.ask }) : result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
           )
         ),
         !open && lobby(h, room, written, model)
@@ -528,10 +555,14 @@ export const RoomPage = RoomDef.make({
         .children(model.notice),
       open && shareSheet(h, model.sheet === "share", room, model),
       open && room.owner && editSheet(h, model.sheet === "edit", room, model),
+      room.me !== null && model.asked !== null && AskSheet(h, {
+        key: `ask ${model.asked.id}`, props: { open: model.asking, id: model.asked.id, ask: model.asked.ask, slug: h.props.slug, me: room.me },
+        onEmit: { RequestedClose: () => RoomMessage.ClosedAsk(), Did: ({ said }) => RoomMessage.DidAsk({ said }), SignedIn: () => RoomMessage.SignedInToJoin() }
+      }),
       (room.signedOut || model.sheet === "account") && AccountSheet(h, {
         key: "account", props: { open: model.sheet === "account" }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }
       }),
       room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug, title: room.title }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([Paused.layer, MyCredits.layer, OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))
+}).pipe(Component.provide([Paused.layer, MyCredits.layer, LiveSheet.layer, OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

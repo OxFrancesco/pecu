@@ -231,6 +231,16 @@ html[data-flight] .under { opacity: 0; translate: 0 10px; transition-delay: 0ms;
 }
 .app-frame iframe[data-waiting] { opacity: 0; pointer-events: none; }
 
+/* What an app asks for, on Pecu's black paper with its corner turned. Its picture stands at the right and thins out towards the words. */
+.ask-paper { position: relative; display: flex; align-items: flex-end; min-height: 8.5rem; padding: 1rem; overflow: hidden; border-radius: 0.625rem; corner-shape: squircle; background: var(--paper); color: var(--paper-ink); }
+.ask-art { position: absolute; right: 0; bottom: -0.75rem; width: 8.5rem; height: 8.5rem; mask-image: linear-gradient(to right, transparent, #000 45%); }
+/* The card looks at its own ground to know which ink to print with. */
+.ask-art > .pass-small { border-radius: 0; background: var(--paper); }
+.ask-art > .pass-small::after { display: none; }
+.ask-words { position: relative; display: flex; flex-direction: column; gap: 0.125rem; max-width: 66%; }
+.ask-value { font-size: 1.25rem; line-height: 1.5rem; font-weight: 600; letter-spacing: -0.02em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ask-label { font-size: 0.875rem; line-height: 1.25rem; color: var(--paper-quiet); }
+
 /* One place for every message: under the top bar, never over the buttons at the bottom. */
 .notice {
   opacity: 0; translate: 0 -8px; pointer-events: none; visibility: hidden;

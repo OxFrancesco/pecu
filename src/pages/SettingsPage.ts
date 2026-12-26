@@ -10,6 +10,7 @@ import { forgetDevice, hasSession, keptFace, rememberedName } from "../device.ts
 import { Face, randomFace } from "../face.ts"
 import { PageBar } from "../parts.ts"
 import { ClaimApps, lastAccount, MyAccount } from "../parts/account.ts"
+import { Connections } from "../parts/connections.ts"
 import { SignIn } from "../parts/SignIn.ts"
 
 const SettingsMessage = UiSchema.TaggedEnum({
@@ -103,6 +104,7 @@ export const SettingsPage = Html.component({
             Button(h, { variant: "secondary", disabled: !loaded, onPress: SettingsMessage.ClickedOthers() }).children(COPY.plan.otherFaces)
           ]
         })),
+        account !== null && loaded && !model.signing && Connections(h, { key: "connections" }),
         (account !== null || !loaded) && !model.signing && h.div.key("leave").class("flex flex-col border-t pt-6").children(
           Button(h, { variant: "ghost", disabled: model.busy || !loaded, onPress: SettingsMessage.ClickedSignOut(), className: "-ml-4 self-start" }).children(COPY.plan.signOut)
         ),

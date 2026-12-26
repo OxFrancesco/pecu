@@ -3,8 +3,10 @@ import { Mount } from "@effect/ui"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
 import { artFile, artOf } from "../shared/art.ts"
+import { type Ask, readAsk } from "../shared/ask.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
-import { Backend } from "./Backend.ts"
+import { type Answer, keepAnswer } from "./asks.ts"
+import { Backend, Refused } from "./Backend.ts"
 import { deviceKey } from "./device.ts"
 import { openLive } from "./live.ts"
 import { RUNTIME_VERSION } from "./runtime.gen.ts"
@@ -30,6 +32,8 @@ export type RunResult =
   | { readonly kind: "crashed" }
   /** The app has drawn its first screen. Said once. */
   | { readonly kind: "shown" }
+  /** The app wants something that the person has to agree to. `answerAsk` tells it what came of it. */
+  | { readonly kind: "asked"; readonly id: number; readonly ask: Ask }
 
 /**
  * Runs a generated app in a sandboxed frame inside `node`. The frame has no network and no access to this page: rows go in
@@ -109,6 +113,33 @@ export const RunApp = Mount.makeStream(
           online = null
         }
 
+        /** What an app can look up without anyone having to agree: nothing here touches an account. */
+        const quiet = (what: string, input: any): Effect.Effect<unknown, Refused> | null => {
+          const who = { slug: args.slug, key: deviceKey }
+          if (what === "link") return backend.act(api.links.read, { ...who, url: String(input?.url ?? "").slice(0, 2200), find: String(input?.find ?? "").slice(0, 300) })
+          if (what === "places") return backend.act(api.links.places, { ...who, text: String(input?.text ?? "").slice(0, 200), near: String(input?.near ?? "").slice(0, 200) })
+          if (what === "photo") return input?.bytes instanceof Uint8Array ? backend.act(api.photos.add, { ...who, bytes: input.bytes.slice().buffer }) : null
+          if (what !== "photoFile") return null
+          return backend.once(api.photos.url, { ...who, photo: String(input?.photo ?? "").slice(0, 100) }).pipe(Effect.flatMap((url) => Effect.tryPromise({
+            try: async () => {
+              const file = url === null ? null : await fetch(url)
+              if (file?.ok !== true) throw new Error("no photo")
+              return new Uint8Array(await file.arrayBuffer())
+            },
+            catch: () => new Refused({ reason: "" })
+          })))
+        }
+        const onAsk = (frame: HTMLIFrameElement, id: number, what: string, input: unknown) => {
+          const answer = (said: Answer) => send(frame, { type: "answer", id, answer: said })
+          // A new version that still loads behind this one may only fetch the photos it shows.
+          if (frame !== current && current !== undefined && what !== "photoFile") return answer({ ok: false, why: "" })
+          const work = quiet(what, input)
+          if (work !== null) return void Effect.runFork(work.pipe(Effect.match({ onSuccess: (value) => answer({ ok: true, value }), onFailure: ({ reason }) => answer({ ok: false, why: reason }) })))
+          const ask = readAsk(what, input)
+          if (ask === null) return answer({ ok: false, why: "" })
+          Queue.offerUnsafe(queue, { kind: "asked", id: keepAnswer(answer), ask })
+        }
+
         const load = () => {
           loaded = args.version
           for (const frame of frames()) if (frame !== current) frame.remove()
@@ -152,6 +183,8 @@ export const RunApp = Mount.makeStream(
             const name = artOf(String(message.name))
             const loading = name === null ? Promise.resolve(null) : fetch(artFile(name)).then((response) => response.ok ? response.arrayBuffer() : null, () => null)
             void loading.then((bytes) => send(frame, { type: "picture", name: message.name, bytes: bytes === null ? null : new Uint8Array(bytes) }))
+          } else if (message.type === "ask") {
+            if (typeof message.id === "number" && typeof message.what === "string") onAsk(frame, message.id, message.what, message.input)
           } else if (message.type === "live") {
             speaking.add(frame)
             if (online !== null) send(frame, online)

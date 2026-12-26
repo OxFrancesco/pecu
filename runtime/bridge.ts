@@ -86,6 +86,10 @@ globalThis.addEventListener("message", (event: MessageEvent) => {
   } else if (message.type === "picture") {
     const waiting = pictures.get(message.name as string)
     waiting?.give(message.bytes instanceof Uint8Array ? message.bytes : null)
+  } else if (message.type === "answer") {
+    const waiting = asked.get(message.id as number)
+    asked.delete(message.id as number)
+    waiting?.((message.answer ?? { ok: false, why: "" }) as Answer)
   } else if (message.type === "online") {
     lastOnline = { list: message.list as ReadonlyArray<Online>, self: String(message.self) }
     for (const one of lives) one.online(lastOnline.list, lastOnline.self)
@@ -127,6 +131,19 @@ export const picture = (name: string): Promise<Uint8Array | null> => {
   post({ type: "picture", name })
   return promise
 }
+
+/** What came of something the app asked Pecu for. `why` is a sentence for the person, or "" when they changed their mind. */
+export type Answer = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly why: string }
+let nextAsk = 0
+const asked = new Map<number, (answer: Answer) => void>()
+/** Asks the page around the app to do something the app can't: look something up, or do it in someone's own account. */
+export const ask = (what: string, input: unknown): Promise<Answer> =>
+  new Promise((resolve) => {
+    const id = nextAsk++
+    asked.set(id, resolve)
+    post({ type: "ask", id, what, input })
+  })
+export const askFor = (what: string, input: unknown): Effect.Effect<Answer> => Effect.promise(() => ask(what, input))
 
 /** The current value of `select`, then each change to it. */
 export const changes = <A>(select: (state: RoomState) => A): Stream.Stream<A> =>

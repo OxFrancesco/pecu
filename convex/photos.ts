@@ -1,0 +1,67 @@
+import { v } from "convex/values"
+import { COPY } from "../shared/copy"
+import { internal } from "./_generated/api"
+import type { Id } from "./_generated/dataModel"
+import { action, internalMutation, internalQuery, query } from "./_generated/server"
+import { liveApp, memberOf, sorry, whoIs } from "./lib"
+import { limits } from "./limits"
+
+// Photos people put in an app. The phone makes them small first (runtime/photos.ts), which also leaves behind where they were taken.
+// They live as long as the app does.
+
+const MOST = 200
+const MOST_BYTES = 1_000_000
+
+export const mayAdd = internalQuery({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.object({ appId: v.id("apps"), by: v.id("members") }),
+  handler: async (ctx, { slug, key }) => {
+    const app = await liveApp(ctx, slug)
+    const me = app === null ? null : await memberOf(ctx, app, await whoIs(ctx, key))
+    if (app === null || me === null) throw sorry("Join first.")
+    return { appId: app._id, by: me._id }
+  }
+})
+
+export const add = action({
+  args: { slug: v.string(), key: v.string(), bytes: v.bytes() },
+  returns: v.string(),
+  handler: async (ctx, { slug, key, bytes }): Promise<string> => {
+    const [first, second, third] = new Uint8Array(bytes)
+    // A photo and nothing else: anything is what a browser would run or show as a page.
+    if (first !== 0xff || second !== 0xd8 || third !== 0xff) throw sorry(COPY.connect.badPhoto)
+    if (bytes.byteLength > MOST_BYTES) throw sorry(COPY.connect.badPhoto)
+    const who: { appId: Id<"apps">; by: Id<"members"> } = await ctx.runQuery(internal.photos.mayAdd, { slug, key })
+    const file = await ctx.storage.store(new Blob([bytes], { type: "image/jpeg" }))
+    try {
+      return await ctx.runMutation(internal.photos.keep, { ...who, file })
+    } catch (error) {
+      await ctx.storage.delete(file)
+      throw error
+    }
+  }
+})
+
+export const keep = internalMutation({
+  args: { appId: v.id("apps"), by: v.id("members"), file: v.id("_storage") },
+  returns: v.id("photos"),
+  handler: async (ctx, { appId, by, file }) => {
+    if (await ctx.db.get(appId) === null) throw sorry("This one is gone.")
+    if (!(await limits.limit(ctx, "photo", { key: by })).ok) throw sorry("Slow down a little.")
+    if ((await ctx.db.query("photos").withIndex("by_app", (q) => q.eq("appId", appId)).take(MOST)).length >= MOST) throw sorry(COPY.connect.manyPhotos)
+    return await ctx.db.insert("photos", { appId, by, file })
+  }
+})
+
+/** Where a photo is, for someone who is in the app it belongs to. */
+export const url = query({
+  args: { slug: v.string(), key: v.string(), photo: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { slug, key, photo }) => {
+    const app = await liveApp(ctx, slug)
+    if (app === null || await memberOf(ctx, app, await whoIs(ctx, key)) === null) return null
+    const id = ctx.db.normalizeId("photos", photo)
+    const row = id === null ? null : await ctx.db.get(id)
+    return row === null || row.appId !== app._id ? null : await ctx.storage.getUrl(row.file)
+  }
+})

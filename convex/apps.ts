@@ -294,9 +294,14 @@ export const expire = internalMutation({
     const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", appId)).take(200)
     const changes = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", appId)).take(100)
     const versions = await ctx.db.query("versions").withIndex("by_app", (q) => q.eq("appId", appId)).take(5)
+    const photos = await ctx.db.query("photos").withIndex("by_app", (q) => q.eq("appId", appId)).take(50)
+    const reminders = await ctx.db.query("reminders").withIndex("by_app", (q) => q.eq("appId", appId)).take(100)
+    const sheets = await ctx.db.query("sheets").withIndex("by_app", (q) => q.eq("appId", appId)).take(10)
     for (const version of versions) if (version.screenshot !== null) await ctx.storage.delete(version.screenshot)
-    for (const { _id } of [...rows, ...members, ...changes, ...versions]) await ctx.db.delete(_id)
-    if (rows.length === 200 || members.length === 200 || changes.length === 100 || versions.length === 5) {
+    for (const photo of photos) await ctx.storage.delete(photo.file)
+    for (const { job } of reminders) if (job !== undefined) await ctx.scheduler.cancel(job)
+    for (const { _id } of [...rows, ...members, ...changes, ...versions, ...photos, ...reminders, ...sheets]) await ctx.db.delete(_id)
+    if (photos.length === 50 || reminders.length === 100 || rows.length === 200 || members.length === 200 || changes.length === 100 || versions.length === 5) {
       await ctx.scheduler.runAfter(0, internal.apps.expire, { appId })
       return null
     }

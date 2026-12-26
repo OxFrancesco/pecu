@@ -3,6 +3,7 @@ import { type Browser, type BrowserContext, chromium, type Frame, type Page } fr
 import { artFile, artOf } from "../shared/art.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import type { Op, RawRow } from "../runtime/bridge.ts"
+import { answerTo, SAMPLE_PHOTO } from "./answers.ts"
 import type { Compiled } from "./compile.ts"
 
 /**
@@ -148,6 +149,8 @@ export const openHouse = async (compiled: Compiled, seed: ReadonlyArray<RawRow>,
     const page = await context.newPage()
     pages.set(name, page)
     page.on("pageerror", (error) => { if (!error.message.startsWith("ResizeObserver loop")) errors.push(`${name}'s screen: ${error.message}`) })
+    // Whoever picks a photo here picks this one.
+    page.on("filechooser", (chooser) => void chooser.setFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: SAMPLE_PHOTO }).catch(() => undefined))
     await page.setContent(HOST_PAGE)
     await page.exposeFunction("fromApp", async (message: any) => {
       if (message.type === "ready") await push()
@@ -172,6 +175,14 @@ export const openHouse = async (compiled: Compiled, seed: ReadonlyArray<RawRow>,
         const picture = artOf(String(message.name))
         const bytes = picture === null ? null : [...new Uint8Array(await Bun.file(join(root, "public", artFile(picture))).arrayBuffer())]
         await say(name, "picture", { name: message.name, bytes })
+      } else if (message.type === "ask") {
+        // About what it takes. Whoever would have to agree has agreed.
+        await pause(250)
+        try {
+          await say(name, "answer", { id: message.id, answer: answerTo(message.what, message.input) })
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : String(error))
+        }
       } else if (message.type === "crash") errors.push(`It crashed for ${name}: ${message.message}\n${String(message.stack).split("\n").slice(0, 4).join("\n")}`)
       else if (message.type === "write") {
         if (!isOp(message.op)) return
@@ -190,6 +201,12 @@ export const openHouse = async (compiled: Compiled, seed: ReadonlyArray<RawRow>,
         heard: (data: unknown, from: string) => send({ type: "heard", data, from }),
         offline: () => send({ type: "offline" }),
         theme: (dark: boolean) => send({ type: "theme", dark }),
+        answer: (sent: { id: number; answer: any }) => {
+          const value = sent.answer.value
+          // A photo's bytes come here as text.
+          const bytes = typeof value?.jpeg === "string" ? Uint8Array.from(atob(value.jpeg), (char) => char.charCodeAt(0)) : null
+          send({ type: "answer", id: sent.id, answer: bytes === null ? sent.answer : { ok: true, value: bytes } })
+        },
         picture: (sent: { name: string; bytes: Array<number> | null }) => send({ type: "picture", name: sent.name, bytes: sent.bytes === null ? null : Uint8Array.from(sent.bytes) })
       })
       globalThis.addEventListener("message", (event: MessageEvent) => {

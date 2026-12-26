@@ -48,8 +48,8 @@ jobs:
           bun run runtime
       - run: bun scripts/look.ts runtime/samples/tops.ts tops 900
       - run: |
-          for app in bill pong parts; do bun scripts/try.ts runtime/samples/$app.ts test-output/look/$app.jpg | tee -a try.txt; done
-          [ "$(grep -c 'ok: true' try.txt)" = 3 ]
+          for app in bill pong parts asks; do bun scripts/try.ts runtime/samples/$app.ts test-output/look/$app.jpg | tee -a try.txt; done
+          [ "$(grep -c 'ok: true' try.txt)" = 4 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: look, path: test-output/look, retention-days: 3 }
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(inputs.tests && format('["{0}"]', inputs.tests) || '["paused flight","credits","bin order","touch asleep","touch-edges:home touch-edges:room","account sign-in face","stuck-tab free members","deleted limits home-extras gone","landing"]') }}
+        group: ${{ fromJSON(inputs.tests && format('["{0}"]', inputs.tests) || '["paused flight","credits","bin order","touch asleep","touch-edges:home touch-edges:room","account sign-in face","stuck-tab free members","deleted limits home-extras gone","landing","connections","connections:again whatsapp"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

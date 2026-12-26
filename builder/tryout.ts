@@ -175,12 +175,14 @@ const useIt = async (compiled: Compiled, seed: ReadonlyArray<RawRow>): Promise<T
       ])
       return trash !== null || RISKY.test(`${label ?? ""} ${text}`)
     }
+    /** A field for an address gets one, or the part of the app behind it is never seen. */
+    const isForLink = (input: Locator) => input.evaluate((one) => /\b(link|url|address of a page|https?)\b/i.test(`${(one as HTMLInputElement).labels?.[0]?.textContent ?? ""} ${one.getAttribute("aria-label") ?? ""} ${one.getAttribute("placeholder") ?? ""}`), undefined, { timeout: 300 }).catch(() => false)
     /** Fills in what is empty in a sheet or on the page, and sends it. */
     const fillIn = async (within: Frame | Locator, round: number) => {
       for (const input of (await within.locator("input:visible:not([type=checkbox]), textarea:visible").all()).slice(0, 8)) {
         if (await input.inputValue({ timeout: 300 }).catch(() => "x") !== "") continue
         const [type, mode] = await Promise.all([input.getAttribute("type", { timeout: 300 }), input.getAttribute("inputmode", { timeout: 300 })]).catch(() => [null, null])
-        const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : WORDS[word++ % WORDS.length]!
+        const value = type === "date" ? "2027-01-02" : type === "time" ? "19:30" : mode === "numeric" || mode === "decimal" ? String(4 + round * 3) : await isForLink(input) ? "https://example.com/carbonara" : WORDS[word++ % WORDS.length]!
         await input.fill(value, { timeout: 700 }).then(() => { filled++ }, () => undefined)
       }
       const submit = within.locator("form button[type=submit]:visible:enabled")

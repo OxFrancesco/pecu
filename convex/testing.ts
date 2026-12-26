@@ -167,6 +167,7 @@ export const leftovers = internalQuery({
       const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
       if (app === null) continue
       left += 1 + (await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(10)).length
+      for (const table of ["photos", "reminders", "sheets"] as const) left += (await ctx.db.query(table).withIndex("by_app", (q) => q.eq("appId", app._id)).take(10)).length
     }
     return left
   }
@@ -203,5 +204,42 @@ export const lastMonth = internalMutation({
     const found = await ctx.db.query("credits").withIndex("by_who", (q) => q.eq("who", who)).unique()
     if (found !== null) await ctx.db.patch(found._id, { month: "2020-01" })
     return null
+  }
+})
+
+/** What the last email that proves an inbox carries. */
+export const lastProof = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { email }) => (await ctx.db.query("reminders").order("desc").take(30)).find((one) => one.email === email)?.secret ?? null
+})
+
+/** How many photos and reminders there are at all, also of apps that are gone. */
+export const kept = internalQuery({
+  args: {},
+  returns: v.object({ photos: v.number(), reminders: v.number(), connections: v.array(v.object({ account: v.string(), on: v.boolean() })) }),
+  handler: async (ctx) => ({
+    photos: (await ctx.db.query("photos").take(200)).length, reminders: (await ctx.db.query("reminders").take(200)).length,
+    connections: (await ctx.db.query("connections").take(200)).map(({ account, on }) => ({ account, on }))
+  })
+})
+
+/** Sends a reminder now. */
+export const remindNow = internalMutation({
+  args: { code: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { code }) => {
+    const reminder = await ctx.db.query("reminders").withIndex("by_code", (q) => q.eq("code", code)).unique()
+    if (reminder !== null) await ctx.scheduler.runAfter(0, internal.reminders.send, { id: reminder._id })
+    return null
+  }
+})
+
+export const rowsOf = internalQuery({
+  args: { slug: v.string() },
+  returns: v.array(v.object({ table: v.string(), data: v.any() })),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    return app === null ? [] : (await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(200)).map(({ data, table }) => ({ table, data }))
   }
 })

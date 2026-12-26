@@ -24,5 +24,17 @@ export const limits = new RateLimiter(components.rateLimiter, {
   // It fills up again by the minute, so nobody can use it up for the day.
   demoEveryone: { kind: "token bucket", rate: 6000, period: RATE_HOUR, capacity: 2000, shards: 4 },
   live: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 15 },
-  join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 }
+  join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
+  // Reading a link costs a credit at Firecrawl and a little at the model.
+  linkPerPerson: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
+  linkEveryone: { kind: "fixed window", rate: 400, period: RATE_DAY },
+  // Each search for a place is about 3 cents off a balance somebody has to fill up: `PECU_PLACES_A_DAY` when that is larger.
+  placesPerPerson: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
+  placesEveryone: { kind: "fixed window", rate: Number(process.env.PECU_PLACES_A_DAY ?? 30), period: RATE_DAY },
+  photo: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 30 },
+  connect: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 8 },
+  // Requests to people's own accounts. Composio's free plan has 20,000 a month.
+  accountPerPerson: { kind: "token bucket", rate: 200, period: RATE_HOUR, capacity: 200 },
+  accountEveryone: { kind: "fixed window", rate: Number(process.env.PECU_ACCOUNT_CALLS_A_DAY ?? 640), period: RATE_DAY },
+  remind: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 }
 })

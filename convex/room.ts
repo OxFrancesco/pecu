@@ -5,6 +5,7 @@ import { jsonBytes } from "../shared/plain"
 import { deviceMember, isOwner, isPass, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
 import { claimDevice } from "./apps"
 import { limits } from "./limits"
+import { touch } from "./sheets"
 
 const person = v.object({ id: v.string(), name: v.string() })
 
@@ -210,6 +211,7 @@ export const write = mutation({
     if (app === null || me === null) throw sorry("Join first.")
     if (!(await limits.limit(ctx, "write", { key: me._id })).ok) throw sorry("Slow down a little.")
     if (op.id.length > 200 || op.table.length > 60) throw sorry("That couldn't be saved.")
+    await touch(ctx, app._id)
     const row = await ctx.db.query("rows").withIndex("by_app_rid", (q) => q.eq("appId", app._id).eq("rid", op.id)).unique()
     if (op.kind === "remove") {
       if (row !== null) {

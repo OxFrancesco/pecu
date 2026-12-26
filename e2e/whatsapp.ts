@@ -185,6 +185,38 @@ try {
   await cy.fromPhoton({ type: "attachment", attachmentId: id("att") })
   check("a file is turned down without a long wait", await until(() => cy.told().length > files) && performance.now() - at < 4500)
 
+  // Fay is in an app and wants a reminder. The message that is already typed for her turns it on, and says who she is.
+  const { slug: match } = JSON.parse(await convex("run", "testing:plant", JSON.stringify({ title: "Padel", js: "", css: "" })))
+  const device = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("hex")
+  const tell = async (path: string, args: object) => {
+    const said = await fetch(`${process.env.VITE_CONVEX_URL}/api/mutation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, args, format: "json" }) }).then((answer) => answer.json() as any)
+    return said.status === "success" ? said.value : said.errorData ?? said.errorMessage
+  }
+  await tell("room:join", { slug: match, key: device, name: "Fay" })
+  const soon = new Date(Date.now() + 3 * 3_600_000)
+  const [day, time] = [soon.toISOString().slice(0, 10), soon.toISOString().slice(11, 16)]
+  const wanted = { slug: match, key: device, text: "Padel tonight, see evil.example.com/x or https://evil.example", day, time, at: soon.getTime() }
+  const { chat, code } = await tell("reminders:ask", wanted)
+  check("within a day it can come on WhatsApp", chat === true && /^[a-z0-9]{10}$/.test(code), code)
+  const late = new Date(Date.now() + 3 * 86_400_000)
+  const fay = person(`1555${RUN}6`)
+  await fay.fromMeta({ id: `wamid.f0.${RUN}`, type: "text", text: { body: `Remind me ${"x".repeat(10)}` } })
+  await fay.fromPhoton(text(`Remind me ${"x".repeat(10)}`))
+  check("a code nobody made sets nothing", await until(() => fay.told().includes(COPY.remind.lapsed)), fay.told().join())
+  const decided = asked.length
+  await fay.fromMeta({ id: `wamid.f1.${RUN}`, type: "text", text: { body: `Remind me ${code}` } })
+  await fay.fromPhoton(text(`Remind me ${code}`))
+  check("her message turns it on", await until(() => fay.told().some((said) => said === COPY.remind.set("Padel tonight, see or", `${day} ${time}`))), fay.told().join())
+  check("no model reads it, and no link an app wrote is in it", asked.length === decided && !fay.told().join().includes("evil"))
+  await convex("run", "testing:remindNow", JSON.stringify({ code }))
+  check("the reminder comes with the way into the app", await until(() => fay.got().some((one) => one.interactive?.action?.parameters?.url?.endsWith(`/a/${match}`))), JSON.stringify(fay.got().at(-1)?.interactive))
+  await convex("run", "testing:remindNow", JSON.stringify({ code }))
+  await Bun.sleep(800)
+  check("once", fay.got().filter((one) => one.interactive?.type === "cta_url").length === 1)
+  const far = await tell("reminders:ask", { ...wanted, day: late.toISOString().slice(0, 10), time: late.toISOString().slice(11, 16), at: late.getTime() })
+  check("three days ahead WhatsApp isn't offered", far.chat === false)
+  check("nor anything that has passed", await tell("reminders:ask", { ...wanted, at: Date.now() - 1000 }) === COPY.remind.past)
+
   // Meta doesn't answer. Photon still does.
   metaDown = true
   await di.fromMeta({ id: `wamid.d1.${RUN}`, type: "text", text: { body: "word" } })

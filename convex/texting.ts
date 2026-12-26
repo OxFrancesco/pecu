@@ -7,6 +7,7 @@ import { internalAction } from "./_generated/server"
 import { isPaused } from "./lib"
 import { ask, type Part } from "./model"
 import { photon } from "./photon"
+import { reminderCode } from "../shared/whatsapp"
 import { report } from "./report"
 import { enabled, hearAndSee, IDEAS, react, sayWithCard, type Shown } from "./whatsapp"
 
@@ -64,6 +65,14 @@ export const respond = internalAction({
     // Over the limit it stays quiet: an answer to every text would be a cost too.
     if (!await ctx.runMutation(internal.apps.mayText, { spaceId })) {
       await photon.completeTurn(ctx, args)
+      return null
+    }
+    // Someone in an app wants to be reminded, and this is how Pecu gets to know their number.
+    const code = reminderCode(typed)
+    if (code !== null) {
+      // The reminder finds its way back to them by this.
+      await meet()
+      await reply(await ctx.runMutation(internal.reminders.fromChat, { code, spaceId }))
       return null
     }
     try {

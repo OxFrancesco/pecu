@@ -7,6 +7,9 @@ export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.l
 /** The visitor's own screen on the landing page, or the other one. */
 export const side = v.union(v.literal("mine"), v.literal("theirs"))
 
+/** Accounts elsewhere that people connect: shared/ask.ts. */
+export const accountApp = v.union(v.literal("googlecalendar"), v.literal("googledrive"), v.literal("splitwise"))
+
 export default defineSchema({
   /** Someone who signed in, with a passkey or a link by email. Convex Auth keeps those; this keeps their plan. */
   users: defineTable({
@@ -146,5 +149,54 @@ export default defineSchema({
     by: v.id("members"),
     byName: v.string(),
     at: v.number()
-  }).index("by_app_rid", ["appId", "rid"]).index("by_app_at", ["appId", "at"])
+  }).index("by_app_rid", ["appId", "rid"]).index("by_app_at", ["appId", "at"]),
+
+  /** Someone's own account elsewhere. The key to it is at Composio, and `account` is only its name there. */
+  connections: defineTable({
+    userId: v.id("users"),
+    app: accountApp,
+    account: v.string(),
+    /** False until they are back from signing in there. */
+    on: v.boolean()
+  }).index("by_user", ["userId"]).index("by_account", ["account"]),
+
+  /** Photos in an app. They go when it does. */
+  photos: defineTable({
+    appId: v.id("apps"),
+    by: v.id("members"),
+    file: v.id("_storage")
+  }).index("by_app", ["appId"]),
+
+  /** The sheet in its maker's Drive that an app's data goes to. Apart from `apps`, so filling it is no news to anyone inside. */
+  sheets: defineTable({
+    appId: v.id("apps"),
+    userId: v.id("users"),
+    spreadsheet: v.string(),
+    url: v.string(),
+    zone: v.string(),
+    tabs: v.array(v.string()),
+    /** It couldn't be filled any more. */
+    stopped: v.boolean(),
+    /** The next filling is on its way. */
+    coming: v.boolean()
+  }).index("by_app", ["appId"]).index("by_user", ["userId"]),
+
+  /** What someone wants to be reminded of. Gone once it is sent, with where it was sent to. */
+  reminders: defineTable({
+    appId: v.id("apps"),
+    by: v.id("members"),
+    text: v.string(),
+    /** The day and time on their own clock, for reading, and the moment it is. */
+    when: v.string(),
+    at: v.number(),
+    /** What their WhatsApp message carries. */
+    code: v.string(),
+    /** What only the email to them carries. */
+    secret: v.optional(v.string()),
+    spaceId: v.optional(v.string()),
+    email: v.optional(v.string()),
+    /** They said where to, from that place itself. */
+    set: v.boolean(),
+    job: v.optional(v.id("_scheduled_functions"))
+  }).index("by_code", ["code"]).index("by_secret", ["secret"]).index("by_app", ["appId"]).index("by_member", ["by"])
 })

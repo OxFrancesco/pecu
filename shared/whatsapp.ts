@@ -9,6 +9,10 @@ const clean = (text: string) => Array.from(text.trim().replace(/\p{Surrogate}/gu
 /** Opens the chat with Pecu, with what was typed on the page already in it. */
 export const whatsappLink = (text: string) => `https://wa.me/${NUMBER}?text=${encodeURIComponent(clean(text))}`
 
+/** What someone sends Pecu to be reminded there, from a link with it already typed. */
+export const reminderWords = (code: string) => `Remind me ${code}`
+export const reminderCode = (typed: string): string | null => /^\s*remind me ([a-z0-9]{10})\s*$/i.exec(typed)?.[1]?.toLowerCase() ?? null
+
 /** The link as a QR code: one path on a grid of `size`, with the quiet edge that cameras need. */
 export const whatsappCode = (text: string): { readonly size: number; readonly path: string } => {
   const code = qrcode(0, "L")
