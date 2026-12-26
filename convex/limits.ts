@@ -33,7 +33,8 @@ export const limits = new RateLimiter(components.rateLimiter, {
   placesEveryone: { kind: "fixed window", rate: Number(process.env.PECU_PLACES_A_DAY ?? 30), period: RATE_DAY },
   placesPerApp: { kind: "fixed window", rate: 12, period: RATE_DAY },
   photo: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 30 },
-  connect: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 8 },
+  // Going there and coming back count as one each.
+  connect: { kind: "token bucket", rate: 40, period: RATE_HOUR, capacity: 24 },
   // Requests to people's own accounts. Composio's free plan has 20,000 a month.
   accountPerPerson: { kind: "token bucket", rate: 90, period: RATE_HOUR, capacity: 170 },
   accountDayPerPerson: { kind: "fixed window", rate: 260, period: RATE_DAY },
