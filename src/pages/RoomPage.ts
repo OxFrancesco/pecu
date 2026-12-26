@@ -533,7 +533,7 @@ export const RoomPage = RoomDef.make({
     JoinedInside: ($) => $.evolve({ busy: false }).run(WaitForRoom.make()),
     FailedInside: ($, { reason }) => $.evolve({ busy: false, asking: false, held: () => null, notice: reason, noticed: true }),
     PassedJoin: ($) => $.evolve({ held: () => null }),
-    ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true }),
+    ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true, held: () => roomOf($.queries.room)?.me ?? null }),
     ClickedStopSheet: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "stopSheet" })),
     Ticked: ($, { now }) => $.evolve({ now })
   },
