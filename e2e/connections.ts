@@ -117,7 +117,8 @@ if (!compiled.ok) throw new Error(compiled.errors.join("\n"))
 const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex")
 const { slug } = await run("testing:plant", { title: "Padel night", art: "tennis", key, ...compiled.value })
 
-const ada = await phone("Ada", { video: `${shots}/video` })
+// With FILM=1 there is a video of her phone. That needs Playwright's own ffmpeg.
+const ada = await phone("Ada", process.env.FILM === "1" ? { video: `${shots}/video` } : {})
 const grace = await phone("Grace")
 // Not in the app's own frame, which has no storage.
 await ada.context.addInitScript((key) => { if (globalThis === globalThis.top && localStorage.getItem("pecu.key") === null) localStorage.setItem("pecu.key", key) }, key)

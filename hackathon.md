@@ -8,17 +8,19 @@
 - **Frontend:** Convex static hosting
 - **Convex deployment:** https://decisive-stoat-889.convex.cloud
 - **Components:** @convex-dev/static-hosting, @convex-dev/rate-limiter, @photon-ai/convex, @convex-dev/auth (core, passkey, username, email)
-- **Partner stack:** convex, photon, sentry, instabox
+- **Partner stack:** convex, photon, sentry, instabox, composio, firecrawl
 - **Convex features:** schema, indexes, queries, mutations, internal functions, actions, HTTP actions, scheduled functions, file storage, realtime subscriptions, auth, environment-backed HTTP webhooks
 - **Auth:** passkeys and email links through Convex Auth
 - **AI models:** deepseek/deepseek-v4.1-flash through the "latest" tag on OpenRouter
 - **Started:** 2026-12-23T16:33:21Z
-- **Last updated:** 2026-12-24T22:11:00Z
+- **Last updated:** 2026-12-27T00:40:00Z
 
 ## Partner evidence
 
 - **Convex:** schema, live rooms, signed tickets and saved results for live games, model-driven playtesting, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/playtest.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
-- **Photon:** text a request and get the link back, through the Photon component and its signed webhook (`convex/photon.ts`, `convex/texting.ts`, `convex/http.ts`)
+- **Composio:** people connect Google Calendar, Google Drive and Splitwise once and use them from any app, after they say yes on Pecu's own panel. Apps add events, read busy times, save photo albums, fill a live Google Sheet, send a bill to a Splitwise group and search Google Maps (`convex/composio.ts`, `convex/connections.ts`, `convex/doing.ts`, `convex/sheets.ts`, `src/parts/AskSheet.ts`)
+- **Firecrawl:** reads a page someone pasted the link of, and DeepSeek Flash picks out what the app asked for, such as the ingredients of a recipe (`convex/links.ts`, `runtime/asks.ts`)
+- **Photon:** text a request and get the link back, and reminders on WhatsApp, through the Photon component and its signed webhook (`convex/photon.ts`, `convex/texting.ts`, `convex/http.ts`)
 - **Sentry:** crashes from the site, the generated apps and the build jobs (`src/main.ts`, `src/RunApp.ts`, `convex/report.ts`)
 - **Instabox:** the machine that typechecks every generated app, runs fixed checks in Chromium on phone and foldable screens under the real save limits, plays whole game matches, runs the browser during model playtesting and draws the link preview cards; Convex calls it at `INSTABOX_BUILDER_URL` (`builder/server.ts`, `builder/compile.ts`, `builder/house.ts`, `builder/tryout.ts`, `builder/play.ts`, `builder/card.ts`, `builder/setup.sh`, `convex/build.ts`, `convex/playtest.ts`, `convex/preview.ts`)
 
@@ -126,3 +128,16 @@ folded paper (`src/tier.ts`): three folds for Free, one per kept app from 4 to 8
 for Pay as you go, a moving six-fold accordion for Up to 6 apps, and a turning
 ten-point rosette for Up to 10 apps. Stripe returns people to `/plan`.
 `e2e/account.ts` checks every plan.
+
+### 2026-12-27 - connections
+Apps can now ask Pecu for things they can't do inside their sandbox
+(`runtime/asks.ts`, `src/RunApp.ts`). They read a pasted link through Firecrawl,
+search Google Maps, and take photos, which the phone shrinks before Convex
+stores them (`convex/links.ts`, `runtime/photos.ts`, `convex/photos.ts`). People
+connect Google Calendar, Google Drive and Splitwise through Composio
+(`convex/connections.ts`). Pecu shows what will happen on its own panel, and
+nothing happens until the person presses the button (`src/parts/AskSheet.ts`,
+`convex/doing.ts`). An app's maker can have its data fill a Google Sheet
+(`convex/sheets.ts`). Reminders arrive on WhatsApp within a day, or by email
+(`convex/reminders.ts`). The guide tells the model when each one belongs in an
+app (`shared/guide.ts`). `e2e/connections.ts` runs all of it on two phones.
