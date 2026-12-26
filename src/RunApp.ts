@@ -3,7 +3,7 @@ import { Mount } from "@effect/ui"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
 import { artFile, artOf } from "../shared/art.ts"
-import { type Ask, readAsk } from "../shared/ask.ts"
+import { addressIn, type Ask, readAsk } from "../shared/ask.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
 import { type Answer, keepAnswer } from "./asks.ts"
 import { Backend, Refused } from "./Backend.ts"
@@ -34,6 +34,8 @@ export type RunResult =
   | { readonly kind: "shown" }
   /** The app wants something that the person has to agree to. `answerAsk` tells it what came of it. */
   | { readonly kind: "asked"; readonly id: number; readonly ask: Ask }
+  /** It has a page read. That is a way out of the app, so its person sees which one. */
+  | { readonly kind: "reading"; readonly site: string }
 
 /**
  * Runs a generated app in a sandboxed frame inside `node`. The frame has no network and no access to this page: rows go in
@@ -134,6 +136,8 @@ export const RunApp = Mount.makeStream(
           // A new version that still loads behind this one may only fetch the photos it shows.
           if (frame !== current && current !== undefined && what !== "photoFile") return answer({ ok: false, why: "" })
           const work = quiet(what, input)
+          const url = what === "link" ? addressIn(String((input as { url?: unknown } | null)?.url ?? "")) : null
+          if (url !== null) Queue.offerUnsafe(queue, { kind: "reading", site: new URL(url).hostname.replace(/^www\./, "") })
           if (work !== null) return void Effect.runFork(work.pipe(Effect.match({ onSuccess: (value) => answer({ ok: true, value }), onFailure: ({ reason }) => answer({ ok: false, why: reason }) })))
           const ask = readAsk(what, input)
           if (ask === null) return answer({ ok: false, why: "" })

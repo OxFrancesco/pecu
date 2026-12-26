@@ -20,8 +20,9 @@ export const mayLook = internalMutation({
   handler: async (ctx, { slug, key, what }) => {
     const app = await liveApp(ctx, slug)
     const me = app === null ? null : await memberOf(ctx, app, await whoIs(ctx, key))
-    if (me === null) throw sorry("Join first.")
+    if (app === null || me === null) throw sorry("Join first.")
     if (!(await limits.limit(ctx, what === "link" ? "linkPerPerson" : "placesPerPerson", { key: me._id })).ok) throw sorry("Slow down a little.")
+    if (what === "places" && !(await limits.limit(ctx, "placesPerApp", { key: app._id })).ok) throw sorry(COPY.connect.noPlaces)
     // Places cost money each time, so there are far fewer of them.
     if (!(await limits.limit(ctx, what === "link" ? "linkEveryone" : "placesEveryone")).ok) throw sorry(what === "link" ? COPY.connect.noLink : COPY.connect.noPlaces)
     return null

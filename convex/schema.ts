@@ -156,6 +156,8 @@ export default defineSchema({
     userId: v.id("users"),
     app: accountApp,
     account: v.string(),
+    /** What only the way back from there carries. */
+    secret: v.string(),
     /** False until they are back from signing in there. */
     on: v.boolean()
   }).index("by_user", ["userId"]).index("by_account", ["account"]),
@@ -174,11 +176,16 @@ export default defineSchema({
     spreadsheet: v.string(),
     url: v.string(),
     zone: v.string(),
-    tabs: v.array(v.string()),
+    /** Its tabs, with how much of each was filled last, so that what is gone since can be emptied. */
+    tabs: v.array(v.object({ name: v.string(), rows: v.number(), columns: v.number() })),
     /** It couldn't be filled any more. */
     stopped: v.boolean(),
-    /** The next filling is on its way. */
-    coming: v.boolean()
+    /** Until when a filling is on its way or at work. One that broke off is over by itself then. */
+    busyUntil: v.number(),
+    /** Something changed while it was filled. */
+    again: v.boolean(),
+    /** How often in a row it went wrong. */
+    tries: v.number()
   }).index("by_app", ["appId"]).index("by_user", ["userId"]),
 
   /** What someone wants to be reminded of. Gone once it is sent, with where it was sent to. */

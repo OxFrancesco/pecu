@@ -3,7 +3,7 @@ import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { action, internalAction, internalMutation, internalQuery, mutation, type MutationCtx, query } from "./_generated/server"
-import { type Holder, Lost, must, request } from "./composio"
+import { Failed, type Holder, Lost, must } from "./composio"
 import { using } from "./connections"
 import { isOwner, liveApp, MAX_MEMBERS, MAX_ROWS, NEVER, ownedApp, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
@@ -17,14 +17,23 @@ const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 /** People tick several things in a row, and each of them would be a request. */
 const SOON = Number(process.env.PECU_SHEET_WAIT ?? 12_000)
 
+/** One filling takes seconds. One that broke off halfway is forgotten after this. */
+const LONGEST = 5 * 60_000
+
 const sheetOf = (ctx: MutationCtx, appId: Id<"apps">) => ctx.db.query("sheets").withIndex("by_app", (q) => q.eq("appId", appId)).unique()
+
+/** The next filling, and never two at once: an older one that is slow would land on top of a newer one. */
+const fillIn = async (ctx: MutationCtx, id: Id<"sheets">, wait: number) => {
+  await ctx.db.patch(id, { busyUntil: Date.now() + wait + LONGEST, again: false })
+  await ctx.scheduler.runAfter(wait, internal.sheets.fill, { id })
+}
 
 /** Called after each write in an app. Costs one small read where there is no sheet. */
 export const touch = async (ctx: MutationCtx, appId: Id<"apps">) => {
   const sheet = await sheetOf(ctx, appId)
-  if (sheet === null || sheet.stopped || sheet.coming) return
-  await ctx.db.patch(sheet._id, { coming: true })
-  await ctx.scheduler.runAfter(SOON, internal.sheets.fill, { id: sheet._id })
+  if (sheet === null || sheet.stopped) return
+  if (sheet.busyUntil < Date.now()) await fillIn(ctx, sheet._id, SOON)
+  else if (!sheet.again) await ctx.db.patch(sheet._id, { again: true })
 }
 
 export const mine = query({
@@ -68,7 +77,7 @@ export const begun = internalMutation({
   handler: async (ctx, { appId, user, ...sheet }) => {
     const old = await sheetOf(ctx, appId)
     if (old !== null) await ctx.db.delete(old._id)
-    return await ctx.db.insert("sheets", { appId, userId: user, ...sheet, tabs: [], stopped: false, coming: true })
+    return await ctx.db.insert("sheets", { appId, userId: user, ...sheet, tabs: [], stopped: false, busyUntil: Date.now() + LONGEST, again: false, tries: 0 })
   }
 })
 
@@ -83,27 +92,34 @@ export const stop = mutation({
   }
 })
 
-/** Everything for one filling. From here on a new write asks for the next one. */
+/** Everything for one filling. */
 export const take = internalMutation({
   args: { id: v.id("sheets") },
   returns: v.any(),
   handler: async (ctx, { id }) => {
     const sheet = await ctx.db.get(id)
-    const app = sheet === null ? null : await ctx.db.get(sheet.appId)
-    if (sheet === null || app === null || sheet.stopped || app.expiresAt <= Date.now()) return null
-    if (!(await limits.limit(ctx, "accountEveryone", { count: 2 })).ok) {
+    if (sheet === null || sheet.stopped) return null
+    const app = await ctx.db.get(sheet.appId)
+    if (app === null || app.expiresAt <= Date.now()) {
+      // Deleted. When its maker puts it back, the next write fills it again.
+      await ctx.db.patch(id, { busyUntil: 0, again: false })
+      return null
+    }
+    const own = await limits.limit(ctx, "sheetFill", { key: id })
+    if (!own.ok || !(await limits.limit(ctx, "sheetDay", { key: id })).ok || !(await limits.limit(ctx, "accountEveryone", { count: 1 })).ok) {
       // Later, not never.
-      await ctx.scheduler.runAfter(30 * 60_000, internal.sheets.fill, { id })
+      await fillIn(ctx, id, own.ok ? 30 * 60_000 : Math.max(SOON, own.retryAfter ?? 0))
       return null
     }
     // It is its maker's account, and only while it is their app.
     const connection = app.ownerId !== sheet.userId ? undefined
       : (await ctx.db.query("connections").withIndex("by_user", (q) => q.eq("userId", sheet.userId)).take(50)).find((one) => one.app === "googledrive" && one.on)
     if (connection === undefined) {
-      await ctx.db.patch(id, { stopped: true, coming: false })
+      await ctx.db.patch(id, { stopped: true })
       return null
     }
-    await ctx.db.patch(id, { coming: false })
+    // What is written from here on isn't in this one.
+    await ctx.db.patch(id, { busyUntil: Date.now() + LONGEST, again: false })
     const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(MAX_ROWS)
     const members = await ctx.db.query("members").withIndex("by_app", (q) => q.eq("appId", app._id)).take(MAX_MEMBERS)
     return {
@@ -116,59 +132,93 @@ export const take = internalMutation({
 
 const quoted = (tab: string) => `'${tab.replaceAll("'", "''")}'`
 
+type Tabs = Doc<"sheets">["tabs"]
+interface Job {
+  readonly sheet: Doc<"sheets">
+  readonly holder: Holder
+  readonly rows: Parameters<typeof tablesOf>[0]
+  readonly people: Parameters<typeof tablesOf>[1]
+}
+
+/** Writes every table to its tab in one request, over what was there. Nothing is ever emptied first, so a failure leaves the sheet as it was. */
+const write = async ({ holder, people, rows, sheet }: Job, known: Tabs): Promise<Tabs> => {
+  const at = `${SHEETS}/${sheet.spreadsheet}`
+  const tables = tablesOf(rows, people, sheet.zone)
+  const fresh = tables.map((table) => table.name).filter((name) => !known.some((tab) => tab.name === name))
+  if (fresh.length > 0) {
+    await must(holder, "POST", `${at}:batchUpdate`, {
+      // A new spreadsheet comes with one tab, which becomes the first table's.
+      json: { requests: fresh.map((title, place) => place === 0 && sheet.tabs.length === 0
+        ? { updateSheetProperties: { properties: { sheetId: 0, title, gridProperties: { frozenRowCount: 1 } }, fields: "title,gridProperties.frozenRowCount" } }
+        : { addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } } }) }
+    })
+  }
+  const all = [...known, ...fresh.map((name) => ({ name, rows: 0, columns: 0 }))].map((tab) => {
+    const values = tables.find((table) => table.name === tab.name)?.values ?? []
+    return { tab, values, rows: values.length, columns: values[0]?.length ?? 0 }
+  })
+  // As far as it was filled before, what isn't there any more is written over with nothing.
+  const data = all.map(({ tab, values, rows, columns }) => ({
+    range: `${quoted(tab.name)}!A1`,
+    values: Array.from({ length: Math.max(rows, tab.rows) }, (_, row) => Array.from({ length: Math.max(columns, tab.columns) }, (_, column) => values[row]?.[column] ?? ""))
+  })).filter((one) => one.values.length > 0)
+  // RAW: what someone typed is never taken for a formula.
+  if (data.length > 0) await must(holder, "POST", `${at}/values:batchUpdate`, { json: { valueInputOption: "RAW", data } })
+  return all.map(({ tab, rows, columns }) => ({ name: tab.name, rows, columns }))
+}
+
 export const fill = internalAction({
   args: { id: v.id("sheets") },
   returns: v.null(),
   handler: async (ctx, { id }): Promise<null> => {
-    const job: { sheet: Doc<"sheets">; holder: Holder; rows: Parameters<typeof tablesOf>[0]; people: Parameters<typeof tablesOf>[1] } | null = await ctx.runMutation(internal.sheets.take, { id })
+    const job: Job | null = await ctx.runMutation(internal.sheets.take, { id })
     if (job === null) return null
-    const { holder, people, rows, sheet } = job
+    const { holder, sheet } = job
     try {
-      const tables = tablesOf(rows, people, sheet.zone)
-      const fresh = tables.map((table) => table.name).filter((name) => !sheet.tabs.includes(name))
-      if (fresh.length > 0) {
-        await must(holder, "POST", `${SHEETS}/${sheet.spreadsheet}:batchUpdate`, {
-          // A new spreadsheet comes with one tab, which becomes the first table's.
-          json: { requests: fresh.map((title, at) => at === 0 && sheet.tabs.length === 0
-            ? { updateSheetProperties: { properties: { sheetId: 0, title, gridProperties: { frozenRowCount: 1 } }, fields: "title,gridProperties.frozenRowCount" } }
-            : { addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } } }) }
-        }).catch(async (error) => {
-          // Two fillings at once can both want the same tab. It is there, which is what matters.
-          const { data } = await request(holder, "GET", `${SHEETS}/${sheet.spreadsheet}?fields=sheets.properties.title`)
-          const there = new Set([data?.sheets ?? []].flat().map((one: any) => one?.properties?.title))
-          if (!fresh.every((name) => there.has(name))) throw error
-        })
-        await ctx.runMutation(internal.sheets.hasTabs, { id, tabs: [...sheet.tabs, ...fresh] })
-      }
-      const tabs = [...new Set([...sheet.tabs, ...fresh])]
-      if (tabs.length > 0) {
-        await must(holder, "POST", `${SHEETS}/${sheet.spreadsheet}/values:batchClear`, { json: { ranges: tabs.map(quoted) } })
-        // RAW: what someone typed is never taken for a formula.
-        if (tables.length > 0) await must(holder, "POST", `${SHEETS}/${sheet.spreadsheet}/values:batchUpdate`, { json: { valueInputOption: "RAW", data: tables.map((table) => ({ range: `${quoted(table.name)}!A1`, values: table.values })) } })
-      }
+      const tabs = await write(job, sheet.tabs).catch(async (error: unknown) => {
+        if (!(error instanceof Failed) || error.status !== 400) throw error
+        // They renamed or removed a tab, or one was made and nobody heard. Only the ones that are there count.
+        const found = await must(holder, "GET", `${SHEETS}/${sheet.spreadsheet}?fields=sheets.properties.title`)
+        const there = [found?.sheets ?? []].flat().map((one: any) => String(one?.properties?.title ?? ""))
+        const names = tablesOf(job.rows, job.people, sheet.zone).map((table) => table.name)
+        const known = there.filter((name) => names.includes(name) || sheet.tabs.some((tab) => tab.name === name))
+        return await write({ ...job, sheet: { ...sheet, tabs: [{ name: "", rows: 0, columns: 0 }] } }, known.map((name) => sheet.tabs.find((tab) => tab.name === name) ?? { name, rows: 0, columns: 0 }))
+      })
+      await ctx.runMutation(internal.sheets.filled, { id, tabs })
     } catch (error) {
-      // Deleted in Drive, or no longer allowed. The app goes on without it, and its maker sees that it stopped.
-      await ctx.runMutation(internal.sheets.halt, { id })
-      if (!(error instanceof Lost)) await report("SheetStopped", { where: "sheets" })
+      // Deleted in Drive, or no longer allowed. Anything else may be over in a minute.
+      const gone = error instanceof Lost || (error instanceof Failed && [403, 404, 410].includes(error.status))
+      if (await ctx.runMutation(internal.sheets.wentWrong, { id, gone })) await report("SheetStopped", { where: "sheets", gone: String(gone) })
     }
     return null
   }
 })
 
-export const hasTabs = internalMutation({
-  args: { id: v.id("sheets"), tabs: v.array(v.string()) },
+export const filled = internalMutation({
+  args: { id: v.id("sheets"), tabs: v.array(v.object({ name: v.string(), rows: v.number(), columns: v.number() })) },
   returns: v.null(),
   handler: async (ctx, { id, tabs }) => {
-    if (await ctx.db.get(id) !== null) await ctx.db.patch(id, { tabs })
+    const sheet = await ctx.db.get(id)
+    if (sheet === null) return null
+    await ctx.db.patch(id, { tabs, tries: 0, busyUntil: 0 })
+    if (sheet.again) await fillIn(ctx, id, SOON)
     return null
   }
 })
 
-export const halt = internalMutation({
-  args: { id: v.id("sheets") },
-  returns: v.null(),
-  handler: async (ctx, { id }) => {
-    if (await ctx.db.get(id) !== null) await ctx.db.patch(id, { stopped: true, coming: false })
-    return null
+/** Tries again a few times over some hours, and then stops. True when it stopped: the app goes on without it, and its maker sees that. */
+export const wentWrong = internalMutation({
+  args: { id: v.id("sheets"), gone: v.boolean() },
+  returns: v.boolean(),
+  handler: async (ctx, { id, gone }) => {
+    const sheet = await ctx.db.get(id)
+    if (sheet === null || sheet.stopped) return false
+    if (gone || sheet.tries >= 5) {
+      await ctx.db.patch(id, { stopped: true, busyUntil: 0 })
+      return true
+    }
+    await fillIn(ctx, id, 60_000 * 4 ** sheet.tries)
+    await ctx.db.patch(id, { tries: sheet.tries + 1 })
+    return false
   }
 })

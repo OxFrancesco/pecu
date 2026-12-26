@@ -8,6 +8,8 @@ import { browser, check, finish, phone, picture, problems, site } from "./lib.ts
 const out = "test-output/home-extras"
 await mkdir(out, { recursive: true })
 const wish = "Who's bringing what & when? 5 of us"
+/** Every one of them is to be seen. */
+const ALL = PARTNERS.map(() => "1").join()
 const moving = "document.querySelectorAll('.partners > a[data-waving]').length"
 const shown = "[...document.querySelectorAll('.partners > a > svg')].map((svg) => getComputedStyle(svg).opacity).join()"
 
@@ -36,7 +38,7 @@ const onPhone = async () => {
   await page.waitForTimeout(700)
   check("a wave goes through the logos after they land", Number(await page.evaluate(moving)) > 0)
   await page.waitForFunction(`${moving} === 0`, undefined, { timeout: 8000 })
-  check("then all four are there and nothing moves", await page.evaluate(shown) === "1,1,1,1", String(await page.evaluate(shown)))
+  check("then all of them are there and nothing moves", await page.evaluate(shown) === ALL, String(await page.evaluate(shown)))
   const links = await page.locator(".partners > a").evaluateAll((all) => all.map((one) => `${one.getAttribute("aria-label")} ${one.getAttribute("href")}`))
   check("each goes to its own site", links.join() === PARTNERS.map(({ name, link }) => `${name} ${link}`).join())
   // Turned on its side while a wave is on: nothing may stay hidden.
@@ -44,12 +46,16 @@ const onPhone = async () => {
   await page.waitForTimeout(150)
   await page.setViewportSize({ width: 780, height: 390 })
   await page.waitForTimeout(500)
-  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === "1,1,1,1" && await page.evaluate(moving) === 0)
+  check("turning the phone mid-wave leaves the logos in place", await page.evaluate(shown) === ALL && await page.evaluate(moving) === 0)
   for (const width of [280, 320, 360]) {
     await page.setViewportSize({ width, height: 700 })
     await page.waitForTimeout(250)
-    const gaps = await page.locator(".partners > a > svg").evaluateAll((all) => all.slice(1).map((one, at) => Math.round(one.getBoundingClientRect().left - all[at]!.getBoundingClientRect().right)))
-    check(`the logos fit at ${width}`, (width === 280 || gaps.every((gap) => gap >= 6)) && !await page.evaluate("document.documentElement.scrollWidth > innerWidth"), gaps.join(", "))
+    const gaps = await page.locator(".partners > a > svg").evaluateAll((all) => all.slice(1).flatMap((one, at) => {
+      // A phone has them in two rows.
+      const [before, now] = [all[at]!.getBoundingClientRect(), one.getBoundingClientRect()]
+      return now.top >= before.bottom ? [] : [Math.round(now.left - before.right)]
+    }))
+    check(`the logos fit at ${width}`, gaps.length === PARTNERS.length - 2 && (width === 280 || gaps.every((gap) => gap >= 6)) && !await page.evaluate("document.documentElement.scrollWidth > innerWidth"), gaps.join(", "))
   }
 }
 
@@ -81,7 +87,7 @@ const midway = async () => {
   await page.waitForFunction(`${moving} > 0`, undefined, { timeout: 6000 })
   await page.emulateMedia({ colorScheme: "dark" })
   await page.waitForTimeout(150)
-  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === "1,1,1,1")
+  check("another theme mid-wave shows the plain logos", await page.evaluate(moving) === 0 && await page.evaluate(shown) === ALL)
   await page.locator(".partners > a").last().hover()
   await page.waitForTimeout(900)
   check("pointing at one still starts a wave", await page.evaluate(moving) === 1)
@@ -101,7 +107,7 @@ const calmly = async () => {
   await page.goto(site)
   await page.locator(".partners[data-landed]").waitFor()
   await page.waitForTimeout(400)
-  check("with less motion the logos are just there", await page.evaluate(shown) === "1,1,1,1" && await page.locator(".partners-dots").count() === 0)
+  check("with less motion the logos are just there", await page.evaluate(shown) === ALL && await page.locator(".partners-dots").count() === 0)
 }
 
 /** A second visit: the cards come from this device before the server says anything, and the server has the last word. */

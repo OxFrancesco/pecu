@@ -4,7 +4,7 @@ import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { action, type ActionCtx, internalQuery } from "./_generated/server"
-import { type Holder, must, request } from "./composio"
+import { Failed, type Holder, must, request } from "./composio"
 import { using } from "./connections"
 import { sorry } from "./lib"
 
@@ -62,7 +62,7 @@ export const calendar = action({
       const { status } = await request(holder, "POST", CALENDAR, { json: { id, ...body } })
       // It is there already, or was and they threw it away: now it is there as it should be.
       if (status === 409) await must(holder, "PATCH", `${CALENDAR}/${id}`, { json: body })
-      else if (status < 200 || status >= 300) throw sorry(COPY.connect.failed)
+      else if (status < 200 || status >= 300) throw new Failed(status)
     })
     return null
   }
@@ -123,9 +123,10 @@ export const album = action({
   handler: async (ctx, { slug, key, title, photos }) => {
     const ask = readAsk("album", { title, photos })
     if (ask?._tag !== "album") throw sorry(COPY.connect.failed)
-    const holder = await seat(ctx, { slug, key }, "googledrive", 1 + ask.photos.length * 2)
+    const holder = await seat(ctx, { slug, key }, "googledrive", 1)
     const files: ReadonlyArray<{ url: string; by: string; at: number }> = await ctx.runQuery(internal.doing.photoFiles, { appId: holder.appId, photos: [...ask.photos] })
     if (files.length === 0) throw sorry(COPY.connect.noPhotos)
+    await ctx.runMutation(internal.connections.count, { user: holder.user as Id<"users">, calls: files.length * 2 })
     return await using(ctx, "googledrive", holder, async () => {
       const folder = await must(holder, "POST", `${DRIVE}?fields=id,webViewLink`, { json: { name: ask.title, mimeType: "application/vnd.google-apps.folder" } })
       let saved = 0
@@ -191,7 +192,10 @@ export const splitwise = action({
       body[`users__${at}__paid_share`] = money(person === paidBy ? cost : 0)
       body[`users__${at}__owed_share`] = money(cents)
     })
-    const answer = await using(ctx, "splitwise", holder, () => must(holder, "POST", `${SPLITWISE}/create_expense`, { json: body }))
+    const answer = await using(ctx, "splitwise", holder, () => must(holder, "POST", `${SPLITWISE}/create_expense`, { json: body }).catch((error: unknown) => {
+      // It may be there all the same, and a second try would make a second bill.
+      throw error instanceof Failed && error.status === 0 ? sorry(COPY.connect.splitwise.unsure) : error
+    }))
     // Splitwise says 200 and then what was wrong.
     if (Object.keys(answer?.errors ?? {}).length > 0) throw sorry(COPY.connect.failed)
     return null

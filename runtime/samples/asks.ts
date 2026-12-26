@@ -13,7 +13,7 @@ const Msg = UiSchema.TaggedEnum({
   ClickedFind: {},
   FoundPlaces: { places: Schema.Array(Place) },
   ClickedPlace: { place: Place },
-  AddedPhoto: { photo: Schema.String },
+  AddedPhotos: { photos: Schema.Array(Schema.String) },
   ClickedCalendar: {},
   AddedToCalendar: {},
   ClickedBusy: {},
@@ -49,8 +49,8 @@ export default Html.component({
     ClickedFind: ($) => $.evolve({ reading: true, why: "" }).run(findPlaces({ text: "trattoria", near: "Trastevere" }, { done: (places) => Msg.FoundPlaces({ places }), failed: (why) => Msg.FailedLook({ why }) })),
     FoundPlaces: ($, { places }) => $.evolve({ reading: false, places: () => places }),
     ClickedPlace: ($, { place }) => $.evolve({}).run(openPlace(place)),
-    AddedPhoto: ($, { photo }) => $.evolve({ why: "" }).run(Photos.add({ photo })),
-    ClickedCalendar: ($) => $.evolve({}).run(addToCalendar({ title: "Padel with everyone", day: day(3), time: "19:30", minutes: 90, place: "Padel Club Roma" }, Msg.AddedToCalendar())),
+    AddedPhotos: ($, { photos }) => photos.reduce((next, photo) => next.run(Photos.add({ photo })), $.evolve({ why: "" })),
+    ClickedCalendar: ($) => $.evolve({}).run(addToCalendar({ title: "Padel with everyone", day: day(3), time: "19:30", minutes: 90, place: "Padel Club Roma", notes: "Bring balls" }, Msg.AddedToCalendar())),
     AddedToCalendar: ($) => $.evolve({ added: true }),
     ClickedBusy: ($) => $.evolve({}).run(whenBusy({ from: day(0), to: day(6) }, (busy) => Msg.FoundBusy({ busy }))),
     FoundBusy: ($, { busy }) => $.evolve({}).run(Busies.put(Me.of($.queries.me).id, { personId: Me.of($.queries.me).id, blocks: busy.length })),
@@ -86,7 +86,7 @@ export default Html.component({
         Section(h, {
           title: "Photos",
           children: [
-            PhotoButton(h, { label: "Add photos", onPhoto: ({ photo }) => Msg.AddedPhoto({ photo }), onFail: ({ why }) => Msg.FailedLook({ why }) }),
+            PhotoButton(h, { label: "Add photos", onPhotos: ({ photos }) => Msg.AddedPhotos({ photos }), onFail: ({ why }) => Msg.FailedLook({ why }) }),
             photos.length > 0 && PhotoGrid(h, { label: "Photos", photos: photos.map((row) => ({ key: row.id, photo: row.photo, label: `Photo by ${row.byName}` })) }),
             photos.length > 0 && act("Save the album", "save", Msg.ClickedAlbum())
           ]

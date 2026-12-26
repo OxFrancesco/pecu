@@ -31,10 +31,18 @@ export const limits = new RateLimiter(components.rateLimiter, {
   // Each search for a place is about 3 cents off a balance somebody has to fill up: `PECU_PLACES_A_DAY` when that is larger.
   placesPerPerson: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
   placesEveryone: { kind: "fixed window", rate: Number(process.env.PECU_PLACES_A_DAY ?? 30), period: RATE_DAY },
+  placesPerApp: { kind: "fixed window", rate: 12, period: RATE_DAY },
   photo: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 30 },
   connect: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 8 },
   // Requests to people's own accounts. Composio's free plan has 20,000 a month.
-  accountPerPerson: { kind: "token bucket", rate: 200, period: RATE_HOUR, capacity: 200 },
+  accountPerPerson: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 100 },
+  accountDayPerPerson: { kind: "fixed window", rate: 170, period: RATE_DAY },
+  sheetFill: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 12 },
+  sheetDay: { kind: "fixed window", rate: 90, period: RATE_DAY },
   accountEveryone: { kind: "fixed window", rate: Number(process.env.PECU_ACCOUNT_CALLS_A_DAY ?? 640), period: RATE_DAY },
-  remind: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 }
+  remind: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
+  // Apart from the emails people sign in with, which must not run out because of these.
+  remindMailPerPerson: { kind: "token bucket", rate: 4, period: RATE_HOUR, capacity: 3 },
+  remindMailPerApp: { kind: "fixed window", rate: 30, period: RATE_DAY },
+  remindMailEveryone: { kind: "fixed window", rate: 150, period: RATE_DAY }
 })

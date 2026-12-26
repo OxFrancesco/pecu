@@ -3,7 +3,7 @@ import { readAsk } from "../shared/ask"
 import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
-import { internalAction, internalMutation, mutation, type MutationCtx, query } from "./_generated/server"
+import { internalAction, internalMutation, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
 import { DAY, HOUR, liveApp, memberOf, newSlug, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
 import { boxOf, deliver } from "./mail"
@@ -22,8 +22,13 @@ const FURTHEST = 370 * DAY
 
 const siteUrl = () => process.env.SITE_URL ?? "http://localhost:5180"
 
-/** An app wrote these words, and they go out in Pecu's name, so nothing in them can be a link. */
-const plain = (text: string) => text.replaceAll(/\S*:\/\/\S*/g, "").replaceAll(/\b[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b(\/\S*)?/gi, "").replaceAll(/\s+/g, " ").trim()
+/**
+ * An app wrote these words, and they go out in Pecu's name, so no inbox may take a part of them for a link: every dot between two
+ * letters gets a space after it, in any alphabet. An amount or a time keeps its own.
+ */
+export const plain = (text: string) =>
+  text.normalize("NFKC").replaceAll(/:\/+/g, ": ").replaceAll(/\d+(?:[.\u3002]\d+){2,}/g, (numbers) => numbers.replaceAll(/[.\u3002]/g, ". "))
+    .replaceAll(/(?<=\S)[.\u3002](?=\S)/g, (_dot, at: number, whole: string) => /\d/.test(whole[at - 1]!) && /\d/.test(whole[at + 1]!) ? "." : ". ").replaceAll(/\s+/g, " ").trim()
 
 export const ask = mutation({
   args: { slug: v.string(), key: v.string(), text: v.string(), day: v.string(), time: v.string(), at: v.number() },
@@ -40,9 +45,9 @@ export const ask = mutation({
     if (at > Date.now() + FURTHEST) throw sorry(COPY.remind.far)
     if (!(await limits.limit(ctx, "remind", { key: me._id })).ok) throw sorry("Slow down a little.")
     const own = await ctx.db.query("reminders").withIndex("by_member", (q) => q.eq("by", me._id)).take(MOST + 20)
-    if (own.filter((one) => one.set).length >= MOST) throw sorry(COPY.remind.many)
-    // What they opened before and didn't finish.
-    for (const one of own) if (!one.set) await ctx.db.delete(one._id)
+    if (own.filter((one) => one.set || one.secret !== undefined).length >= MOST) throw sorry(COPY.remind.many)
+    // What they opened before and didn't finish. One with an email on its way can still be turned on there.
+    for (const one of own) if (!one.set && one.secret === undefined) await ctx.db.delete(one._id)
     const code = newSlug()
     const id = await ctx.db.insert("reminders", { appId: app._id, by: me._id, text: words, when: `${day} ${time}`, at, code, set: false })
     await ctx.scheduler.runAfter(PATIENCE, internal.reminders.lapse, { id })
@@ -65,7 +70,9 @@ export const byEmail = mutation({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw sorry(COPY.signIn.badEmail)
     const reminder = await ctx.db.query("reminders").withIndex("by_code", (q) => q.eq("code", code)).unique()
     if (reminder === null || reminder.set) throw sorry(COPY.remind.lapsed)
-    if (!(await limits.limit(ctx, "mailPerBox", { key: boxOf(email) })).ok || !(await limits.limit(ctx, "mailEveryone")).ok) throw sorry(COPY.remind.noMail)
+    for (const [name, key] of [["remindMailPerPerson", reminder.by], ["mailPerBox", boxOf(email)], ["remindMailPerApp", reminder.appId], ["remindMailEveryone", "all"]] as const) {
+      if (!(await limits.limit(ctx, name, { key })).ok) throw sorry(COPY.remind.noMail)
+    }
     const secret = `${newSlug()}${newSlug()}${newSlug()}`
     await ctx.db.patch(reminder._id, { email, secret })
     await ctx.scheduler.runAfter(0, internal.reminders.prove, { email, secret })
@@ -88,15 +95,30 @@ const settle = async (ctx: MutationCtx, reminder: Doc<"reminders">, to: { readon
   await ctx.db.patch(reminder._id, { ...to, set: true, job })
 }
 
-/** They opened the link in their inbox. */
+const provenBy = async (ctx: QueryCtx, secret: string) => {
+  const reminder = secret.length < 20 ? null : await ctx.db.query("reminders").withIndex("by_secret", (q) => q.eq("secret", secret)).unique()
+  return reminder === null || reminder.at < Date.now() ? null : reminder
+}
+
+/** What the link in someone's inbox is about, before they say yes: whoever typed their address may be somebody else. */
+export const about = query({
+  args: { secret: v.string() },
+  returns: v.union(v.null(), v.object({ text: v.string(), when: v.string(), set: v.boolean() })),
+  handler: async (ctx, { secret }) => {
+    const reminder = await provenBy(ctx, secret)
+    return reminder === null ? null : { text: reminder.text, when: reminder.when, set: reminder.set }
+  }
+})
+
+/** They opened the link in their inbox and said yes. */
 export const confirm = mutation({
   args: { secret: v.string() },
-  returns: v.object({ text: v.string(), when: v.string() }),
+  returns: v.null(),
   handler: async (ctx, { secret }) => {
-    const reminder = secret.length < 20 ? null : await ctx.db.query("reminders").withIndex("by_secret", (q) => q.eq("secret", secret)).unique()
-    if (reminder === null || reminder.at < Date.now()) throw sorry(COPY.remind.lapsed)
+    const reminder = await provenBy(ctx, secret)
+    if (reminder === null) throw sorry(COPY.remind.lapsed)
     await settle(ctx, reminder, {})
-    return { text: reminder.text, when: reminder.when }
+    return null
   }
 })
 
@@ -136,7 +158,7 @@ export const take = internalMutation({
     await ctx.db.delete(id)
     const app = await ctx.db.get(reminder.appId)
     // Deleted in the meantime: the link would open nothing.
-    return app === null || app.expiresAt <= Date.now() ? null : { ...reminder, title: app.title, slug: app.slug }
+    return app === null || app.expiresAt <= Date.now() ? null : { ...reminder, title: plain(app.title).slice(0, 60) || "Pecu", slug: app.slug }
   }
 })
 

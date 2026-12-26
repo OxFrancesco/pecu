@@ -206,8 +206,8 @@ try {
   const decided = asked.length
   await fay.fromMeta({ id: `wamid.f1.${RUN}`, type: "text", text: { body: `Remind me ${code}` } })
   await fay.fromPhoton(text(`Remind me ${code}`))
-  check("her message turns it on", await until(() => fay.told().some((said) => said === COPY.remind.set("Padel tonight, see or", `${day} ${time}`))), fay.told().join())
-  check("no model reads it, and no link an app wrote is in it", asked.length === decided && !fay.told().join().includes("evil"))
+  check("her message turns it on", await until(() => fay.told().some((said) => said === COPY.remind.set("Padel tonight, see evil. example. com/x or https: evil. example", `${day} ${time}`))), fay.told().join())
+  check("no model reads it, and no link an app wrote is in it", asked.length === decided && !/evil\.example|:\/\//.test(fay.told().join()))
   await convex("run", "testing:remindNow", JSON.stringify({ code }))
   check("the reminder comes with the way into the app", await until(() => fay.got().some((one) => one.interactive?.action?.parameters?.url?.endsWith(`/a/${match}`))), JSON.stringify(fay.got().at(-1)?.interactive))
   await convex("run", "testing:remindNow", JSON.stringify({ code }))

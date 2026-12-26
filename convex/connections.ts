@@ -3,9 +3,9 @@ import { v } from "convex/values"
 import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
-import { action, type ActionCtx, internalMutation, internalQuery, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { forget, type Holder, isActive, linkFor, Lost } from "./composio"
-import { liveApp, memberOf, sorry, whoIs } from "./lib"
+import { action, type ActionCtx, internalAction, internalMutation, internalQuery, type MutationCtx, query, type QueryCtx } from "./_generated/server"
+import { Failed, forget, type Holder, inWords, isActive, linkFor, Lost } from "./composio"
+import { liveApp, memberOf, newSlug, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
 import { accountApp } from "./schema"
 
@@ -44,8 +44,11 @@ export const start = action({
     await ctx.runMutation(internal.connections.mayConnect, { user })
     const back = new URL("/connected", siteUrl())
     if (slug !== null && /^[a-z0-9]{10}$/.test(slug)) back.searchParams.set("app", slug)
-    const { account, url } = await linkFor(app, user, back.href)
-    await ctx.runMutation(internal.connections.begun, { user, app, account })
+    // Only the way back carries it, so nobody can say they are back before they are.
+    const secret = `${newSlug()}${newSlug()}`
+    back.searchParams.set("key", secret)
+    const { account, url } = await inWords(() => linkFor(app, user, back.href))
+    await ctx.runMutation(internal.connections.begun, { user, app, account, secret })
     return url
   }
 })
@@ -55,24 +58,21 @@ export const start = action({
  * somebody else, whose account would then be connected for whoever sent it.
  */
 export const finish = action({
-  args: { account: v.string() },
+  args: { account: v.string(), secret: v.string() },
   returns: accountApp,
-  handler: async (ctx, { account }): Promise<Doc<"connections">["app"]> => {
+  handler: async (ctx, { account, secret }): Promise<Doc<"connections">["app"]> => {
     const user = await userOf(ctx)
     const row: Doc<"connections"> | null = await ctx.runQuery(internal.connections.byAccount, { account })
-    if (row === null) throw sorry(COPY.connect.failed)
+    if (row === null || row.secret !== secret) throw sorry(COPY.connect.failed)
     if (user === null || row.userId !== user) {
-      // Nobody uses it, so nobody keeps the key to it. One that already works isn't touched by someone who only has its name.
-      if (!row.on) {
-        await forget(account)
-        await ctx.runMutation(internal.connections.drop, { id: row._id })
-      }
+      // Whoever said yes at Google isn't who began it. Nobody keeps the key to their account, whatever became of it by now.
+      await ctx.runMutation(internal.connections.drop, { id: row._id })
       throw sorry(COPY.connect.otherBrowser)
     }
     if (row.on) return row.app
-    if (!await isActive(account, user)) throw sorry(COPY.connect.failed)
-    const old: ReadonlyArray<string> = await ctx.runMutation(internal.connections.done, { id: row._id })
-    for (const one of old) await forget(one)
+    await ctx.runMutation(internal.connections.mayConnect, { user })
+    if (!await inWords(() => isActive(account, user))) throw sorry(COPY.connect.failed)
+    await ctx.runMutation(internal.connections.done, { id: row._id })
     return row.app
   }
 })
@@ -83,8 +83,7 @@ export const remove = action({
   returns: v.null(),
   handler: async (ctx, { app }): Promise<null> => {
     const user = await signedIn(ctx)
-    const accounts: ReadonlyArray<string> = await ctx.runMutation(internal.connections.taken, { user, app })
-    for (const account of accounts) await forget(account)
+    await ctx.runMutation(internal.connections.taken, { user, app, account: null })
     return null
   }
 })
@@ -101,10 +100,10 @@ export const mayConnect = internalMutation({
 })
 
 export const begun = internalMutation({
-  args: { user: v.id("users"), app: accountApp, account: v.string() },
+  args: { user: v.id("users"), app: accountApp, account: v.string(), secret: v.string() },
   returns: v.null(),
-  handler: async (ctx, { user, app, account }) => {
-    const id = await ctx.db.insert("connections", { userId: user, app, account, on: false })
+  handler: async (ctx, { user, app, account, secret }) => {
+    const id = await ctx.db.insert("connections", { userId: user, app, account, secret, on: false })
     // Composio's page works for ten minutes. What nobody finished in an hour is nothing.
     await ctx.scheduler.runAfter(60 * 60_000, internal.connections.abandon, { id })
     return null
@@ -116,7 +115,22 @@ export const abandon = internalMutation({
   returns: v.null(),
   handler: async (ctx, { id }) => {
     const row = await ctx.db.get(id)
-    if (row !== null && !row.on) await ctx.db.delete(id)
+    if (row === null || row.on) return null
+    await ctx.db.delete(id)
+    // They may have said yes at Google and closed the tab before they were back.
+    await letGo(ctx, row.account)
+    return null
+  }
+})
+
+/** Has Composio forget a key, and tries again for a day if it can't right now. */
+const letGo = (ctx: MutationCtx, account: string, revoke = false) => ctx.scheduler.runAfter(0, internal.connections.forgetLater, { account, revoke, tries: 0 })
+
+export const forgetLater = internalAction({
+  args: { account: v.string(), revoke: v.boolean(), tries: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { account, revoke, tries }) => {
+    if (!await forget(account, revoke) && tries < 8) await ctx.scheduler.runAfter(60_000 * 3 ** Math.min(tries, 5), internal.connections.forgetLater, { account, revoke, tries: tries + 1 })
     return null
   }
 })
@@ -131,36 +145,65 @@ export const drop = internalMutation({
   args: { id: v.id("connections") },
   returns: v.null(),
   handler: async (ctx, { id }) => {
-    if (await ctx.db.get(id) !== null) await ctx.db.delete(id)
+    const row = await ctx.db.get(id)
+    if (row === null) return null
+    await ctx.db.delete(id)
+    await letGo(ctx, row.account)
     return null
   }
 })
 
-/** This one counts from now on. Answers the ones it takes the place of. */
+/** This one counts from now on, and takes the place of the one before. */
 export const done = internalMutation({
   args: { id: v.id("connections") },
-  returns: v.array(v.string()),
+  returns: v.null(),
   handler: async (ctx, { id }) => {
     const row = await ctx.db.get(id)
     if (row === null) throw sorry(COPY.connect.failed)
-    const old = (await allOf(ctx, row.userId)).filter((one) => one.app === row.app && one.on && one._id !== id)
-    for (const one of old) await ctx.db.delete(one._id)
+    for (const one of (await allOf(ctx, row.userId)).filter((one) => one.app === row.app && one.on && one._id !== id)) {
+      await ctx.db.delete(one._id)
+      await letGo(ctx, one.account)
+    }
     await ctx.db.patch(id, { on: true })
-    return old.map((one) => one.account)
+    return null
   }
 })
 
+/** Takes someone's connection to an app away, or only the one with this name: they may have made a new one in the meantime. */
 export const taken = internalMutation({
-  args: { user: v.id("users"), app: accountApp },
-  returns: v.array(v.string()),
-  handler: async (ctx, { user, app }) => {
-    const rows = (await allOf(ctx, user)).filter((one) => one.app === app)
-    for (const one of rows) await ctx.db.delete(one._id)
+  args: { user: v.id("users"), app: accountApp, account: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { user, app, account }) => {
+    const all = await allOf(ctx, user)
+    const rows = all.filter((one) => one.app === app && (account === null || one.account === account))
+    if (rows.length === 0) return null
+    // Google hears of it only when nothing else of theirs goes through it.
+    const alone = !all.some((one) => one.app !== app && one.on && one.app.startsWith("google") && app.startsWith("google"))
+    for (const one of rows) {
+      await ctx.db.delete(one._id)
+      await letGo(ctx, one.account, account === null && one.on && alone)
+    }
+    if (all.some((one) => one.app === app && one.on && !rows.includes(one))) return null
     // Sheets that were filled through it stay in their Drive as they are.
     if (app === "googledrive") {
       for (const sheet of await ctx.db.query("sheets").withIndex("by_user", (q) => q.eq("userId", user)).take(200)) if (!sheet.stopped) await ctx.db.patch(sheet._id, { stopped: true })
     }
-    return rows.map((one) => one.account)
+    return null
+  }
+})
+
+const spend = async (ctx: MutationCtx, user: Id<"users">, calls: number) => {
+  if (!(await limits.limit(ctx, "accountPerPerson", { key: user, count: calls })).ok) throw sorry("Slow down a little.")
+  if (!(await limits.limit(ctx, "accountDayPerPerson", { key: user, count: calls })).ok) throw sorry(COPY.connect.tooMuch)
+  if (!(await limits.limit(ctx, "accountEveryone", { count: calls })).ok) throw sorry(COPY.connect.tooMuch)
+}
+/** Counts more calls, once it is known how many there will be. */
+export const count = internalMutation({
+  args: { user: v.id("users"), calls: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { user, calls }) => {
+    await spend(ctx, user, calls)
+    return null
   }
 })
 
@@ -176,8 +219,7 @@ export const forAsk = internalMutation({
     if (who.user === null) throw sorry("Sign in first.")
     const connection = (await allOf(ctx, who.user)).find((one) => one.app === wanted && one.on)
     if (connection === undefined) throw sorry(COPY.connect.lost)
-    if (!(await limits.limit(ctx, "accountPerPerson", { key: who.user, count: calls })).ok) throw sorry("Slow down a little.")
-    if (!(await limits.limit(ctx, "accountEveryone", { count: calls })).ok) throw sorry(COPY.connect.tooMuch)
+    await spend(ctx, who.user, calls)
     return { appId: app._id, title: app.title, member: me._id, user: who.user, account: connection.account }
   }
 })
@@ -187,9 +229,9 @@ export const using = async <A>(ctx: ActionCtx, app: Doc<"connections">["app"], h
   try {
     return await work()
   } catch (error) {
+    if (error instanceof Failed) throw sorry(COPY.connect.failed)
     if (!(error instanceof Lost)) throw error
-    await ctx.runMutation(internal.connections.taken, { user: holder.user as Id<"users">, app })
-    await forget(holder.account)
+    await ctx.runMutation(internal.connections.taken, { user: holder.user as Id<"users">, app, account: holder.account })
     throw sorry(COPY.connect.lost)
   }
 }

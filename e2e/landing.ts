@@ -1,6 +1,7 @@
 // The landing page, and the move of the app maker to /dashboard: SITE=... bun e2e/landing.ts
 import { mkdir } from "node:fs/promises"
 import { COPY } from "../shared/copy.ts"
+import { PARTNERS } from "../shared/partners.ts"
 import { SOURCE } from "../shared/source.ts"
 import { browser, check, finish, phone, picture, problems, run, site } from "./lib.ts"
 
@@ -36,7 +37,7 @@ const reading = async () => {
   await page.goto(site)
   await page.locator(".landing .partners[data-landed]").waitFor({ timeout: 8000 })
   check("GitHub is at the top right", await page.locator(".landing-source").evaluate((one) => { const { top, right } = one.getBoundingClientRect(); return top < 40 && innerWidth - right < 60 }) && await page.locator(".landing-source").getAttribute("href") === SOURCE.link)
-  check("the partners are on the first screen", await page.locator(".landing .partners > a").count() === 4 && await page.evaluate("document.querySelector('.landing .partners').getBoundingClientRect().bottom <= innerHeight") as boolean)
+  check("the partners are on the first screen", await page.locator(".landing .partners > a").count() === PARTNERS.length && await page.evaluate("document.querySelector('.landing .partners').getBoundingClientRect().bottom <= innerHeight") as boolean)
   await page.getByRole("link", { name: SAY.pricing }).click()
   await page.waitForTimeout(1200)
   check("Pricing goes to the price", await page.getByText(COPY.plan.names.seven, { exact: true }).evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return top > 0 && bottom < innerHeight }) && new URL(page.url()).pathname === "/", page.url())

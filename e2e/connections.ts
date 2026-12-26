@@ -20,6 +20,10 @@ const events = new Map<string, any>()
 /** The backend remembers the connections of earlier runs. */
 const RUN = crypto.randomUUID().slice(0, 8)
 let sheetGone = false
+/** Someone renamed a tab by hand. */
+let renamed = false
+/** Whose key Google was told to end altogether. */
+const revoked: Array<string> = []
 const GOOGLE = (one: Asked): { status: number; data: unknown } => {
   const { hostname, pathname } = new URL(one.url)
   if (pathname.endsWith("/events") && one.method === "POST") {
@@ -37,6 +41,11 @@ const GOOGLE = (one: Asked): { status: number; data: unknown } => {
     ] } }
   }
   if (hostname === "sheets.googleapis.com") {
+    if (one.method === "GET") return { status: 200, data: { sheets: [{ properties: { title: "My own tab" } }, { properties: { title: "Photos" } }, { properties: { title: "Busy times" } }] } }
+    if (renamed && pathname.endsWith("values:batchUpdate")) {
+      renamed = false
+      return { status: 400, data: { error: { message: "Unable to parse range: 'Shopping'!A1" } } }
+    }
     if (sheetGone) return { status: 404, data: { error: { message: "not found" } } }
     return { status: 200, data: pathname.endsWith("/spreadsheets") ? { spreadsheetId: "sheet-1", spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sheet-1/edit" } : {} }
   }
@@ -71,6 +80,7 @@ const server = Bun.serve({
     const account = /^\/connected_accounts\/([^/]+)(\/revoke)?$/.exec(path)
     if (account !== null) {
       if (request.method === "DELETE") forgotten.push(account[1]!)
+      if (path.endsWith("/revoke")) revoked.push(account[1]!)
       return Response.json({ status: "ACTIVE", user_id: links.find((one) => one.id === account[1])?.user })
     }
     if (path === "/tools/execute/proxy") {
@@ -186,6 +196,7 @@ try {
   await add.waitFor({ timeout: 10_000 })
   check("the panel saw by itself that they are back", true)
   await dark(page, "3-calendar")
+  check("what an app adds in small print is on the panel", await panel(page).getByText("Bring balls").count() === 1)
   check("still nothing in the calendar before they say yes", asked.length === 0)
   await add.tap()
   await sees("it says that it worked", page, COPY.connect.calendar.done)
@@ -273,7 +284,12 @@ try {
   const secret = await run("testing:lastProof", { email: "ada@example.com" })
   const inbox = await grace.context.newPage()
   await inbox.goto(`${site}/connected?remind=${secret}`)
-  await sees("the link in the email turns it on", inbox, COPY.remind.isSet)
+  await inbox.getByRole("button", { name: COPY.remind.confirm }).waitFor()
+  check("the link alone turns nothing on", !(await inbox.getByText(COPY.remind.isSet).count()) && await inbox.getByText("Pay Ada back for dinner").count() === 1)
+  await inbox.waitForTimeout(1200)
+  await picture(inbox, `${shots}/10-reminder-ask.png`)
+  await inbox.getByRole("button", { name: COPY.remind.confirm }).tap()
+  await sees("a press does", inbox, COPY.remind.isSet)
   await picture(inbox, `${shots}/10-reminder-on.png`)
   await inbox.close()
   await sees("and the panel closes by itself", page, COPY.remind.isSet)
@@ -296,6 +312,11 @@ try {
   await appOf(grace.page).getByLabel("Link to a recipe").fill("https://www.recipes.example.com/carbonara")
   await press(grace.page, "Get the ingredients")
   check("what Grace adds is in it a moment later, in one go", await until(() => fills().length === 2, 12_000) && fills()[1]!.body.data.find((one: any) => one.range.startsWith("'Shopping'")).values.length === 5, String(fills().length))
+  renamed = true
+  await appOf(grace.page).getByLabel("Link to a recipe").fill("https://www.recipes.example.com/carbonara")
+  await press(grace.page, "Get the ingredients")
+  check("a tab someone renamed is made again, and theirs left alone", await until(() => fills().length === 4, 12_000) && asked.filter((one) => one.url.endsWith(":batchUpdate") && !one.url.includes("values")).at(-1)?.body.requests.some((one: any) => one.addSheet?.properties.title === "Shopping") === true && !JSON.stringify(fills().at(-1)!.body).includes("My own tab"), String(fills().length))
+  check("nothing was ever emptied before it was written", !asked.some((one) => one.url.includes("Clear")))
   sheetGone = true
   await appOf(grace.page).getByLabel("Link to a recipe").fill("https://www.recipes.example.com/carbonara")
   await press(grace.page, "Get the ingredients")
@@ -313,15 +334,41 @@ try {
   const calendar = links.find((one) => one.setup === "ac_calendar")!.id
   await page.getByRole("button", { name: COPY.connect.removeOf("Google Calendar") }).tap()
   check("removing it forgets it at Composio too", await until(() => forgotten.includes(calendar)) && await page.getByRole("button", { name: COPY.connect.connect("Google Calendar") }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  check("Google isn't told to end everything while Drive goes through it too", !revoked.includes(calendar))
   const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("button", { name: COPY.connect.connect("Google Calendar") }).tap()])
   await tab.locator("#yes").waitFor()
   const trap = links.at(-1)!
   await tab.close()
   const other = await grace.context.newPage()
-  await other.goto(`${site}/connected?status=success&connected_account_id=${trap.id}`)
+  const way = new URL(trap.back)
+  way.searchParams.set("status", "success")
+  way.searchParams.set("connected_account_id", trap.id)
+  await other.goto(`${site}/connected?status=success&connected_account_id=${trap.id}&key=guess`)
+  await sees("a guess gets nowhere", other, COPY.connect.failed)
+  await other.goto(way.href)
   await sees("a link someone else began connects nothing", other, COPY.connect.otherBrowser)
   await picture(other, `${shots}/14-other-browser.png`)
   check("and its key is thrown away", await until(() => forgotten.includes(trap.id)) && !(await run("testing:kept", {})).connections.some((one: any) => one.account === trap.id))
+
+  // Lin came in with only a name. Signing in on the panel keeps the app open and Lin the same person in it.
+  const lin = await phone("Lin")
+  const free = (await run("testing:plant", { title: "For anyone", art: "tennis", ...compiled.value })).slug as string
+  await lin.page.goto(`${site}/a/${free}`)
+  await lin.page.getByLabel(COPY.site.yourName).fill("Lin")
+  await lin.page.getByRole("button", { name: COPY.site.join, exact: true }).tap()
+  await appOf(lin.page).getByRole("button", { name: "Share busy times" }).waitFor({ timeout: 20_000 })
+  await lin.page.waitForTimeout(1200)
+  await appOf(lin.page).getByLabel("Link to a recipe").fill("still here")
+  await press(lin.page, "Share busy times")
+  await panel(lin.page).getByRole("button", { name: COPY.signIn.withPasskey }).tap()
+  await panel(lin.page).getByRole("button", { name: COPY.connect.connect("Google Calendar") }).waitFor({ timeout: 10_000 })
+  check("the app stays as it was while they sign in", await appOf(lin.page).getByLabel("Link to a recipe").inputValue() === "still here")
+  await connect(lin.page, "Google Calendar")
+  await panel(lin.page).getByRole("button", { name: COPY.connect.busy.button }).tap()
+  const shared = async () => (await run("testing:rowsOf", { slug: free })) as ReadonlyArray<{ table: string; data: any }>
+  check("and it hears the answer", await until(async () => (await shared()).some((row) => row.table === "busyTimes" && row.data.blocks === 3)))
+  check("as one person, not two", await run("testing:members", { slug: free }) === 1)
+  await lin.context.close()
 
   const kept = await run("testing:kept", {})
   await run("testing:expireNow", { slug })

@@ -43,7 +43,7 @@ const AskMessage = UiSchema.TaggedEnum({
   SignedInHere: {},
   StoppedSignIn: {}
 })
-const AskEvents = UiSchema.TaggedEnum({ RequestedClose: {}, Did: { said: Schema.String }, SignedIn: {} })
+const AskEvents = UiSchema.TaggedEnum({ RequestedClose: {}, Did: { said: Schema.String }, SigningIn: {}, StoppedSigningIn: {}, SignedIn: {} })
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const failing = <E extends { readonly reason: string }>(work: Effect.Effect<typeof AskMessage.Type, E>) =>
@@ -167,6 +167,8 @@ const AskDef = Html.component({
   props: Schema.Struct({ open: Schema.Boolean, id: Schema.Number, ask: Ask, slug: Schema.String, me: Schema.Struct({ id: Schema.String, name: Schema.String }) }),
   model: Schema.Struct({
     busy: Schema.Boolean,
+    /** It is being done. Nothing closes the panel until it says how that went, or the app would hear no and offer it again. */
+    doing: Schema.Boolean,
     signing: Schema.Boolean,
     error: Schema.String,
     done: Schema.NullOr(Schema.Struct({ said: Schema.String, link: Schema.String })),
@@ -199,19 +201,19 @@ const matched = (ask: AskOf<"splitwise">, me: { readonly id: string; readonly na
 }
 
 export const AskSheet = AskDef.make({
-  init: () => ({ busy: false, signing: false, error: "", done: null, groups: null, group: "", who: {}, code: "", chat: false, email: "", byEmail: false, sent: false }),
+  init: () => ({ busy: false, doing: false, signing: false, error: "", done: null, groups: null, group: "", who: {}, code: "", chat: false, email: "", byEmail: false, sent: false }),
   update: {
     // Shut before it was done: the app is told that nothing came of it. After that this says nothing new.
-    ClickedClose: ($) => $.evolve({}).run(Answer.make({ id: $.props.id, ok: $.props.ask._tag === "place" }).pipe(Command.asNoop)).emit(AskEvents.RequestedClose()),
+    ClickedClose: ($) => $.model.doing ? $.model : $.evolve({}).run(Answer.make({ id: $.props.id, ok: $.props.ask._tag === "place" }).pipe(Command.asNoop)).emit(AskEvents.RequestedClose()),
     ClickedConnect: ($) => {
       const app = accountFor($.props.ask)
       return app === null || $.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Connect.make({ app, slug: $.props.slug }))
     },
     OpenedConnect: ($) => $.evolve({ busy: false }),
-    ClickedDo: ($) => $.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Do.make({ id: $.props.id, ask: $.props.ask, slug: $.props.slug, group: $.model.group, who: $.model.who })),
+    ClickedDo: ($) => $.model.busy ? $.model : $.evolve({ busy: true, doing: true, error: "" }).run(Do.make({ id: $.props.id, ask: $.props.ask, slug: $.props.slug, group: $.model.group, who: $.model.who })),
     // With something to open the panel stays for it. Otherwise it goes, and a line on the page says so.
-    Did: ($, { link, said }) => link === "" ? $.evolve({ busy: false }).emit(AskEvents.Did({ said })) : $.evolve({ busy: false, done: () => ({ said, link }) }),
-    Failed: ($, { reason }) => $.evolve({ busy: false, error: reason }),
+    Did: ($, { link, said }) => link === "" ? $.evolve({ busy: false, doing: false }).emit(AskEvents.Did({ said })) : $.evolve({ busy: false, doing: false, done: () => ({ said, link }) }),
+    Failed: ($, { reason }) => $.evolve({ busy: false, doing: false, error: reason }),
     WantedGroups: ($) => $.evolve({ busy: true, error: "" }).run(FindGroups.make({ slug: $.props.slug })),
     FoundGroups: ($, { found }) => {
       const group = found.groups[0]?.id ?? ""
@@ -226,9 +228,9 @@ export const AskSheet = AskDef.make({
     SubmittedEmail: ($) => $.model.busy || $.model.email.trim() === "" ? $.model : $.evolve({ busy: true, error: "" }).run(SendProof.make({ code: $.model.code, email: $.model.email.trim() })),
     SentProof: ($) => $.evolve({ busy: false, sent: true }),
     ReminderSet: ($) => $.evolve({}).run(Answer.make({ id: $.props.id, ok: true }).pipe(Command.asNoop)).emit(AskEvents.Did({ said: COPY.remind.isSet })),
-    StartedSignIn: ($) => $.evolve({ signing: true }),
+    StartedSignIn: ($) => $.evolve({ signing: true }).emit(AskEvents.SigningIn()),
     SignedInHere: ($) => $.evolve({ signing: false }).emit(AskEvents.SignedIn()),
-    StoppedSignIn: ($) => $.evolve({ signing: false })
+    StoppedSignIn: ($) => $.evolve({ signing: false }).emit(AskEvents.StoppedSigningIn())
   },
   subscriptions: ({ model, props, queries }) => [
     // Each once, as soon as there is something to ask with.
@@ -245,7 +247,7 @@ export const AskSheet = AskDef.make({
     const connected = app === null || has(h.queries.mine, app)
     const paper = paperOf(ask)
     const quiet = (text: string) => h.p.class("text-sm text-balance text-muted-foreground").children(text)
-    const main = (label: string, disabled = false) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy || disabled }).children(label)
+    const main = (label: string, disabled = false) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy || disabled }).children(model.doing ? COPY.site.changeStatus.working : label)
     const out = (href: string, label: string, first: boolean) => h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: first ? "default" : "secondary" })).children(label)
 
     const splitwise = (bill: AskOf<"splitwise">) => {
@@ -340,6 +342,8 @@ export const AskSheet = AskDef.make({
             paper.detail !== "" && h.p.class("ask-label").children(paper.detail)
           )
         ),
+        // An app wrote these too, and they would go along unseen.
+        ask._tag === "calendar" && ask.notes !== "" && model.done === null && h.p.class("max-h-24 overflow-y-auto text-sm whitespace-pre-line text-muted-foreground").children(ask.notes),
         model.error !== "" && h.p.attr("role", "alert").class("rise text-sm text-destructive-text").children(model.error),
         body()
       ]

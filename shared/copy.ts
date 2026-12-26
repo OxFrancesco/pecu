@@ -243,6 +243,8 @@ export const COPY = {
     },
     isOn: (name: string) => `${name} is connected`,
     closeTab: "You can close this tab.",
+    /** Said outside the app, so nobody wonders where their link goes. */
+    reading: (site: string) => `Reading ${site}`,
     backToApp: "Back to the app",
     finishing: "Connecting",
     notDone: "That didn't connect. Try again from the app.",
@@ -261,7 +263,7 @@ export const COPY = {
     calendar: { title: "Add to your calendar", button: "Add to Google Calendar", done: "Added to your calendar", allDay: "All day" },
     busy: { title: "Share when you're busy", button: "Share my busy times", note: "The app gets the times but not what they're for. Everyone in it may see them.", done: "Shared your busy times" },
     album: { title: "Save the album", button: "Save to Google Drive", photos: (count: number) => count === 1 ? "1 photo" : `${count} photos`, done: (saved: number, missed: number) => missed === 0 ? "Saved to Google Drive" : `Saved ${saved} photos. ${missed} didn't go through.`, open: "Open the folder" },
-    splitwise: { title: "Send to Splitwise", button: "Send it", group: "Group", pick: "Pick someone", who: "Who's who", paid: "Who paid", noGroups: "You have no groups on Splitwise. Make one there first.", loading: "Looking up your groups", done: "Sent to Splitwise" },
+    splitwise: { title: "Send to Splitwise", button: "Send it", group: "Group", pick: "Pick someone", who: "Who's who", paid: "Who paid", unsure: "Splitwise didn't answer. Look there before you send it again.", noGroups: "You have no groups on Splitwise. Make one there first.", loading: "Looking up your groups", done: "Sent to Splitwise" },
     place: { title: "How to get there", way: "Directions", map: "Open in Google Maps" },
     sheet: { title: "Fill a Google Sheet", row: "Google Sheet", button: "Make the sheet", note: "What people add shows up in it within a minute.", done: "The sheet is ready", open: "Open", openLong: "Open the sheet", stop: "Stop", start: "Set up", stopped: "Stopped", again: "Start again" }
   },
@@ -273,6 +275,7 @@ export const COPY = {
     byEmail: "Email me",
     orEmail: "Use email instead",
     sent: (email: string) => `Open the link we sent to ${email} to turn it on.`,
+    confirm: "Remind me",
     isSet: "Your reminder is set",
     past: "That time has already passed.",
     far: "Reminders go up to a year ahead.",
@@ -283,10 +286,10 @@ export const COPY = {
     when: momentOf,
     proveMail: {
       subject: "Turn on your reminder",
-      preview: "Open the link and it's set.",
+      preview: "Open the link to say yes.",
       title: "Turn on your reminder",
-      button: "Remind me",
-      note: "Someone typed this address into an app on Pecu to get one reminder.",
+      button: "See the reminder",
+      note: "Someone typed this address into an app on Pecu to get one reminder. You decide on the next page.",
       copy: "If the button doesn't work, open this link:",
       footer: "If that wasn't you, ignore this email. Nothing else will come."
     },

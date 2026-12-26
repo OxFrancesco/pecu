@@ -24,17 +24,31 @@ const setups = (): Record<AccountApp, string | undefined> => ({
   splitwise: process.env.COMPOSIO_SPLITWISE
 })
 
-/** What went wrong, for Sentry: never what was sent, which is what people typed. */
-const failed = async (where: string, status: string) => {
-  await report("ComposioFailed", { where, status })
-  return sorry(COPY.connect.failed)
+/** It didn't work. `status` is what the other side said, or 0 when it said nothing: then it may still have been done. */
+export class Failed extends Error {
+  constructor(readonly status: number) {
+    super(`Composio ${status}`)
+  }
+}
+/** For Sentry only where and which status: never what was sent, which is what people typed. */
+const failed = async (where: string, status: number) => {
+  await report("ComposioFailed", { where, status: String(status) })
+  return new Failed(status)
+}
+/** Says a failure in words for the person who is waiting. */
+export const inWords = async <A>(work: () => Promise<A>): Promise<A> => {
+  try {
+    return await work()
+  } catch (error) {
+    throw error instanceof Failed ? sorry(COPY.connect.failed) : error
+  }
 }
 
 const ask = async (where: string, method: string, path: string, body?: unknown): Promise<{ readonly status: number; readonly data: any }> => {
   const answer = await fetch(`${API}${path}`, {
     method, headers: headers(), ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(40_000)
   }).catch((error: unknown) => error instanceof ConvexError ? Promise.reject(error) : null)
-  if (answer === null) throw await failed(where, "no answer")
+  if (answer === null) throw await failed(where, 0)
   return { status: answer.status, data: await answer.json().catch(() => null) }
 }
 
@@ -43,7 +57,7 @@ export const linkFor = async (app: AccountApp, user: string, back: string): Prom
   const setup = setups()[app]
   if (!setup) throw sorry(COPY.connect.off)
   const { data, status } = await ask("connect", "POST", "/connected_accounts/link", { auth_config_id: setup, user_id: user, callback_url: back })
-  if (typeof data?.redirect_url !== "string" || typeof data.connected_account_id !== "string" || !URL.canParse(data.redirect_url)) throw await failed("connect", String(status))
+  if (typeof data?.redirect_url !== "string" || typeof data.connected_account_id !== "string" || !URL.canParse(data.redirect_url)) throw await failed("connect", status)
   return { url: data.redirect_url, account: data.connected_account_id }
 }
 
@@ -53,12 +67,19 @@ export const isActive = async (account: string, user: string): Promise<boolean> 
   return data?.status === "ACTIVE" && data.user_id === user
 }
 
-/** Composio forgets the keys. It never throws: whoever removes a connection is rid of it here either way. */
-export const forget = async (account: string): Promise<void> => {
+/**
+ * Composio forgets the key. `revoke` tells the other company too, but at Google that ends everything someone gave Composio's app at
+ * once: with their calendar would go their Drive, and with an old connection the new one. False when it has to be tried again.
+ */
+export const forget = async (account: string, revoke: boolean): Promise<boolean> => {
   const path = `/connected_accounts/${encodeURIComponent(account)}`
-  // Tells Google too, where that is possible.
-  await ask("forget", "POST", `${path}/revoke`, {}).catch(() => undefined)
-  await ask("forget", "DELETE", path).catch(() => undefined)
+  try {
+    if (revoke) await ask("forget", "POST", `${path}/revoke`, {})
+    const { status } = await ask("forget", "DELETE", path)
+    return status < 400 || status === 404 || status === 410
+  } catch {
+    return false
+  }
 }
 
 export interface Holder {
@@ -81,9 +102,9 @@ export const request = async (
     ...(body === undefined ? {} : "json" in body ? { body: body.json } : { binary_body: { url: body.file, content_type: body.type } })
   })
   if (status >= 400) {
-    // Composio itself says no: the connection is gone or was switched off.
-    if (status === 401 || status === 404 || status === 410 || (status === 400 && /connected.?account|expired|revoked/i.test(JSON.stringify(data?.error ?? "")))) throw new Lost()
-    throw await failed("request", String(status))
+    // Composio itself says no: the connection is gone or was switched off. A 401 is about Pecu's own key, and no fault of theirs.
+    if (status === 404 || status === 410 || (status === 400 && /connected.?account|expired|revoked/i.test(JSON.stringify(data?.error ?? "")))) throw new Lost()
+    throw await failed("request", status)
   }
   const own = Number(data?.status ?? 0)
   if (own === 401) throw new Lost()
@@ -93,7 +114,7 @@ export const request = async (
 /** The same, for when only one answer will do. */
 export const must = async (...args: Parameters<typeof request>): Promise<any> => {
   const { data, status } = await request(...args)
-  if (status < 200 || status >= 300) throw await failed(new URL(args[2]).hostname, String(status))
+  if (status < 200 || status >= 300) throw await failed(new URL(args[2]).hostname, status)
   return data
 }
 
@@ -102,6 +123,8 @@ export const searchPlaces = async (text: string): Promise<ReadonlyArray<{ readon
   const { data, status } = await ask("places", "POST", "/tools/execute/GOOGLE_MAPS_TEXT_SEARCH", {
     connected_account_id: "instant_account", user_id: "pecu",
     arguments: { textQuery: text, maxResultCount: 8, fieldMask: "displayName,formattedAddress,id,businessStatus" }
+  }).catch((error: unknown) => {
+    throw error instanceof Failed ? sorry(COPY.connect.noPlaces) : error
   })
   if (status >= 400 || data?.successful !== true) {
     await report("ComposioFailed", { where: "places", status: String(status) })

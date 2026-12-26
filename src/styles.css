@@ -174,7 +174,7 @@ textarea[data-landing] { color: transparent; caret-color: var(--foreground); }
 .partners > a[data-waving] > svg { opacity: 0; }
 .partners-dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 /* Six of them are two even rows on a phone and one row on anything wider. */
-@media (max-width: 39.99rem) { .partners { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; } }
+@media (max-width: 39.99rem) { .partners { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; } .partners > a { height: 2.25rem; } }
 @media (min-width: 40rem) { .partners > a > svg { height: calc(var(--size) * 1.2); } }
 @media (max-width: 23.75rem) { .partners > a > svg { height: calc(var(--size) * 0.92); } }
 @media (max-width: 21.25rem) { .partners > a > svg { height: calc(var(--size) * 0.83); } }

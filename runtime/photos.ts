@@ -28,7 +28,7 @@ const shrink = async (file: Blob): Promise<Uint8Array | null> => {
   return null
 }
 
-type Taken = { readonly photo: string } | { readonly why: string }
+type Taken = { readonly photos: ReadonlyArray<string> } | { readonly why: string }
 /** Lets the button in `node` pick a photo, or take one: a phone offers both. */
 const TakePhoto = Mount.makeStream("TakePhoto", { args: {} }, (node: HTMLElement) =>
   Stream.callback<Taken>((queue) =>
@@ -47,14 +47,21 @@ const TakePhoto = Mount.makeStream("TakePhoto", { args: {} }, (node: HTMLElement
           input.value = ""
           if (files.length === 0) return
           node.dataset.busy = ""
+          const photos: Array<string> = []
+          let why: string | null = null
           for (const file of files) {
             const bytes = await shrink(file)
             const answer: Bridge.Answer = bytes === null ? { ok: false, why: "That photo couldn't be opened. Try another one." } : await Bridge.ask("photo", { bytes })
-            if (stop.signal.aborted) return
-            Queue.offerUnsafe(queue, answer.ok && typeof answer.value === "string" ? { photo: answer.value } : { why: answer.ok ? "" : answer.why })
-            if (!answer.ok) break
+            if (answer.ok && typeof answer.value === "string") photos.push(answer.value)
+            else {
+              why = answer.ok ? "" : answer.why
+              break
+            }
           }
           delete node.dataset.busy
+          // Together: the first one alone could take the screen away that this button is on.
+          if (photos.length > 0) Queue.offerUnsafe(queue, { photos })
+          if (why !== null) Queue.offerUnsafe(queue, { why })
         }, { signal: stop.signal })
         return () => {
           stop.abort()
@@ -65,15 +72,15 @@ const TakePhoto = Mount.makeStream("TakePhoto", { args: {} }, (node: HTMLElement
     )
   ))
 
-/** A button that adds photos. Keep each `photo` in a table: it is a short text that `Photo` shows. */
+/** A button that adds photos, one or several at once. Keep each in a table: it is a short text that `Photo` shows. */
 export const PhotoButton = <M>(h: Html.H<M>, options: {
   readonly label: string
-  readonly onPhoto: (payload: { readonly photo: string }) => M
+  readonly onPhotos: (payload: { readonly photos: ReadonlyArray<string> }) => M
   readonly onFail: (payload: { readonly why: string }) => M
   readonly variant?: ButtonOptions<M>["variant"]
   readonly size?: "sm" | "default" | undefined
 }) =>
-  h.div.class("group grid").onMount(TakePhoto({}).pipe(Mount.map((taken) => "photo" in taken ? options.onPhoto(taken) : options.onFail({ why: taken.why === "" ? "That didn't work. Try again." : taken.why })))).children(
+  h.div.class("group grid").onMount(TakePhoto({}).pipe(Mount.map((taken) => "photos" in taken ? options.onPhotos(taken) : options.onFail({ why: taken.why === "" ? "That didn't work. Try again." : taken.why })))).children(
     Button(h, { variant: options.variant ?? "secondary", size: options.size, className: "group-data-busy:opacity-50" }).children(Icon(h, { name: "camera", className: "size-4.5" }), options.label)
   )
 

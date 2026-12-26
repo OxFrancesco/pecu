@@ -11,7 +11,7 @@ export const whatsappLink = (text: string) => `https://wa.me/${NUMBER}?text=${en
 
 /** What someone sends Pecu to be reminded there, from a link with it already typed. */
 export const reminderWords = (code: string) => `Remind me ${code}`
-export const reminderCode = (typed: string): string | null => /^\s*remind me ([a-z0-9]{10})\s*$/i.exec(typed)?.[1]?.toLowerCase() ?? null
+export const reminderCode = (typed: string): string | null => /^\s*remind me ([a-z0-9]{10})\s*$/im.exec(typed)?.[1]?.toLowerCase() ?? null
 
 /** The link as a QR code: one path on a grid of `size`, with the quiet edge that cameras need. */
 export const whatsappCode = (text: string): { readonly size: number; readonly path: string } => {

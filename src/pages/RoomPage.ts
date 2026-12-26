@@ -114,6 +114,7 @@ const RoomMessage = UiSchema.TaggedEnum({
   StartedSignIn: {},
   SignedInToJoin: {},
   StoppedSignIn: {},
+  SignedInInside: {},
   ClickedShare: {},
   ClickedOpenShare: {},
   ToggledCode: {},
@@ -143,6 +144,8 @@ const RoomMessage = UiSchema.TaggedEnum({
   Asked: { id: Schema.Number, ask: Ask },
   ClosedAsk: {},
   DidAsk: { said: Schema.String },
+  SigningIn: {},
+  StoppedSigningIn: {},
   ClickedSheet: {},
   ClickedStopSheet: {},
   Ticked: { now: Schema.Number }
@@ -238,6 +241,8 @@ const RoomDef = Html.component({
     /** What was asked last. It stays here while its panel leaves. */
     asked: Schema.NullOr(Schema.Struct({ id: Schema.Number, ask: Ask })),
     asking: Schema.Boolean,
+    /** Who they were here until they signed in, so that the app stays open while they join again as themselves. */
+    held: Schema.NullOr(Person),
     now: Schema.Number
   }),
   message: RoomMessage,
@@ -453,6 +458,7 @@ export const RoomPage = RoomDef.make({
       noticed: false,
       asked: null,
       asking: false,
+      held: null,
       now: Date.now()
     }).run(Preload.make().pipe(Command.asNoop))
     const paid = takePayment()
@@ -475,6 +481,8 @@ export const RoomPage = RoomDef.make({
       $.model.name.trim() === ""
         ? $.evolve({ signing: false })
         : $.evolve({ signing: false, busy: true, shown: false }).run(Join.make({ slug: $.props.slug, name: $.model.name.trim() })),
+    // They are in the app already, and go on under the same name.
+    SignedInInside: ($) => $.evolve({ busy: true }).run(Join.make({ slug: $.props.slug, name: $.model.held?.name ?? $.model.name.trim() })),
     ClickedShare: ($) => $.evolve({ copied: false }).run(SendLink.make({ slug: $.props.slug, title: roomOf($.queries.room)?.title ?? "" })),
     ClickedOpenShare: ($) => $.evolve({ sheet: "share", copied: false, code: false }),
     ToggledCode: ($) => $.evolve({ code: (code) => !code }),
@@ -511,6 +519,8 @@ export const RoomPage = RoomDef.make({
     Asked: ($, { ask, id }) => $.model.asking || $.model.sheet !== null ? $.evolve({}).run(Decline.make({ id }).pipe(Command.asNoop)) : $.evolve({ asked: () => ({ id, ask }), asking: true }),
     ClosedAsk: ($) => $.evolve({ asking: false }),
     DidAsk: ($, { said }) => $.evolve({ asking: false, notice: said, noticed: true }),
+    SigningIn: ($) => $.evolve({ held: () => roomOf($.queries.room)?.me ?? null }),
+    StoppedSigningIn: ($) => $.evolve({ held: () => null }),
     ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true }),
     ClickedStopSheet: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "stopSheet" })),
     Ticked: ($, { now }) => $.evolve({ now })
@@ -531,17 +541,18 @@ export const RoomPage = RoomDef.make({
     const room = h.queries.room.value
     if (room === null) return Nothing(h, { text: COPY.site.gone, action: COPY.site.makeNew, gone: true })
     const written = AsyncResult.isSuccess(h.queries.progress) ? h.queries.progress.value : 0
-    const joined = room.version > 0 && room.me !== null
+    const me = room.me ?? model.held
+    const joined = room.version > 0 && me !== null
     const open = joined && model.shown
     return h.div.class("flex h-dvh flex-col").children(
       open ? topBar(h, room, model.now) : lobbyBar(h, room, model.code, model.copied),
       // Keyed: an app that moves on the page starts over.
       h.div.key("stage").class("relative min-h-0 flex-1").children(
         open && room.step !== null && FoldingStrip(h, { label: COPY.site.changing }),
-        joined && room.me !== null && h.div.key("app").class("app-frame absolute inset-0").onMount(
-          RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, pass: room.pass, me: { ...room.me, host: room.owner } }).pipe(
+        joined && h.div.key("app").class("app-frame absolute inset-0").onMount(
+          RunApp({ slug: h.props.slug, version: room.version, js: room.js, css: room.css, pass: room.pass, me: { ...me, host: room.owner } }).pipe(
             Mount.map((result) =>
-              result.kind === "asked" ? RoomMessage.Asked({ id: result.id, ask: result.ask }) : result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
+              result.kind === "reading" ? RoomMessage.RefusedWrite({ reason: COPY.connect.reading(result.site) }) : result.kind === "asked" ? RoomMessage.Asked({ id: result.id, ask: result.ask }) : result.kind === "shown" ? RoomMessage.ShownApp() : result.kind === "crashed" ? RoomMessage.CrashedApp() : RoomMessage.RefusedWrite({ reason: result.reason }))
           )
         ),
         !open && lobby(h, room, written, model)
@@ -555,9 +566,9 @@ export const RoomPage = RoomDef.make({
         .children(model.notice),
       open && shareSheet(h, model.sheet === "share", room, model),
       open && room.owner && editSheet(h, model.sheet === "edit", room, model),
-      room.me !== null && model.asked !== null && AskSheet(h, {
-        key: `ask ${model.asked.id}`, props: { open: model.asking, id: model.asked.id, ask: model.asked.ask, slug: h.props.slug, me: room.me },
-        onEmit: { RequestedClose: () => RoomMessage.ClosedAsk(), Did: ({ said }) => RoomMessage.DidAsk({ said }), SignedIn: () => RoomMessage.SignedInToJoin() }
+      me !== null && model.asked !== null && AskSheet(h, {
+        key: `ask ${model.asked.id}`, props: { open: model.asking, id: model.asked.id, ask: model.asked.ask, slug: h.props.slug, me },
+        onEmit: { RequestedClose: () => RoomMessage.ClosedAsk(), Did: ({ said }) => RoomMessage.DidAsk({ said }), SigningIn: () => RoomMessage.SigningIn(), StoppedSigningIn: () => RoomMessage.StoppedSigningIn(), SignedIn: () => RoomMessage.SignedInInside() }
       }),
       (room.signedOut || model.sheet === "account") && AccountSheet(h, {
         key: "account", props: { open: model.sheet === "account" }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }

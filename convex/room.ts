@@ -5,6 +5,7 @@ import { jsonBytes } from "../shared/plain"
 import { deviceMember, isOwner, isPass, liveApp, MAX_MEMBERS, MAX_ROW_BYTES, MAX_ROWS, memberOf, NEVER, passOf, sorry, userHash, whoIs } from "./lib"
 import { claimDevice } from "./apps"
 import { limits } from "./limits"
+import { dropPhotosOf } from "./photos"
 import { touch } from "./sheets"
 
 const person = v.object({ id: v.string(), name: v.string() })
@@ -216,6 +217,7 @@ export const write = mutation({
     if (op.kind === "remove") {
       if (row !== null) {
         const counts = await countsOf(ctx, app._id)
+        await dropPhotosOf(ctx, row)
         await ctx.db.delete(row._id)
         await ctx.db.patch(counts._id, { rows: Math.max(0, counts.rows - 1) })
       }
