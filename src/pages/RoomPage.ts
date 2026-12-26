@@ -144,8 +144,9 @@ const RoomMessage = UiSchema.TaggedEnum({
   Asked: { id: Schema.Number, ask: Ask },
   ClosedAsk: {},
   DidAsk: { said: Schema.String },
-  SigningIn: {},
-  StoppedSigningIn: {},
+  JoinedInside: {},
+  FailedInside: { reason: Schema.String },
+  PassedJoin: {},
   ClickedSheet: {},
   ClickedStopSheet: {},
   Ticked: { now: Schema.Number }
@@ -163,6 +164,15 @@ class Join extends Command.Service<Join>()("room/Join", { args: { slug: Schema.S
     }
   }))
 }
+
+/** The same for someone who was in already with only a name, and has just signed in. */
+class JoinAgain extends Command.Service<JoinAgain>()("room/JoinAgain", { args: { slug: Schema.String, name: Schema.String }, success: RoomMessage }) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const backend = yield* Backend
+    return ({ slug, name }) => backend.mutate(api.room.join, { slug, name, key: deviceKey }).pipe(Effect.match({ onSuccess: () => RoomMessage.JoinedInside(), onFailure: ({ reason }) => RoomMessage.FailedInside({ reason }) }))
+  }))
+}
+const WaitForRoom = Command.make("WaitForRoom", {}, () => Effect.as(Effect.sleep("2 seconds"), RoomMessage.PassedJoin()))
 
 class AskChange extends Command.Service<AskChange>()("room/AskChange", { args: { slug: Schema.String, text: Schema.String }, success: RoomMessage }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
@@ -241,7 +251,7 @@ const RoomDef = Html.component({
     /** What was asked last. It stays here while its panel leaves. */
     asked: Schema.NullOr(Schema.Struct({ id: Schema.Number, ask: Ask })),
     asking: Schema.Boolean,
-    /** Who they were here until they signed in, so that the app stays open while they join again as themselves. */
+    /** Who they were here when a panel opened. Signing in on it, here or from an email, makes them a stranger for a moment, and the app stays open for them meanwhile. */
     held: Schema.NullOr(Person),
     now: Schema.Number
   }),
@@ -482,7 +492,7 @@ export const RoomPage = RoomDef.make({
         ? $.evolve({ signing: false })
         : $.evolve({ signing: false, busy: true, shown: false }).run(Join.make({ slug: $.props.slug, name: $.model.name.trim() })),
     // They are in the app already, and go on under the same name.
-    SignedInInside: ($) => $.evolve({ busy: true }).run(Join.make({ slug: $.props.slug, name: $.model.held?.name ?? $.model.name.trim() })),
+    SignedInInside: ($) => $.evolve({ busy: true }).run(JoinAgain.make({ slug: $.props.slug, name: $.model.held?.name ?? $.model.name.trim() })),
     ClickedShare: ($) => $.evolve({ copied: false }).run(SendLink.make({ slug: $.props.slug, title: roomOf($.queries.room)?.title ?? "" })),
     ClickedOpenShare: ($) => $.evolve({ sheet: "share", copied: false, code: false }),
     ToggledCode: ($) => $.evolve({ code: (code) => !code }),
@@ -516,11 +526,13 @@ export const RoomPage = RoomDef.make({
     CrashedApp: ($) => $.evolve({ crashed: true, shown: true }),
     PassedNotice: ($) => $.evolve({ noticed: false }),
     // One at a time: whatever an app asks while a panel is open is not for now.
-    Asked: ($, { ask, id }) => $.model.asking || $.model.sheet !== null ? $.evolve({}).run(Decline.make({ id }).pipe(Command.asNoop)) : $.evolve({ asked: () => ({ id, ask }), asking: true }),
-    ClosedAsk: ($) => $.evolve({ asking: false }),
-    DidAsk: ($, { said }) => $.evolve({ asking: false, notice: said, noticed: true }),
-    SigningIn: ($) => $.evolve({ held: () => roomOf($.queries.room)?.me ?? null }),
-    StoppedSigningIn: ($) => $.evolve({ held: () => null }),
+    Asked: ($, { ask, id }) => $.model.asking || $.model.sheet !== null ? $.evolve({}).run(Decline.make({ id }).pipe(Command.asNoop)) : $.evolve({ asked: () => ({ id, ask }), asking: true, held: () => roomOf($.queries.room)?.me ?? null }),
+    ClosedAsk: ($) => $.evolve({ asking: false, held: () => null }),
+    DidAsk: ($, { said }) => $.evolve({ asking: false, held: () => null, notice: said, noticed: true }),
+    // The room says so itself a moment later.
+    JoinedInside: ($) => $.evolve({ busy: false }).run(WaitForRoom.make()),
+    FailedInside: ($, { reason }) => $.evolve({ busy: false, asking: false, held: () => null, notice: reason, noticed: true }),
+    PassedJoin: ($) => $.evolve({ held: () => null }),
     ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true }),
     ClickedStopSheet: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "stopSheet" })),
     Ticked: ($, { now }) => $.evolve({ now })
@@ -568,7 +580,7 @@ export const RoomPage = RoomDef.make({
       open && room.owner && editSheet(h, model.sheet === "edit", room, model),
       me !== null && model.asked !== null && AskSheet(h, {
         key: `ask ${model.asked.id}`, props: { open: model.asking, id: model.asked.id, ask: model.asked.ask, slug: h.props.slug, me },
-        onEmit: { RequestedClose: () => RoomMessage.ClosedAsk(), Did: ({ said }) => RoomMessage.DidAsk({ said }), SigningIn: () => RoomMessage.SigningIn(), StoppedSigningIn: () => RoomMessage.StoppedSigningIn(), SignedIn: () => RoomMessage.SignedInInside() }
+        onEmit: { RequestedClose: () => RoomMessage.ClosedAsk(), Did: ({ said }) => RoomMessage.DidAsk({ said }), SignedIn: () => RoomMessage.SignedInInside() }
       }),
       (room.signedOut || model.sheet === "account") && AccountSheet(h, {
         key: "account", props: { open: model.sheet === "account" }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }
@@ -576,4 +588,4 @@ export const RoomPage = RoomDef.make({
       room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug, title: room.title }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([Paused.layer, MyCredits.layer, LiveSheet.layer, OpenRoom.layer, Progress.layer, Join.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))
+}).pipe(Component.provide([Paused.layer, MyCredits.layer, LiveSheet.layer, OpenRoom.layer, Progress.layer, Join.layer, JoinAgain.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

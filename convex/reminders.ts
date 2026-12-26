@@ -27,8 +27,8 @@ const siteUrl = () => process.env.SITE_URL ?? "http://localhost:5180"
  * letters gets a space after it, in any alphabet. An amount or a time keeps its own.
  */
 export const plain = (text: string) =>
-  text.normalize("NFKC").replaceAll(/:\/+/g, ": ").replaceAll(/\d+(?:[.\u3002]\d+){2,}/g, (numbers) => numbers.replaceAll(/[.\u3002]/g, ". "))
-    .replaceAll(/(?<=\S)[.\u3002](?=\S)/g, (_dot, at: number, whole: string) => /\d/.test(whole[at - 1]!) && /\d/.test(whole[at + 1]!) ? "." : ". ").replaceAll(/\s+/g, " ").trim()
+  text.normalize("NFKC").replaceAll(/:\/+/g, ": ").replaceAll(/(?<![\d.])\d{1,3}(?:[.\u3002]\d{1,3}){3}(?![\d.])/g, (numbers) => numbers.replaceAll(/[.\u3002]/g, ". "))
+    .replaceAll(/(?<=[^\s.\u3002])[.\u3002](?=[^\s.\u3002])/g, (_dot, at: number, whole: string) => /\d/.test(whole[at - 1]!) && /\d/.test(whole[at + 1]!) ? "." : ". ").replaceAll(/\s+/g, " ").trim()
 
 export const ask = mutation({
   args: { slug: v.string(), key: v.string(), text: v.string(), day: v.string(), time: v.string(), at: v.number() },

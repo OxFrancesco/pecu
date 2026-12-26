@@ -131,14 +131,23 @@ export const RunApp = Mount.makeStream(
             catch: () => new Refused({ reason: "" })
           })))
         }
+        /** One page at a time, so that the line about each can be seen. */
+        let reading: Promise<unknown> = Promise.resolve()
         const onAsk = (frame: HTMLIFrameElement, id: number, what: string, input: unknown) => {
           const answer = (said: Answer) => send(frame, { type: "answer", id, answer: said })
           // A new version that still loads behind this one may only fetch the photos it shows.
           if (frame !== current && current !== undefined && what !== "photoFile") return answer({ ok: false, why: "" })
           const work = quiet(what, input)
           const url = what === "link" ? addressIn(String((input as { url?: unknown } | null)?.url ?? "")) : null
-          if (url !== null) Queue.offerUnsafe(queue, { kind: "reading", site: new URL(url).hostname.replace(/^www\./, "") })
-          if (work !== null) return void Effect.runFork(work.pipe(Effect.match({ onSuccess: (value) => answer({ ok: true, value }), onFailure: ({ reason }) => answer({ ok: false, why: reason }) })))
+          if (work !== null) {
+            const doing = work.pipe(Effect.match({ onSuccess: (value) => answer({ ok: true, value }), onFailure: ({ reason }) => answer({ ok: false, why: reason }) }))
+            if (url === null) return void Effect.runFork(doing)
+            reading = reading.then(async () => {
+              Queue.offerUnsafe(queue, { kind: "reading", site: new URL(url).hostname.replace(/^www\./, "") })
+              await Promise.all([Effect.runPromise(doing), new Promise((resolve) => setTimeout(resolve, 1500))])
+            }).catch(() => undefined)
+            return
+          }
           const ask = readAsk(what, input)
           if (ask === null) return answer({ ok: false, why: "" })
           Queue.offerUnsafe(queue, { kind: "asked", id: keepAnswer(answer), ask })

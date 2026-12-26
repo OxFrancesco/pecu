@@ -124,15 +124,23 @@ export const abandon = internalMutation({
 })
 
 /** Has Composio forget a key, and tries again for a day if it can't right now. */
-const letGo = (ctx: MutationCtx, account: string, revoke = false) => ctx.scheduler.runAfter(0, internal.connections.forgetLater, { account, revoke, tries: 0 })
+const letGo = (ctx: MutationCtx, account: string, revoke = false, user: Id<"users"> | null = null) => ctx.scheduler.runAfter(0, internal.connections.forgetLater, { account, revoke, user, tries: 0 })
 
 export const forgetLater = internalAction({
-  args: { account: v.string(), revoke: v.boolean(), tries: v.number() },
+  args: { account: v.string(), revoke: v.boolean(), user: v.union(v.id("users"), v.null()), tries: v.number() },
   returns: v.null(),
-  handler: async (ctx, { account, revoke, tries }) => {
-    if (!await forget(account, revoke) && tries < 8) await ctx.scheduler.runAfter(60_000 * 3 ** Math.min(tries, 5), internal.connections.forgetLater, { account, revoke, tries: tries + 1 })
+  handler: async (ctx, { account, revoke, user, tries }) => {
+    // Connected again since: ending everything at Google would end that too.
+    const mayRevoke = revoke && !(user !== null && await ctx.runQuery(internal.connections.usesGoogle, { user }))
+    if (!await forget(account, mayRevoke) && tries < 8) await ctx.scheduler.runAfter(60_000 * 3 ** Math.min(tries, 5), internal.connections.forgetLater, { account, revoke, user, tries: tries + 1 })
     return null
   }
+})
+
+export const usesGoogle = internalQuery({
+  args: { user: v.id("users") },
+  returns: v.boolean(),
+  handler: async (ctx, { user }) => (await allOf(ctx, user)).some((one) => one.on && one.app.startsWith("google"))
 })
 
 export const byAccount = internalQuery({
@@ -181,7 +189,7 @@ export const taken = internalMutation({
     const alone = !all.some((one) => one.app !== app && one.on && one.app.startsWith("google") && app.startsWith("google"))
     for (const one of rows) {
       await ctx.db.delete(one._id)
-      await letGo(ctx, one.account, account === null && one.on && alone)
+      await letGo(ctx, one.account, account === null && one.on && alone, user)
     }
     if (all.some((one) => one.app === app && one.on && !rows.includes(one))) return null
     // Sheets that were filled through it stay in their Drive as they are.

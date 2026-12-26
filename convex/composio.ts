@@ -24,16 +24,19 @@ const setups = (): Record<AccountApp, string | undefined> => ({
   splitwise: process.env.COMPOSIO_SPLITWISE
 })
 
-/** It didn't work. `status` is what the other side said, or 0 when it said nothing: then it may still have been done. */
+/**
+ * It didn't work. `status` is what was answered, or 0 when nothing was: then it may still have been done. `theirs`: Google or
+ * Splitwise said it, and not Composio.
+ */
 export class Failed extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly theirs = false) {
     super(`Composio ${status}`)
   }
 }
 /** For Sentry only where and which status: never what was sent, which is what people typed. */
-const failed = async (where: string, status: number) => {
+const failed = async (where: string, status: number, theirs = false) => {
   await report("ComposioFailed", { where, status: String(status) })
-  return new Failed(status)
+  return new Failed(status, theirs)
 }
 /** Says a failure in words for the person who is waiting. */
 export const inWords = async <A>(work: () => Promise<A>): Promise<A> => {
@@ -114,7 +117,7 @@ export const request = async (
 /** The same, for when only one answer will do. */
 export const must = async (...args: Parameters<typeof request>): Promise<any> => {
   const { data, status } = await request(...args)
-  if (status < 200 || status >= 300) throw await failed(new URL(args[2]).hostname, status)
+  if (status < 200 || status >= 300) throw await failed(new URL(args[2]).hostname, status, true)
   return data
 }
 

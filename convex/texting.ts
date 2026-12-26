@@ -7,7 +7,7 @@ import { internalAction } from "./_generated/server"
 import { isPaused } from "./lib"
 import { ask, type Part } from "./model"
 import { photon } from "./photon"
-import { reminderCode } from "../shared/whatsapp"
+import { reminderCodes } from "../shared/whatsapp"
 import { report } from "./report"
 import { enabled, hearAndSee, IDEAS, react, sayWithCard, type Shown } from "./whatsapp"
 
@@ -45,9 +45,11 @@ export const respond = internalAction({
   handler: async (ctx, args) => {
     const { spaceId, turnId } = args
     const messages: ReadonlyArray<any> = [...args.carried, ...args.messages]
+    /** Said ahead of the answer. */
+    let before = ""
     /** False when a newer message took over just before it. */
     const reply = async (text: string): Promise<boolean> => {
-      const { queued } = await photon.sendMessage(ctx, { spaceId, turnId, content: say(text) })
+      const { queued } = await photon.sendMessage(ctx, { spaceId, turnId, content: say(before + text) })
       if (queued) await photon.completeTurn(ctx, args)
       return queued
     }
@@ -57,8 +59,8 @@ export const respond = internalAction({
     // Meta may tell us about this message only after Photon did, so whoever needs its name asks again.
     const meet = () => handle === null ? Promise.resolve(null) : ctx.runMutation(internal.whatsapp.meet, { handle, spaceId })
     const media = messages.some(holdsMedia)
-    const typed = messages.map(textOf).filter((text) => text.trim() !== "").join("\n")
-    if (typed === "" && (!media || handle === null || !enabled())) {
+    const wrote = messages.map(textOf).filter((text) => text.trim() !== "").join("\n")
+    if (wrote === "" && (!media || handle === null || !enabled())) {
       await reply(COPY.text.onlyText)
       return null
     }
@@ -68,13 +70,20 @@ export const respond = internalAction({
       return null
     }
     // Someone in an app wants to be reminded, and this is how Pecu gets to know their number.
-    const code = reminderCode(typed)
-    if (code !== null) {
+    const { codes, rest } = reminderCodes(wrote)
+    if (codes.length > 0) {
       // The reminder finds its way back to them by this.
       await meet()
-      await reply(await ctx.runMutation(internal.reminders.fromChat, { code, spaceId }))
-      return null
+      const said: Array<string> = []
+      for (const code of codes) said.push(await ctx.runMutation(internal.reminders.fromChat, { code, spaceId }))
+      if (rest === "" && !media) {
+        await reply(said.join("\n"))
+        return null
+      }
+      // Whatever else they said gets its answer too, after this.
+      before = `${said.join("\n")}\n\n`
     }
+    const typed = rest
     try {
       const shown: Shown = media && handle !== null && enabled() ? await hearAndSee(ctx, handle) : { said: [], pictures: [], missed: false, rows: [] }
       const said = [typed, ...shown.said].filter((text) => text !== "").join("\n").slice(0, 4000)

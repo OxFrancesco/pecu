@@ -243,3 +243,16 @@ export const rowsOf = internalQuery({
     return app === null ? [] : (await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(200)).map(({ data, table }) => ({ table, data }))
   }
 })
+
+/** An hour goes by for the photos in an app. Answers how many are left. */
+export const sweepNow = internalMutation({
+  args: { slug: v.string() },
+  returns: v.number(),
+  handler: async (ctx, { slug }): Promise<number> => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app === null) return 0
+    const photos = () => ctx.db.query("photos").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
+    for (const { _id } of await photos()) await ctx.runMutation(internal.photos.sweep, { id: _id })
+    return (await photos()).length
+  }
+})

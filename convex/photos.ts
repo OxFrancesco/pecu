@@ -1,7 +1,7 @@
 import { v } from "convex/values"
 import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
-import type { Doc, Id } from "./_generated/dataModel"
+import type { Id } from "./_generated/dataModel"
 import { action, internalMutation, type MutationCtx, query } from "./_generated/server"
 import { liveApp, MAX_ROWS, memberOf, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
@@ -53,22 +53,39 @@ export const keep = internalMutation({
   handler: async (ctx, { appId, by, file }) => {
     if (await ctx.db.get(appId) === null) throw sorry("This one is gone.")
     if (await isFull(ctx, appId)) throw sorry(COPY.connect.manyPhotos)
-    return await ctx.db.insert("photos", { appId, by, file })
+    const id = await ctx.db.insert("photos", { appId, by, file })
+    await ctx.scheduler.runAfter(PATIENCE, internal.photos.sweep, { id })
+    return id
   }
 })
 
-/** A row is gone from an app, and the photos that only it showed go with it. */
-export const dropPhotosOf = async (ctx: MutationCtx, row: Doc<"rows">) => {
-  for (const value of Object.values(row.data as Record<string, unknown>)) {
-    const id = typeof value === "string" && value.length < 64 ? ctx.db.normalizeId("photos", value) : null
-    const photo = id === null ? null : await ctx.db.get(id)
-    if (photo === null || photo.appId !== row.appId) continue
-    const others = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", row.appId)).take(MAX_ROWS)
-    if (others.some((one) => one._id !== row._id && JSON.stringify(one.data).includes(photo._id))) continue
-    await ctx.storage.delete(photo.file)
-    await ctx.db.delete(photo._id)
+/** How long a photo may be in no row: long enough to be moved to another one, or put back. */
+const PATIENCE = 60 * 60_000
+
+/** Called when a row goes or changes: looks an hour later at the photos it no longer shows. */
+export const missPhotos = async (ctx: MutationCtx, before: unknown, after: unknown) => {
+  const now = JSON.stringify(after ?? null)
+  const ids = new Set(JSON.stringify(before ?? null).match(/\b[a-z0-9]{31,37}\b/g) ?? [])
+  for (const one of [...ids].filter((id) => !now.includes(id)).slice(0, 20)) {
+    const id = ctx.db.normalizeId("photos", one)
+    if (id !== null) await ctx.scheduler.runAfter(PATIENCE, internal.photos.sweep, { id })
   }
 }
+
+/** Throws a photo away that no row in its app shows any more, or never did. */
+export const sweep = internalMutation({
+  args: { id: v.id("photos") },
+  returns: v.null(),
+  handler: async (ctx, { id }) => {
+    const photo = await ctx.db.get(id)
+    if (photo === null) return null
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", photo.appId)).take(MAX_ROWS)
+    if (rows.some((row) => JSON.stringify(row.data).includes(id))) return null
+    await ctx.storage.delete(photo.file)
+    await ctx.db.delete(id)
+    return null
+  }
+})
 
 /** Where a photo is, for someone who is in the app it belongs to. */
 export const url = query({

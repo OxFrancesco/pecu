@@ -105,8 +105,8 @@ export const take = internalMutation({
       await ctx.db.patch(id, { busyUntil: 0, again: false })
       return null
     }
-    const own = await limits.limit(ctx, "sheetFill", { key: id })
-    if (!own.ok || !(await limits.limit(ctx, "sheetDay", { key: id })).ok || !(await limits.limit(ctx, "accountEveryone", { count: 1 })).ok) {
+    const own = await limits.limit(ctx, "sheetFill", { key: sheet.appId })
+    if (!own.ok || !(await limits.limit(ctx, "sheetDay", { key: sheet.userId })).ok || !(await limits.limit(ctx, "accountEveryone", { count: 1 })).ok) {
       // Later, not never.
       await fillIn(ctx, id, own.ok ? 30 * 60_000 : Math.max(SOON, own.retryAfter ?? 0))
       return null
@@ -176,7 +176,7 @@ export const fill = internalAction({
     const { holder, sheet } = job
     try {
       const tabs = await write(job, sheet.tabs).catch(async (error: unknown) => {
-        if (!(error instanceof Failed) || error.status !== 400) throw error
+        if (!(error instanceof Failed) || !error.theirs || error.status !== 400) throw error
         // They renamed or removed a tab, or one was made and nobody heard. Only the ones that are there count.
         const found = await must(holder, "GET", `${SHEETS}/${sheet.spreadsheet}?fields=sheets.properties.title`)
         const there = [found?.sheets ?? []].flat().map((one: any) => String(one?.properties?.title ?? ""))
@@ -187,7 +187,7 @@ export const fill = internalAction({
       await ctx.runMutation(internal.sheets.filled, { id, tabs })
     } catch (error) {
       // Deleted in Drive, or no longer allowed. Anything else may be over in a minute.
-      const gone = error instanceof Lost || (error instanceof Failed && [403, 404, 410].includes(error.status))
+      const gone = error instanceof Lost || (error instanceof Failed && error.theirs && [403, 404, 410].includes(error.status))
       if (await ctx.runMutation(internal.sheets.wentWrong, { id, gone })) await report("SheetStopped", { where: "sheets", gone: String(gone) })
     }
     return null

@@ -62,7 +62,7 @@ export const calendar = action({
       const { status } = await request(holder, "POST", CALENDAR, { json: { id, ...body } })
       // It is there already, or was and they threw it away: now it is there as it should be.
       if (status === 409) await must(holder, "PATCH", `${CALENDAR}/${id}`, { json: body })
-      else if (status < 200 || status >= 300) throw new Failed(status)
+      else if (status < 200 || status >= 300) throw new Failed(status, true)
     })
     return null
   }
@@ -194,7 +194,7 @@ export const splitwise = action({
     })
     const answer = await using(ctx, "splitwise", holder, () => must(holder, "POST", `${SPLITWISE}/create_expense`, { json: body }).catch((error: unknown) => {
       // It may be there all the same, and a second try would make a second bill.
-      throw error instanceof Failed && error.status === 0 ? sorry(COPY.connect.splitwise.unsure) : error
+      throw error instanceof Failed && (error.status === 0 || error.status >= 500) ? sorry(COPY.connect.splitwise.unsure) : error
     }))
     // Splitwise says 200 and then what was wrong.
     if (Object.keys(answer?.errors ?? {}).length > 0) throw sorry(COPY.connect.failed)

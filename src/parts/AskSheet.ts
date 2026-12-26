@@ -10,7 +10,7 @@ import { ACCOUNT_NAMES, accountFor, type AccountApp, Ask, type AskOf } from "../
 import { COPY } from "../../shared/copy.ts"
 import { reminderWords, whatsappLink } from "../../shared/whatsapp.ts"
 import { answerAsk } from "../asks.ts"
-import { Backend } from "../Backend.ts"
+import { Backend, Refused } from "../Backend.ts"
 import { deviceKey, rememberedName } from "../device.ts"
 import { SmallPass, WhatsApp } from "../parts.ts"
 import { MyAccount } from "./account.ts"
@@ -28,6 +28,7 @@ const AskMessage = UiSchema.TaggedEnum({
   ClickedDo: {},
   Did: { said: Schema.String, link: Schema.String },
   Failed: { reason: Schema.String },
+  WaitedLong: {},
   WantedGroups: {},
   FoundGroups: { found: Groups },
   PickedGroup: { value: Schema.String },
@@ -43,7 +44,7 @@ const AskMessage = UiSchema.TaggedEnum({
   SignedInHere: {},
   StoppedSignIn: {}
 })
-const AskEvents = UiSchema.TaggedEnum({ RequestedClose: {}, Did: { said: Schema.String }, SigningIn: {}, StoppedSigningIn: {}, SignedIn: {} })
+const AskEvents = UiSchema.TaggedEnum({ RequestedClose: {}, Did: { said: Schema.String }, SignedIn: {} })
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const failing = <E extends { readonly reason: string }>(work: Effect.Effect<typeof AskMessage.Type, E>) =>
@@ -80,7 +81,11 @@ class Do extends Command.Service<Do>()("ask/Do", {
           case "album": return backend.act(api.doing.album, { ...at, title: ask.title, photos: [...ask.photos] }).pipe(Effect.map(({ missed, saved, url }) => done(words.album.done(saved, missed), url)))
           case "splitwise": return backend.act(api.doing.splitwise, {
             ...at, group, title: ask.title, currency: ask.currency, paidBy: who[ask.paidBy] ?? "", shares: ask.shares.map((share) => ({ person: who[share.person] ?? "", cents: share.cents }))
-          }).pipe(Effect.map(() => done(words.splitwise.done)))
+          }).pipe(
+            Effect.map(() => done(words.splitwise.done)),
+            // This phone lost its line, and the bill may be there all the same.
+            Effect.mapError((refused) => refused.reason === COPY.signIn.wentWrong ? new Refused({ reason: words.splitwise.unsure }) : refused)
+          )
           case "sheet": return backend.act(api.sheets.start, { ...at, zone: zone() }).pipe(Effect.map((url) => done(words.sheet.done, url)))
           default: return Effect.succeed(done(""))
         }
@@ -214,6 +219,7 @@ export const AskSheet = AskDef.make({
     // With something to open the panel stays for it. Otherwise it goes, and a line on the page says so.
     Did: ($, { link, said }) => link === "" ? $.evolve({ busy: false, doing: false }).emit(AskEvents.Did({ said })) : $.evolve({ busy: false, doing: false, done: () => ({ said, link }) }),
     Failed: ($, { reason }) => $.evolve({ busy: false, doing: false, error: reason }),
+    WaitedLong: ($) => $.evolve({ doing: false }),
     WantedGroups: ($) => $.evolve({ busy: true, error: "" }).run(FindGroups.make({ slug: $.props.slug })),
     FoundGroups: ($, { found }) => {
       const group = found.groups[0]?.id ?? ""
@@ -228,11 +234,13 @@ export const AskSheet = AskDef.make({
     SubmittedEmail: ($) => $.model.busy || $.model.email.trim() === "" ? $.model : $.evolve({ busy: true, error: "" }).run(SendProof.make({ code: $.model.code, email: $.model.email.trim() })),
     SentProof: ($) => $.evolve({ busy: false, sent: true }),
     ReminderSet: ($) => $.evolve({}).run(Answer.make({ id: $.props.id, ok: true }).pipe(Command.asNoop)).emit(AskEvents.Did({ said: COPY.remind.isSet })),
-    StartedSignIn: ($) => $.evolve({ signing: true }).emit(AskEvents.SigningIn()),
+    StartedSignIn: ($) => $.evolve({ signing: true }),
     SignedInHere: ($) => $.evolve({ signing: false }).emit(AskEvents.SignedIn()),
-    StoppedSignIn: ($) => $.evolve({ signing: false }).emit(AskEvents.StoppedSigningIn())
+    StoppedSignIn: ($) => $.evolve({ signing: false })
   },
   subscriptions: ({ model, props, queries }) => [
+    // A phone without a line would never hear how it went, and nobody should be held here for that.
+    model.doing && Subscription.make("doing", 0, () => Stream.fromEffect(Effect.as(Effect.sleep("45 seconds"), AskMessage.WaitedLong()))),
     // Each once, as soon as there is something to ask with.
     props.open && props.ask._tag === "splitwise" && model.groups === null && !model.busy && model.error === "" && has(queries.mine, "splitwise") &&
     Subscription.make("groups", 0, () => Stream.succeed(AskMessage.WantedGroups())),
@@ -247,7 +255,7 @@ export const AskSheet = AskDef.make({
     const connected = app === null || has(h.queries.mine, app)
     const paper = paperOf(ask)
     const quiet = (text: string) => h.p.class("text-sm text-balance text-muted-foreground").children(text)
-    const main = (label: string, disabled = false) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy || disabled }).children(model.doing ? COPY.site.changeStatus.working : label)
+    const main = (label: string, disabled = false) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy || disabled }).children(model.busy ? COPY.site.changeStatus.working : label)
     const out = (href: string, label: string, first: boolean) => h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: first ? "default" : "secondary" })).children(label)
 
     const splitwise = (bill: AskOf<"splitwise">) => {

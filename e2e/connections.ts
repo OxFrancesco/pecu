@@ -370,6 +370,8 @@ try {
   check("as one person, not two", await run("testing:members", { slug: free }) === 1)
   await lin.context.close()
 
+  // A photo stays an hour after its last row went, for an app that moves it or has an undo.
+  check("nothing takes a photo that a row still shows", await run("testing:sweepNow", { slug }) === 2)
   const kept = await run("testing:kept", {})
   await run("testing:expireNow", { slug })
   check("an app takes its photos and reminders with it", await until(async () => {

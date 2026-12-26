@@ -11,7 +11,10 @@ export const whatsappLink = (text: string) => `https://wa.me/${NUMBER}?text=${en
 
 /** What someone sends Pecu to be reminded there, from a link with it already typed. */
 export const reminderWords = (code: string) => `Remind me ${code}`
-export const reminderCode = (typed: string): string | null => /^\s*remind me ([a-z0-9]{10})\s*$/im.exec(typed)?.[1]?.toLowerCase() ?? null
+const ASKED = /^[^\S\n]*remind me ([a-z0-9]{10})[^\S\n]*$/gim
+/** The codes in what someone wrote, and what else they said: people send several messages in a row, and those come as one. */
+export const reminderCodes = (typed: string): { readonly codes: ReadonlyArray<string>; readonly rest: string } =>
+  ({ codes: [...new Set([...typed.matchAll(ASKED)].map(([, code]) => code!.toLowerCase()))].slice(0, 5), rest: typed.replaceAll(ASKED, "").trim() })
 
 /** The link as a QR code: one path on a grid of `size`, with the quiet edge that cameras need. */
 export const whatsappCode = (text: string): { readonly size: number; readonly path: string } => {

@@ -35,10 +35,11 @@ export const limits = new RateLimiter(components.rateLimiter, {
   photo: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 30 },
   connect: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 8 },
   // Requests to people's own accounts. Composio's free plan has 20,000 a month.
-  accountPerPerson: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 100 },
-  accountDayPerPerson: { kind: "fixed window", rate: 170, period: RATE_DAY },
+  accountPerPerson: { kind: "token bucket", rate: 90, period: RATE_HOUR, capacity: 170 },
+  accountDayPerPerson: { kind: "fixed window", rate: 260, period: RATE_DAY },
   sheetFill: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 12 },
-  sheetDay: { kind: "fixed window", rate: 90, period: RATE_DAY },
+  // For all the sheets of one person.
+  sheetDay: { kind: "fixed window", rate: 120, period: RATE_DAY },
   accountEveryone: { kind: "fixed window", rate: Number(process.env.PECU_ACCOUNT_CALLS_A_DAY ?? 640), period: RATE_DAY },
   remind: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
   // Apart from the emails people sign in with, which must not run out because of these.
