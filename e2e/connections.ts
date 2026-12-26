@@ -217,6 +217,7 @@ try {
   await panel(page).getByRole("button", { name: "Close" }).tap()
   await page.waitForTimeout(900)
   check("closing the panel does nothing", asked.length === before)
+  check("and the app hears that it was closed", await appOf(page).getByRole("button", { name: "Share busy times", exact: true }).count() === 1)
   await press(page, "Share busy times")
   await panel(page).getByRole("button", { name: COPY.connect.busy.button }).tap()
   await sees("busy times are shared", page, COPY.connect.busy.done)

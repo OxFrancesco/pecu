@@ -41,9 +41,9 @@ export const addToCalendar = <M = never>(event: {
     title: tidy(event.title, 120), day: event.day, time: event.time ?? "", minutes: Math.max(5, Math.round(event.minutes ?? 60)), place: tidy(event.place, 200), notes: tidy(event.notes, 500)
   }, done)
 
-/** When whoever pressed has something on, from one day to another, both included. Never what it is. */
-export const whenBusy = <M>(days: { readonly from: string; readonly to: string }, done: (busy: ReadonlyArray<Busy>) => M) =>
-  Command.map(Ask.make({ what: "busy", input: { from: days.from, to: days.to } }), (answer: Bridge.Answer): M => answer.ok ? done(answer.value as ReadonlyArray<Busy>) : Component.noop as unknown as M)
+/** When whoever pressed has something on, from one day to another, both included. Never what it is. `closed` when they'd rather not say. */
+export const whenBusy = <D, C>(days: { readonly from: string; readonly to: string }, to: { readonly done: (busy: ReadonlyArray<Busy>) => D; readonly closed: C }) =>
+  Command.map(Ask.make({ what: "busy", input: { from: days.from, to: days.to } }), (answer: Bridge.Answer): D | C => answer.ok ? to.done(answer.value as ReadonlyArray<Busy>) : to.closed)
 
 /** Puts a bill in a Splitwise group of whoever pressed. `paidBy` and each `person` are people's ids here. */
 export const sendToSplitwise = <M = never>(bill: {

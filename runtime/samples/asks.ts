@@ -18,6 +18,7 @@ const Msg = UiSchema.TaggedEnum({
   AddedToCalendar: {},
   ClickedBusy: {},
   FoundBusy: { busy: Schema.Array(Busy) },
+  ClosedBusy: {},
   ClickedRemind: {},
   ClickedRemindLater: {},
   ClickedSplitwise: {},
@@ -35,11 +36,11 @@ const soon = () => {
 
 export default Html.component({
   name: "Asks",
-  model: Schema.Struct({ link: Schema.String, reading: Schema.Boolean, why: Schema.String, places: Schema.Array(Place), added: Schema.Boolean }),
+  model: Schema.Struct({ link: Schema.String, reading: Schema.Boolean, why: Schema.String, places: Schema.Array(Place), added: Schema.Boolean, asking: Schema.Boolean }),
   message: Msg,
   queries: { photos: Photos.live, shopping: Shopping.live, me: Me.live }
 }).make({
-  init: () => ({ link: "", reading: false, why: "", places: [], added: false }),
+  init: () => ({ link: "", reading: false, why: "", places: [], added: false, asking: false }),
   update: {
     UpdatedLink: ($, { value }) => $.evolve({ link: value }),
     ClickedRead: ($) =>
@@ -52,8 +53,9 @@ export default Html.component({
     AddedPhotos: ($, { photos }) => photos.reduce((next, photo) => next.run(Photos.add({ photo })), $.evolve({ why: "" })),
     ClickedCalendar: ($) => $.evolve({}).run(addToCalendar({ title: "Padel with everyone", day: day(3), time: "19:30", minutes: 90, place: "Padel Club Roma", notes: "Bring balls" }, Msg.AddedToCalendar())),
     AddedToCalendar: ($) => $.evolve({ added: true }),
-    ClickedBusy: ($) => $.evolve({}).run(whenBusy({ from: day(0), to: day(6) }, (busy) => Msg.FoundBusy({ busy }))),
-    FoundBusy: ($, { busy }) => $.evolve({}).run(Busies.put(Me.of($.queries.me).id, { personId: Me.of($.queries.me).id, blocks: busy.length })),
+    ClickedBusy: ($) => $.evolve({ asking: true }).run(whenBusy({ from: day(0), to: day(6) }, { done: (busy) => Msg.FoundBusy({ busy }), closed: Msg.ClosedBusy() })),
+    ClosedBusy: ($) => $.evolve({ asking: false }),
+    FoundBusy: ($, { busy }) => $.evolve({ asking: false }).run(Busies.put(Me.of($.queries.me).id, { personId: Me.of($.queries.me).id, blocks: busy.length })),
     ClickedRemind: ($) => $.evolve({}).run(remindMe({ text: "Padel tonight, bring balls", ...soon() })),
     ClickedRemindLater: ($) => $.evolve({}).run(remindMe({ text: "Pay Ada back for dinner", day: day(5), time: "18:00" })),
     ClickedSplitwise: ($) => {
@@ -70,7 +72,7 @@ export default Html.component({
       children: [
         Top(h, { art: "tennis", value: "Fri 19:30", label: model.added ? "is in your calendar" : "is the next match" }),
         h.div.class("grid grid-cols-2 gap-2").children(
-          act("Add to calendar", "calendar", Msg.ClickedCalendar()), act("Share busy times", "clock", Msg.ClickedBusy()), act("Remind me", "bell", Msg.ClickedRemind()),
+          act("Add to calendar", "calendar", Msg.ClickedCalendar()), act(model.asking ? "Asking you" : "Share busy times", "clock", Msg.ClickedBusy()), act("Remind me", "bell", Msg.ClickedRemind()),
           act("Remind me later", "bell", Msg.ClickedRemindLater()), act("Send to Splitwise", "money", Msg.ClickedSplitwise()), act("Find a place", "pin", Msg.ClickedFind())
         ),
         model.why !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.why),
