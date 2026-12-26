@@ -2,7 +2,7 @@
 
 - **Project:** Pecu
 - **Event:** Build Break
-- **What it does:** Pecu writes and tests a live group app or game from your description in about a minute, though games can take longer, and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough. Everyone's first 3 apps are free and stay with no account needed. More apps are free to make, and Pecu deletes them after 7 days unless a monthly plan keeps them.
+- **What it does:** Pecu writes and tests a live group app or game from your description in about a minute, though games can take longer, and presents it as a dithered card. People join by link or QR code with a passkey or email link by default, unless the maker turns that off so a name is enough. Everyone's first 3 apps are free and stay with no account needed. Pecu gives everyone 100 free credits a month to make and change apps, and deletes apps beyond those 3 after 7 days unless a monthly plan keeps them.
 - **Live app:** https://pecu.app
 - **Repo:** https://github.com/OxFrancesco/pecu
 - **Frontend:** Convex static hosting
