@@ -24,6 +24,16 @@ export const limits = new RateLimiter(components.rateLimiter, {
   // It fills up again by the minute, so nobody can use it up for the day.
   demoEveryone: { kind: "token bucket", rate: 6000, period: RATE_HOUR, capacity: 2000, shards: 4 },
   live: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 15 },
+  // Before a template is listed the model reads all of its code.
+  templatePerPerson: { kind: "token bucket", rate: 10, period: RATE_HOUR, capacity: 6 },
+  templateDayPerPerson: { kind: "fixed window", rate: 20, period: RATE_DAY },
+  // Only those that are to be listed.
+  templateEveryone: { kind: "fixed window", rate: 200, period: RATE_DAY },
+  // A copy costs nothing at the model, only its room in the database.
+  copyPerPerson: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
+  // For people without an account, who can have any number of keys. It fills up again by the hour, so nobody can use up the day.
+  copyStrangers: { kind: "token bucket", rate: 500, period: RATE_HOUR, capacity: 1000 },
+  reportPerPerson: { kind: "token bucket", rate: 10, period: RATE_HOUR, capacity: 10 },
   join: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   // Reading a link costs a credit at Firecrawl and a little at the model.
   linkPerPerson: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },

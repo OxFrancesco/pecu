@@ -23,6 +23,9 @@
 .landing-logo > svg { height: auto; width: 68px; translate: 0 4px; }
 .landing-nav { display: flex; align-items: center; gap: 20px; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.01em; }
 .landing-nav > a:first-child { display: flex; align-items: center; min-height: 44px; }
+/* On a phone there is only room for it in the footer. */
+.landing-templates { display: none; align-items: center; min-height: 44px; }
+@media (min-width: 700px) { .landing-templates { display: flex; } }
 .landing-source { display: grid; place-items: center; width: 44px; height: 44px; margin-inline: -8px -12px; border-radius: 10px; outline-offset: -2px; }
 @media (max-width: 359px) { .landing-nav { gap: 12px; } }
 @media (max-width: 309px) { .landing-nav > a:first-child { display: none; } }

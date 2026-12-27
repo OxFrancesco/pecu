@@ -143,17 +143,18 @@ const live = async (request, url, env) => {
   return env.LIVE.get(env.LIVE.idFromName(ticket.room)).fetch(new Request("https://live/", { headers }))
 }
 
-const APP = /^\/a\/([a-z0-9]{10})$/
+/** An app, or a template to start one from. */
+const APP = /^\/[at]\/([a-z0-9]{10})$/
 
 /** The page, with the app's name and card for the chat that asked. */
-const preview = async (page, slug, origin, env) => {
+const preview = async (page, slug, address, origin, env) => {
   const app = await fetch(`${env.CONVEX_SITE}/api/link?slug=${slug}`).then((answer) => answer.ok ? answer.json() : null).catch(() => null)
   if (app?.title == null) return page
   const title = app.title === "" ? "Pecu" : app.title
   const image = app.image ? `${origin}/card/${slug}.png` : null
   const set = (value) => ({ element: (element) => void element.setAttribute("content", value) })
   const drop = { element: (element) => void element.remove() }
-  const rewriter = new HTMLRewriter().on('meta[property="og:title"]', set(title)).on('meta[property="og:url"]', set(`${origin}/a/${slug}`))
+  const rewriter = new HTMLRewriter().on('meta[property="og:title"]', set(title)).on('meta[property="og:url"]', set(address))
     // These are about Pecu itself, not about someone's app.
     .on('meta[name="description"]', drop).on('meta[property="og:description"]', drop)
   if (image === null) return rewriter.transform(page)
@@ -221,7 +222,7 @@ export default {
     const answer = seconds > 0
       ? await kept(request, url, env, ctx, seconds)
       : await fetch(env.CONVEX_SITE + (card === undefined ? url.pathname + url.search : `/api/card/${card}`), { headers, redirect: "manual" })
-    const page = forChat && answer.ok ? await preview(answer, slug, url.origin, env) : answer
+    const page = forChat && answer.ok ? await preview(answer, slug, url.origin + url.pathname, url.origin, env) : answer
     if (request.method === "HEAD") ctx.waitUntil(page.body?.cancel().catch(() => undefined) ?? Promise.resolve())
     const sent = new Response(request.method === "HEAD" ? null : page.body, page)
     sent.headers.set("x-content-type-options", "nosniff")

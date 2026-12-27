@@ -18,6 +18,7 @@ import { LiveSheet, SheetLine } from "../parts/sheets.ts"
 import { HoldDelete } from "../parts/HoldDelete.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
+import { MyTemplate, TemplateLine, TemplateSheet } from "../parts/TemplateSheet.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { SayBox } from "../parts/PromptBox.ts"
 import { SignIn } from "../parts/SignIn.ts"
@@ -149,6 +150,7 @@ const RoomMessage = UiSchema.TaggedEnum({
   PassedJoin: {},
   ClickedSheet: {},
   ClickedStopSheet: {},
+  ClickedTemplate: {},
   Ticked: { now: Schema.Number }
 })
 
@@ -233,7 +235,7 @@ const RoomDef = Html.component({
     change: Schema.String,
     /** How many changes the sheet listed when it was last sent off. */
     listed: Schema.Number,
-    sheet: Schema.NullOr(Schema.Literals(["share", "edit", "plan", "account"])),
+    sheet: Schema.NullOr(Schema.Literals(["share", "edit", "plan", "account", "template"])),
     /** The card shows its QR code. */
     code: Schema.Boolean,
     busy: Schema.Boolean,
@@ -262,6 +264,7 @@ const RoomDef = Html.component({
     // Only for its maker, who is the one to change it.
     credits: { query: MyCredits, args: ({ queries }) => ({ wanted: roomOf(queries.room)?.owner === true }) },
     sheet: { query: LiveSheet, args: ({ props, queries }) => ({ slug: props.slug, wanted: roomOf(queries.room)?.owner === true && roomOf(queries.room)?.me !== null }) },
+    template: { query: MyTemplate, args: ({ props, queries }) => ({ slug: roomOf(queries.room)?.owner === true ? props.slug : "" }) },
     progress: { query: Progress, args: ({ props }) => ({ slug: props.slug }) }
   },
   // Never from the browser's history: that would open an app that is gone, with everything in it.
@@ -436,6 +439,7 @@ const editSheet = RoomDef.fragment((h, open: boolean, room: Room, model: Editing
           h.p.class("-mt-1 text-xs text-muted-foreground").children(COPY.site.guardHint)
         ),
         SheetLine(h, { sheet: h.queries.sheet, busy: model.busy, onStart: RoomMessage.ClickedSheet(), onStop: RoomMessage.ClickedStopSheet() }),
+        room.status === "ready" && TemplateLine(h, { template: h.queries.template, onStart: RoomMessage.ClickedTemplate() }),
         h.div.class("flex min-h-14 items-center justify-between gap-3").children(
           h.span.class("text-sm").children(timeLeft(room.expiresAt, model.now) || COPY.site.keptForGood),
           room.expiresAt === null
@@ -535,6 +539,7 @@ export const RoomPage = RoomDef.make({
     PassedJoin: ($) => $.evolve({ held: () => null }),
     ClickedSheet: ($) => $.evolve({ sheet: null, listed: changesOf($.queries.room), asked: () => ({ id: -Date.now(), ask: { _tag: "sheet" as const } }), asking: true, held: () => roomOf($.queries.room)?.me ?? null }),
     ClickedStopSheet: ($) => $.evolve({ busy: true }).run(Manage.make({ slug: $.props.slug, what: "stopSheet" })),
+    ClickedTemplate: ($) => $.evolve({ sheet: "template", listed: changesOf($.queries.room) }),
     Ticked: ($, { now }) => $.evolve({ now })
   },
   subscriptions: ({ model }) => [
@@ -585,7 +590,8 @@ export const RoomPage = RoomDef.make({
       (room.signedOut || model.sheet === "account") && AccountSheet(h, {
         key: "account", props: { open: model.sheet === "account" }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() }
       }),
+      room.owner && TemplateSheet(h, { key: "template", props: { open: model.sheet === "template", slug: h.props.slug }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } }),
       room.owner && PlanSheet(h, { key: "plan", props: { open: model.sheet === "plan", slug: h.props.slug, title: room.title }, onEmit: { RequestedClose: () => RoomMessage.RequestedClosePlan() } })
     )
   }
-}).pipe(Component.provide([Paused.layer, MyCredits.layer, LiveSheet.layer, OpenRoom.layer, Progress.layer, Join.layer, JoinAgain.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))
+}).pipe(Component.provide([Paused.layer, MyCredits.layer, LiveSheet.layer, MyTemplate.layer, OpenRoom.layer, Progress.layer, Join.layer, JoinAgain.layer, AskChange.layer, Manage.layer, ConfirmPayment.layer]))

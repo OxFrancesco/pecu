@@ -12,6 +12,8 @@ import { Nothing } from "./parts.ts"
 import { PlanPage } from "./pages/PlanPage.ts"
 import { RoomPage } from "./pages/RoomPage.ts"
 import { SettingsPage } from "./pages/SettingsPage.ts"
+import { TemplatePage } from "./pages/TemplatePage.ts"
+import { TemplatesPage } from "./pages/TemplatesPage.ts"
 import { AppRoute } from "./routes.ts"
 
 const Arrive = Command.make("Arrive", { args: { page: Schema.Literals(["app", "other"]) } }, ({ page }) => Effect.sync(() => arrivedAt(page)))
@@ -34,6 +36,8 @@ export const App = Html.component({
       Plan: () => PlanPage(h, { key: "plan" }),
       Settings: () => SettingsPage(h, { key: "settings" }),
       Room: ({ params }) => RoomPage(h, { key: params.slug, props: { slug: params.slug } }),
+      Templates: () => TemplatesPage(h, { key: "templates" }),
+      Template: ({ params }) => TemplatePage(h, { key: `t/${params.slug}`, props: { slug: params.slug } }),
       BrandKit: () => BrandKitPage(h, { key: "brandkit" }),
       Connected: () => ConnectedPage(h, { key: "connected" }),
       Link: () => LinkPage(h, { key: "link" }),

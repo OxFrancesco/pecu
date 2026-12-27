@@ -34,6 +34,14 @@ Apps can [read a pasted link, search Google Maps](convex/links.ts), take [photos
 
 For Google Calendar or Google Drive, Pecu opens [its own panel](src/parts/AskSheet.ts) and does nothing until you press the button. You connect each account once, through [Composio](convex/composio.ts), and can remove it in Settings. An app's maker can also have its data fill a [Google Sheet](convex/sheets.ts). [Reminders](convex/reminders.ts) come on WhatsApp within a day, or by email.
 
+### Templates
+
+An app's maker can turn it into a [template](convex/templates.ts), a copy of its code with a name, a picture and a short description. Members and anything they added stay out, but text written into the app comes along. The template stays the same until its maker updates it.
+
+People can [try it in the page](src/pages/TemplatePage.ts) and make their own copy without using credits.
+
+Templates are public on [pecu.app/templates](https://pecu.app/templates) or open only by link. Before listing one, a model checks it for harmful content and personal details. Three reports take one down until we review it, not counting accounts newer than 3 days. Pecu comes with [six of its own](shared/templates.ts). `bun scripts/house-templates.ts` puts them on a deployment.
+
 ### Live games
 
 The [game runtime](runtime/game.ts) simulates 60 steps per second on each phone. One phone leads the match. If it disconnects, another takes over. Convex signs a ticket for each player. A [Cloudflare Durable Object](edge/worker.js) relays [WebSocket messages](src/live.ts) between phones. In [Pong](runtime/samples/pong.ts), the phones track the ball and Convex saves the winner.
@@ -86,6 +94,7 @@ bash scripts/local.sh touch touch-edges:home touch-edges:room
 bash scripts/local.sh whatsapp
 bash scripts/local.sh connections
 bash scripts/local.sh loop-convex
+bash scripts/local.sh templates
 ```
 
 The [sign-in test](e2e/sign-in.ts) reads the email link from the local backend. The [WhatsApp test](e2e/whatsapp.ts) uses local stand-ins for Meta, Photon and the model. The [connections test](e2e/connections.ts) does the same for Composio, Google, Firecrawl and Context.dev. Look in `test-output/` for logs and screenshots.

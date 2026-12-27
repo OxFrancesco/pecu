@@ -34,6 +34,7 @@ import type * as reminders from "../reminders.js";
 import type * as report from "../report.js";
 import type * as room from "../room.js";
 import type * as sheets from "../sheets.js";
+import type * as templates from "../templates.js";
 import type * as testing from "../testing.js";
 import type * as texting from "../texting.js";
 import type * as users from "../users.js";
@@ -72,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   report: typeof report;
   room: typeof room;
   sheets: typeof sheets;
+  templates: typeof templates;
   testing: typeof testing;
   texting: typeof texting;
   users: typeof users;

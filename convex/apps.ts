@@ -84,7 +84,7 @@ export const keptBy = async (ctx: QueryCtx | MutationCtx, user: Id<"users">): Pr
   (await ctx.db.query("apps").withIndex("by_owner_user", (q) => q.eq("ownerId", user).eq("kept", true)).take(500)).length
 
 /** Whether one more app of this maker stays without costing anything. Someone who isn't signed in is known by their device or chat. */
-const hasRoom = async (ctx: QueryCtx | MutationCtx, maker: { readonly user: Id<"users"> | null; readonly ownerHash: string }): Promise<boolean> => {
+export const hasRoom = async (ctx: QueryCtx | MutationCtx, maker: { readonly user: Id<"users"> | null; readonly ownerHash: string }): Promise<boolean> => {
   if (maker.user !== null) return await keptBy(ctx, maker.user) < await includedFor(ctx, maker.user)
   const apps = await ctx.db.query("apps").withIndex("by_owner", (q) => q.eq("ownerHash", maker.ownerHash)).take(300)
   return apps.filter((app) => app.kept === true && app.ownerId === undefined).length < FREE
@@ -664,6 +664,9 @@ export const forLink = internalQuery({
   returns: v.union(v.null(), v.object({ title: v.string(), preview: v.union(v.id("_storage"), v.null()) })),
   handler: async (ctx, { slug }) => {
     const app = await liveApp(ctx, slug)
-    return app === null ? null : { title: app.title, preview: app.preview ?? null }
+    if (app !== null) return { title: app.title, preview: app.preview ?? null }
+    // A template's address looks the same.
+    const template = await ctx.db.query("templates").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    return template === null || template.hidden === true ? null : { title: template.title, preview: template.preview ?? null }
   }
 })
