@@ -238,12 +238,14 @@ try {
   await spoil("lost-phase", (database, table) => database.run(`UPDATE "${table("abort_requested")}" SET record = replace(record, '"said"', '"sang"') WHERE kind = 'pecu.build'`))
   await spoil("newer-store", (database, table) => {
     database.run(`UPDATE "${table("version")}" SET version = 99`)
-    database.run("UPDATE shelf SET text = ? WHERE key = 'until'", [String(Date.now() - 80 * 60_000)])
+    database.run("UPDATE shelf SET text = ? WHERE key = 'until'", [String(Date.now() - 70 * 60_000 + 25_000)])
   })
   const down = performance.now()
   await start()
   // Nobody calls it: it has to wake up by itself.
   await until("everything ends", () => jobs.every(({ appId }) => ended(appId) || appId === "newer-store"), 45)
+  // It can't be opened a few times first.
+  await until("what can't be read any more goes", () => /BuildStuck/.test(log), 50)
   console.log(`     Convex hears of them again ${killed.map((name) => ((of(name).news.find((news) => news.at > down)!.at - down) / 1000).toFixed(1)).join(", ")} s after that`)
   console.log(`     killed, and everything done ${((performance.now() - down) / 1000).toFixed(1)} s later`)
 

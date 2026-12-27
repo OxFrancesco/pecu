@@ -52,9 +52,9 @@ export const send = internalAction({
         Effect.catch((error) => Effect.succeed(error.reason))
       )
     )
-    if (again === true || (found !== null && failed === null)) return null
+    if (found !== null && failed === null) return null
     // Deleted before the work began, or nobody took it: it is over, and it cost nothing.
-    await ctx.runMutation(internal.loop.finish, { appId, build, cost: 0, made: null })
+    if (again !== true) await ctx.runMutation(internal.loop.finish, { appId, build, cost: 0, made: null })
     if (failed !== null) await report("LoopUnreachable", { where: "loop", kind: which.changeId === null ? "new" : "change", reason: failed })
     return null
   }

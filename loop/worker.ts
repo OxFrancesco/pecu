@@ -41,7 +41,8 @@ export class Loop extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       if (!this.#kept() || await this.#tooLate()) return
       await this.#arm()
-      await this.#open()
+      // One that can't be opened may not end this object as well: Cloudflare gives up on an alarm that fails a few times.
+      await this.#open().catch(() => undefined)
     })
   }
 
@@ -59,7 +60,9 @@ export class Loop extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     if (!this.#kept() || await this.#tooLate()) return
-    const harness = await this.#open()
+    await this.#arm()
+    const harness = await this.#open().catch(() => null)
+    if (harness === null) return
     // An alarm can be a moment early. Pi only names a sleep once, so this one has to be asked for again.
     await this.#arm(harness.wake())
     harness.resume()
@@ -89,7 +92,10 @@ export class Loop extends DurableObject<Env> {
   }
 
   #open(): Promise<Harness> {
-    return this.#harness ??= this.#start()
+    return this.#harness ??= this.#start().catch((error: unknown) => {
+      this.#harness = null
+      throw error
+    })
   }
 
   /** Goes on with the job there is. */
