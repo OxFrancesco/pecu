@@ -51,7 +51,7 @@ const say = (name: string, role: string, at: number, body: any): Say => {
     if (name === "refused") return { text: "", cost: 0, status: 400 }
     if (name === "kill-write" && at === 1) return { text: "TITLE: Half", cost: 0.0009, hold: true }
     if (name === "change") return { text: `<<<<<<< FIND\nconst tip = 0\n=======\nconst tip = 10\n>>>>>>> END`, cost: 0.002 }
-    if (name === "lost-phase" || name === "newer-store") return { text: "A long story", cost: 0.0005, hold: true }
+    if (name === "newer-store" || (name === "lost-phase" && at === 1)) return { text: "A long story", cost: 0.0005, hold: true }
     if (name === "out-of-time") return { text: "A long story", cost: 0.0005, hold: true }
     if (name === "unwanted-early") return { text: "A long story", cost: 0.0005, hold: true }
     return { text: whole(name, at), cost: 0.003, slow: name === "new" }
@@ -302,7 +302,7 @@ try {
   check("the name is asked for once, killed or not", [...all].every(([name, told]) => told.asked.filter((one) => one.role === "namer").length <= 1 || (check(`the name of ${name}`, false), false)))
   check("the time counts on while it is down: nothing works yet, so nothing comes out", end("out-of-time")?.made === null && end("out-of-time")!.cost > 0, end("out-of-time"))
   check("and what works by then comes out", end("in-time")?.made?.title === "Title 1" && of("in-time").built.length === 1, end("in-time"))
-  check("one whose step is gone ends with nothing, and is paid", end("lost-phase")?.made === null && end("lost-phase")!.cost > 0 && count("lost-phase", "writer") === 1, end("lost-phase"))
+  check("one whose step is gone ends with nothing, and is paid", end("lost-phase")?.made === null && end("lost-phase")!.cost > 0 && count("lost-phase", "writer") === 2, end("lost-phase"))
   check("one that Pi can't read any more is thrown away in the end", ends("newer-store").length === 0 && /BuildStuck/.test(log))
   const settingsOf = (role: string) => {
     const { messages: _messages, ...rest } = of("all-turns").asked.find((one) => one.role === role)?.body ?? {}
