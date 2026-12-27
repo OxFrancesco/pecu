@@ -330,13 +330,18 @@ const make = async (runs: ReadonlyArray<Run>) => {
     }).map(([name, value]) => `${name}=${value}\n`).join(""))
     if (loop === undefined) for (const name of ["PECU_LOOP_URL", "PECU_LOOP_SECRET"]) await convex(["env", "remove", name]).catch(() => undefined)
     const start = process.env.PECU_LOOP_START
-    const worker = start === undefined ? null : Bun.spawn(["bash", "-c", start], { env: { ...process.env, CONVEX_SITE: "http://127.0.0.1:3211" }, stdout: Bun.file("test-output/compare-loop.txt"), stderr: "inherit" })
+    const worker = start === undefined ? null : Bun.spawn(["bash", "-c", start], { detached: true, env: { ...process.env, CONVEX_SITE: "http://127.0.0.1:3211" }, stdout: Bun.file("test-output/compare-loop.txt"), stderr: "inherit" })
     try {
       if (worker !== null) for (let at = 0; at < 120 && !(await fetch(loop!).then(() => true, () => false)); at++) await Bun.sleep(500)
       const todo = runs.flatMap((one) => one.items.filter((item) => item.result === null).map((item) => [one, item] as const)).slice(0, BATCH)
       await each(runs, todo, makeOne)
     } finally {
-      worker?.kill()
+      // With everything it started itself, or the next batch finds its port taken.
+      for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+        if (worker === null) break
+        try { process.kill(-worker.pid, signal) } catch { /* All of it is gone already. */ }
+        await Bun.sleep(1500)
+      }
       await convex(["env", "remove", "OPENROUTER_API_KEY"]).catch(() => undefined)
       const said = "test-output/local-backend.txt"
       if (existsSync(said)) await Bun.write(`test-output/compare-logs/${runs[0]!.name}-${Date.now()}.txt`, Bun.file(said))
