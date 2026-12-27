@@ -32,13 +32,18 @@ const TakeSide = Mount.makeStream(
   "TakeSide",
   { args: { scheme: SchemeName } },
   (_node: HTMLElement, first, changes) => Stream.callback<Scheme>((queue) => {
-    const paint = (scheme: Scheme) => void document.documentElement.classList.toggle("dark", scheme === "dark")
+    // The browser's own bar follows the device, unless both of its colours are the picked one.
+    const bars = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map((bar) => ({ bar, own: bar.content }))
+    const paint = (scheme: Scheme) => {
+      document.documentElement.classList.toggle("dark", scheme === "dark")
+      for (const { bar } of bars) bar.content = COLOURS[scheme][0]!.hex
+    }
     const device = system()
     const changed = () => { Queue.offerUnsafe(queue, systemScheme()) }
     return Effect.gen(function*() {
       yield* Effect.acquireRelease(
         Effect.sync(() => { paint(first.scheme); device.addEventListener("change", changed) }),
-        () => Effect.sync(() => { device.removeEventListener("change", changed); paint(systemScheme()) })
+        () => Effect.sync(() => { device.removeEventListener("change", changed); paint(systemScheme()); for (const { bar, own } of bars) bar.content = own })
       )
       yield* changes.pipe(Stream.runForEach(({ scheme }) => Effect.sync(() => paint(scheme))))
       yield* Effect.never
@@ -85,7 +90,7 @@ export const BrandKitPage = Html.component({
               const name = `${one.name}, ${type.toUpperCase()}`
               return h.div.key(type).class("kit-type").children(
                 types.length > 1 && h.span.attr("aria-hidden", "true").children(type.toUpperCase()),
-                copyButton(`${one.id}-${type}`, type, kitFile(one.id, scheme, type), name),
+                copyButton(`${one.id}-${scheme}-${type}`, type, kitFile(one.id, scheme, type), name),
                 saveLink(one.id, type, SAY.download(name))
               )
             })
@@ -115,7 +120,7 @@ export const BrandKitPage = Html.component({
         ),
         h.section.children(
           h.h2.children(SAY.banners),
-          h.ul.class("kit-wide").children(BANNERS.map((one, at) => image(one, at === 0 ? "kit-whole" : "")))
+          h.ul.class("kit-wide").children(BANNERS.map((one, at) => image(one, at < 2 ? "kit-whole" : "")))
         ),
         h.section.children(
           h.h2.children(SAY.posts),
@@ -138,9 +143,9 @@ export const BrandKitPage = Html.component({
           h.ul.class("kit-colours").children(
             COLOURS[scheme].map(({ hex, id }) =>
               h.li.key(id).children(
-                h.button.attrs({ type: "button", "aria-label": `${SAY.copy} ${SAY.colourNames[id]}, ${hex}` }).class("press").on("click", Message.ClickedCopy({ id: `colour-${id}`, what: "text", from: hex })).children(
+                h.button.attrs({ type: "button", "aria-label": `${SAY.copy} ${SAY.colourNames[id]}, ${hex}` }).class("press").on("click", Message.ClickedCopy({ id: `colour-${scheme}-${id}`, what: "text", from: hex })).children(
                   h.span.attr("aria-hidden", "true").class("kit-swatch").style({ background: hex }),
-                  h.span.class("kit-name").children(h.span.children(SAY.colourNames[id]), h.span.class("kit-hex").children(copied === `colour-${id}` ? COPY.site.copied : failed === `colour-${id}` ? SAY.failed : hex))
+                  h.span.class("kit-name").children(h.span.children(SAY.colourNames[id]), h.span.class("kit-hex").children(copied === `colour-${scheme}-${id}` ? COPY.site.copied : failed === `colour-${scheme}-${id}` ? SAY.failed : hex))
                 )
               ))
           )

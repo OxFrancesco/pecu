@@ -24,7 +24,8 @@ export const LOGOS: ReadonlyArray<KitImage> = [
 export const BANNERS: ReadonlyArray<KitImage> = [
   { id: "linkedin-page", name: "LinkedIn page", width: 3024, height: 512 },
   { id: "linkedin-profile", name: "LinkedIn profile", width: 3168, height: 792 },
-  { id: "x-header", name: "X and Bluesky", width: 3000, height: 1000 },
+  { id: "x-header", name: "X", width: 3000, height: 1000 },
+  { id: "bluesky-banner", name: "Bluesky", width: 3000, height: 1000 },
   { id: "facebook-cover", name: "Facebook", width: 1704, height: 630 },
   { id: "youtube-banner", name: "YouTube", width: 2560, height: 1440 }
 ]

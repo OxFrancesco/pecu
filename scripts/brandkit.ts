@@ -35,7 +35,7 @@ const TWO = ["Describe an app", "and get a link"]
 const ONE = ["Describe an app and get a link"]
 
 const LOOKS: Record<string, Look> = {
-  // A profile picture covers the lower left of the first four, and a phone cuts some off the sides.
+  // A profile picture covers the lower left of the first five, and a phone cuts some off the sides.
   "linkedin-page": {
     dot: 8, words: { left: 700, top: 128, head: 84, logo: 104, gap: 56, lines: ONE },
     cards: [{ ...BILL, x: 238, y: 7, wide: 46 }, { ...GAME, x: 289, y: 33, wide: 46 }, { ...TRIP, x: 340, y: 7, wide: 46 }], walker: { on: 1, at: 7 }
@@ -48,9 +48,15 @@ const LOOKS: Record<string, Look> = {
     dot: 10, words: { left: 200, top: 120, head: 144, logo: 160, gap: 72, lines: TWO },
     cards: [{ ...BILL, x: 140, y: 14, wide: 52 }, { ...GAME, x: 197, y: 42, wide: 52 }, { ...TRIP, x: 254, y: 14, wide: 52 }], walker: { on: 1, at: 10 }
   },
+  // Its app shows any width in 150 pixels of height, so it cuts the sides on a phone and the top and bottom on a computer.
+  "bluesky-banner": {
+    dot: 10, words: { left: 360, top: 190, head: 130, logo: 136, gap: 62, lines: TWO },
+    cards: [{ ...BILL, x: 146, y: 18, wide: 50 }, { ...GAME, x: 201, y: 46, wide: 50 }, { ...TRIP, x: 256, y: 18, wide: 50 }], walker: { on: 1, at: 9 }
+  },
+  // A phone shows only the 1120 pixels in the middle.
   "facebook-cover": {
-    dot: 6, words: { left: 110, top: 104, head: 92, logo: 100, gap: 50, lines: TWO },
-    cards: [{ ...BILL, x: 139, y: 14, wide: 48 }, { ...GAME, x: 192, y: 42, wide: 48 }, { ...TRIP, x: 245, y: 14, wide: 48 }], walker: { on: 1, at: 8 }
+    dot: 6, words: { left: 326, top: 122, head: 80, logo: 88, gap: 44, lines: TWO },
+    cards: [{ ...BILL, x: 154, y: 16, wide: 42 }, { ...GAME, x: 200, y: 44, wide: 42 }, { ...TRIP, x: 246, y: 16, wide: 42 }], walker: { on: 1, at: 4 }
   },
   // Only the 1546 by 423 pixels in the middle show everywhere. A computer shows a strip as wide as the picture.
   "youtube-banner": {
