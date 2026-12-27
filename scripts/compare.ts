@@ -116,6 +116,8 @@ interface Item {
   cost?: number
   /** Where it was made and with how many others at once. Seconds only compare when both are the same. */
   on?: string
+  /** Seconds that one request with pictures needed to get to the model and back just before, without any work done there. An app needs about ten. */
+  line?: number
   /** What builds cost that were cut off, by a stop of this script. They count as spent and in no average. */
   lost?: number
   title?: string
@@ -224,6 +226,17 @@ const convex = async (args: ReadonlyArray<string>, input?: string): Promise<stri
 const internal = async (fn: string, args: object) => JSON.parse(await convex(["run", fn, JSON.stringify(args)]) || "null")
 interface Measured { readonly seconds: number | null; readonly cost: number; readonly charged: boolean; readonly title: string; readonly source: string; readonly picture: string | null }
 
+/** Asks for a model that doesn't exist, with as much as a playtest sends along. The machine may only reach the model through another one. */
+const PICTURES = Buffer.from(crypto.getRandomValues(new Uint8Array(50_000))).toString("base64")
+const lineIs = async (): Promise<number> => {
+  const from = performance.now()
+  await fetch(`${MODEL_HOST}/api/v1/chat/completions`, {
+    method: "POST", headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" }, signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({ model: "none/none", messages: [{ role: "user", content: PICTURES }] })
+  }).then((answer) => answer.text(), () => undefined)
+  return Math.round((performance.now() - from) / 100) / 10
+}
+
 const make = async (runs: ReadonlyArray<Run>) => {
   const site = process.env.VITE_CONVEX_URL ?? ""
   if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(site)) throw new Error("Only for the local backend")
@@ -274,6 +287,7 @@ const make = async (runs: ReadonlyArray<Run>) => {
       item.lost = (item.lost ?? 0) + (last?.cost ?? 0)
     }
     const key = newKey()
+    item.line = await lineIs()
     const from = Date.now()
     const slug = asked.kind === "new" ? await client().mutation(api.apps.make, { request: asked.request, key }) : await askChange(asked, key)
     item.asked = { slug, key }
@@ -381,11 +395,11 @@ const isUseless = (item: Item) => item.judged !== undefined && (item.judged.chec
 
 const showRun = (one: Run) => {
   console.log(`\n${one.name}, run ${one.run}. Loop: ${one.loop}, commit ${one.commit}, ${one.model}`)
-  console.log("| | result | made on | seconds | cost | check | problems | can't be used | not kept |\n|---|---|---|---|---|---|---|---|---|")
+  console.log("| | result | made on | line | seconds | cost | check | problems | can't be used | not kept |\n|---|---|---|---|---|---|---|---|---|---|")
   for (const item of one.items) {
     const { judged } = item
     console.log(`| ${[
-      item.id, item.result ?? "not made", item.on ?? "", item.seconds?.toFixed(0) ?? "", item.cost === undefined ? "" : `$${item.cost.toFixed(3)}`,
+      item.id, item.result ?? "not made", item.on ?? "", item.line === undefined ? "" : `${item.line} s`, item.seconds?.toFixed(0) ?? "", item.cost === undefined ? "" : `$${item.cost.toFixed(3)}`,
       judged === undefined ? "" : judged.check === null ? "passes" : "fails", judged?.plays.map(countOf).join(", ") ?? "",
       judged === undefined ? "" : `${judged.plays.filter((play) => uselessOf(play) > 0).length} of ${judged.plays.length}`, judged?.missing.join(", ") ?? ""
     ].join(" | ")} |`)
