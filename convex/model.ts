@@ -82,11 +82,14 @@ const notJson = (text: string, finish: string | null): string | null => {
   }
 }
 
-/** With a schema, a reply that isn't JSON counts as no reply and is asked for again. */
-export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =>
-  Effect.tryPromise({
+/**
+ * With a schema, a reply that isn't JSON counts as no reply and is asked for again. Thinking counts towards the limit too, and
+ * even a low effort can use up all of it before the first word. After that it is asked without thinking.
+ */
+export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) => {
+  let thinking = options.thinking ?? THINKING
+  return Effect.tryPromise({
     try: async (signal) => {
-      const thinking = options.thinking ?? THINKING
       const response = await fetch(`${MODEL_HOST}/api/v1/chat/completions`, {
         method: "POST",
         signal,
@@ -109,7 +112,11 @@ export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =
         throw new ModelFailed({ reason: `status ${response.status}`, again: response.status === 429 || response.status >= 500 })
       }
       const { text, finish } = await read(response.body, options)
-      if (text.trim() === "") throw new ModelFailed({ reason: "empty reply", again: true })
+      if (text.trim() === "") {
+        if (finish !== "length") throw new ModelFailed({ reason: "empty reply", again: true })
+        thinking = "none"
+        throw new ModelFailed({ reason: "only thinking, up to the limit", again: true })
+      }
       const wrong = options.schema === undefined ? null : notJson(text, finish)
       if (wrong !== null) throw new ModelFailed({ reason: wrong, again: true })
       return text
@@ -119,3 +126,4 @@ export const ask = (messages: ReadonlyArray<ChatMessage>, options: AskOptions) =
     Effect.timeoutOrElse({ duration: "150 seconds", orElse: () => Effect.fail(new ModelFailed({ reason: "No reply in 150 seconds", again: false })) }),
     Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2, while: (error) => error.again })
   )
+}
