@@ -6,16 +6,16 @@ import { hash, LIFE, NEVER, newSlug, TRASH } from "./lib"
 import { limits } from "./limits"
 
 export const plant = internalMutation({
-  args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()) },
+  args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()), source: v.optional(v.string()), request: v.optional(v.string()) },
   returns: v.object({ slug: v.string() }),
-  handler: async (ctx, { title, js, css, art, key }) => {
+  handler: async (ctx, { title, js, css, art, key, source, request }) => {
     const slug = newSlug()
     // With a device's key it is that device's app, guarded as every new one is.
     const appId = await ctx.db.insert("apps", {
-      slug, title, request: title, ownerHash: key === undefined ? "e2e" : await hash(key), status: "ready", step: null, current: null, version: 1,
+      slug, title, request: request ?? title, ownerHash: key === undefined ? "e2e" : await hash(key), status: "ready", step: null, current: null, version: 1,
       expiresAt: Date.now() + LIFE, ...(key === undefined ? {} : { guarded: true }), ...(art === undefined ? {} : { art })
     })
-    const current = await ctx.db.insert("versions", { appId, number: 1, source: "", js, css, screenshot: null })
+    const current = await ctx.db.insert("versions", { appId, number: 1, source: source ?? "", js, css, screenshot: null })
     await ctx.db.patch(appId, { current })
     await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
     return { slug }
@@ -75,12 +75,12 @@ export const dropKept = internalMutation({
 
 /** Puts out other code as the app's new version. */
 export const replace = internalMutation({
-  args: { slug: v.string(), js: v.string(), css: v.string() },
+  args: { slug: v.string(), js: v.string(), css: v.string(), source: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { slug, js, css }) => {
+  handler: async (ctx, { slug, js, css, source }) => {
     const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
     if (app === null || app.current === null) return null
-    await ctx.db.patch(app.current, { js, css })
+    await ctx.db.patch(app.current, { js, css, ...(source === undefined ? {} : { source }) })
     await ctx.db.patch(app._id, { version: app.version + 1 })
     return null
   }
@@ -181,6 +181,26 @@ export const newDay = internalMutation({
     await limits.reset(ctx, "buildEveryone")
     return null
   }
+})
+
+/** Everything the database has of an app that could be about someone, and where it came from. */
+export const insideOf = internalQuery({
+  args: { slug: v.string() },
+  returns: v.any(),
+  handler: async (ctx, { slug }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app === null) return null
+    const all = async (table: "members" | "changes" | "photos" | "versions") => await ctx.db.query(table).withIndex("by_app", (q) => q.eq("appId", app._id)).take(50)
+    const rows = await ctx.db.query("rows").withIndex("by_app_at", (q) => q.eq("appId", app._id)).take(50)
+    return { app, rows, members: await all("members"), changes: await all("changes"), photos: await all("photos"), versions: await all("versions") }
+  }
+})
+
+/** Every template there is, with its code. */
+export const templates = internalQuery({
+  args: {},
+  returns: v.any(),
+  handler: async (ctx) => Promise.all((await ctx.db.query("templates").take(100)).map(async (one) => ({ ...one, code: await ctx.db.get(one.code) })))
 })
 
 /** The app as it was written, and the picture its tester took. */

@@ -101,6 +101,7 @@ export const LandingPage = Html.component({
           h.a.attrs({ href: AppRoute.Home.href(), "aria-label": SAY.home }).class("press landing-logo").children(Logo(h)),
           h.nav.attr("aria-label", SAY.main).class("landing-nav").children(
             h.a.attr("href", "#pricing").children(SAY.pricing),
+            h.a.attr("href", AppRoute.Templates.href()).class("landing-templates").children(COPY.templates.title),
             h.a.attr("href", AppRoute.Dashboard.href()).class(buttonClass({ variant: "secondary", size: "sm" })).children(SAY.dashboard),
             h.a.attrs({ href: SOURCE.link, target: "_blank", rel: "noreferrer", "aria-label": SOURCE.name, title: SOURCE.name }).class("press landing-source").children(GitHub(h))
           )
@@ -175,6 +176,7 @@ export const LandingPage = Html.component({
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": SAY.home }).class("press landing-logo").children(Logo(h)),
         h.nav.attr("aria-label", SAY.links).children(
           h.a.attrs({ href: whatsappLink(""), target: "_blank", rel: "noreferrer" }).children(COPY.site.whatsapp),
+          h.a.attr("href", AppRoute.Templates.href()).children(COPY.templates.title),
           h.a.attr("href", AppRoute.BrandKit.href()).children(COPY.brandkit.title),
           h.a.attrs({ href: SOURCE.link, target: "_blank", rel: "noreferrer" }).children(SAY.source)
         )

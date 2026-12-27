@@ -62,6 +62,8 @@ export default defineSchema({
     art: v.optional(v.string()),
     /** The card as an image, for link previews. */
     preview: v.optional(v.id("_storage")),
+    /** The template it began as a copy of. That one may be gone by now. */
+    basedOn: v.optional(v.id("templates")),
     spaceId: v.optional(v.string())
   }).index("by_slug", ["slug"]).index("by_owner", ["ownerHash"]).index("by_owner_user", ["ownerId", "kept"]).index("by_space", ["spaceId"]),
 
@@ -107,6 +109,45 @@ export default defineSchema({
     css: v.string(),
     screenshot: v.union(v.id("_storage"), v.null())
   }).index("by_app", ["appId", "number"]),
+
+  /**
+   * An app that others can start from: convex/templates.ts. It is a copy of its own, so it stays as it is when the app changes or goes,
+   * and it has nothing of the people in that app. What its maker once asked for isn't here either: that can be about someone.
+   */
+  templates: defineTable({
+    slug: v.string(),
+    title: v.string(),
+    art: v.string(),
+    /** What it is for, in its maker's words. */
+    about: v.string(),
+    /** The name its maker wants to be known by here, or "". */
+    maker: v.string(),
+    /** All of those together, for searching. */
+    words: v.string(),
+    /** Nobody's for the ones that come with Pecu. */
+    userId: v.optional(v.id("users")),
+    /** The app it was made from. */
+    fromApp: v.optional(v.id("apps")),
+    /** The template that app began as. */
+    basedOn: v.optional(v.id("templates")),
+    code: v.id("templateCode"),
+    /** Still the same as that one when it was made, so it can't be listed. */
+    unchanged: v.optional(v.boolean()),
+    /** Anyone can find it. Otherwise it takes the link. */
+    listed: v.boolean(),
+    /** Taken down, by us or because several people reported it. */
+    hidden: v.optional(v.boolean()),
+    /** How many apps began as it. Only for the order they are shown in. */
+    uses: v.number(),
+    preview: v.optional(v.id("_storage"))
+  }).index("by_slug", ["slug"]).index("by_user", ["userId"]).index("by_app", ["fromApp"]).index("by_listed", ["listed", "uses"])
+    .searchIndex("by_words", { searchField: "words", filterFields: ["listed"] }),
+
+  /** Apart from `templates`, so that a list of them doesn't read all their code. Never changed: an update brings a new one. */
+  templateCode: defineTable({ source: v.string(), js: v.string(), css: v.string() }),
+
+  /** Who reported a template, once each. Only those of accounts that aren't new count towards taking it down. */
+  templateReports: defineTable({ template: v.id("templates"), user: v.id("users"), counts: v.boolean() }).index("by_template", ["template", "user"]),
 
   /** What the maker asked for and what came of it. */
   changes: defineTable({

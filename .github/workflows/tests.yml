@@ -48,8 +48,8 @@ jobs:
           bun run runtime
       - run: bun scripts/look.ts runtime/samples/tops.ts tops 900
       - run: |
-          for app in bill pong parts asks; do bun scripts/try.ts runtime/samples/$app.ts test-output/look/$app.jpg | tee -a try.txt; done
-          [ "$(grep -c 'ok: true' try.txt)" = 4 ]
+          for app in samples/{bill,pong,parts,asks} templates/{trip,padel,dinners,playlist}; do bun scripts/try.ts runtime/$app.ts test-output/look/$(basename $app).jpg | tee -a try.txt; done
+          [ "$(grep -c 'ok: true' try.txt)" = 8 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: look, path: test-output/look, retention-days: 3 }
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(inputs.tests && format('["{0}"]', inputs.tests) || '["paused flight","credits","bin order","touch asleep","touch-edges:home touch-edges:room","account sign-in face","stuck-tab free members","deleted limits home-extras gone","landing brandkit","connections","connections:again whatsapp"]') }}
+        group: ${{ fromJSON(inputs.tests && format('["{0}"]', inputs.tests) || '["paused flight","credits","bin order","touch asleep","touch-edges:home touch-edges:room","account sign-in face","stuck-tab free members","deleted limits home-extras gone","landing brandkit","connections","connections:again whatsapp","templates:people templates:house","templates:server templates:looks"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -72,10 +72,16 @@ jobs:
           sudo ln -sf "$(command -v google-chrome-stable)" /usr/bin/chromium
           # Ubuntu keeps programs it doesn't know from the namespaces Chromium's own sandbox is made of.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: sudo apt-get install -y -q ffmpeg > /dev/null
+      # It once hung for as long as the whole job may take.
+      - timeout-minutes: 3
+        run: sudo apt-get install -y -q ffmpeg > /dev/null
       # Tailwind leaves out what git ignores, and that is where the builder puts an app while it compiles it. The builder has no git.
       - run: rm -rf .git
+      - if: contains(matrix.group, 'templates')
+        run: node_modules/.bin/playwright-core install ffmpeg
       - run: bash scripts/local.sh ${{ matrix.group }}
+        env:
+          FILM: ${{ contains(matrix.group, 'templates') && '1' || '' }}
       - name: What failed
         if: failure()
         run: grep -hE "FAIL|^- |rror" test-output/local-*.txt | cut -c1-300 | head -60
@@ -85,5 +91,6 @@ jobs:
           name: ${{ strategy.job-index }}
           path: |
             test-output/**/*.png
+            test-output/**/*.webm
             test-output/local-*.txt
           retention-days: 3

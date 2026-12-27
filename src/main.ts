@@ -26,7 +26,7 @@ Sentry.init({
   // An app's address is its key, and so is this device's. Neither goes to Sentry, nor what was clicked or typed on the way.
   beforeBreadcrumb: () => null,
   beforeSend: (event) => {
-    const scrub = (text: string) => text.replace(/\/a\/[^/?#"'\s]+/g, "/a/:slug").replace(/([?&](?:paid|code|remind|key|connected_account_id)=)[^&#"'\s]+/g, "$1:hidden").replaceAll(deviceKey, ":key").slice(0, 400)
+    const scrub = (text: string) => text.replace(/\/([at])\/[^/?#"'\s]+/g, "/$1/:slug").replace(/([?&](?:paid|code|remind|key|connected_account_id)=)[^&#"'\s]+/g, "$1:hidden").replaceAll(deviceKey, ":key").slice(0, 400)
     if (event.request?.url !== undefined) event.request.url = scrub(event.request.url)
     if (event.transaction !== undefined) event.transaction = scrub(event.transaction)
     for (const one of event.exception?.values ?? []) if (one.value !== undefined) one.value = scrub(one.value)

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/browser"
 import { Mount } from "@effect/ui"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { api } from "../convex/_generated/api"
+import { COPY } from "../shared/copy.ts"
 import { artFile, artOf } from "../shared/art.ts"
 import { addressIn, type Ask, readAsk } from "../shared/ask.ts"
 import { FRAME_SANDBOX, frameDocument } from "../shared/frame.ts"
@@ -25,6 +26,16 @@ export const loadAssets = () =>
     throw error
   })
 
+interface SavedRow { readonly id: string; readonly table: string; readonly data: Record<string, unknown>; readonly by: string; readonly byName: string; readonly at: number }
+/** What the real room does with a write (convex/room.ts), for an app that is only tried out. */
+const saveHere = (rows: ReadonlyArray<SavedRow>, op: any, me: { readonly id: string; readonly name: string }): ReadonlyArray<SavedRow> => {
+  if (typeof op?.id !== "string" || typeof op.table !== "string") return rows
+  if (op.kind === "remove") return rows.filter((row) => row.id !== op.id)
+  if (typeof op.data !== "object" || op.data === null) return rows
+  if (rows.some((row) => row.id === op.id)) return rows.map((row) => row.id === op.id ? { ...row, data: op.kind === "patch" ? { ...row.data, ...op.data } : op.data } : row)
+  return op.kind === "set" && rows.length < 1000 ? [...rows, { id: op.id, table: op.table, data: op.data, by: me.id, byName: me.name, at: Date.now() }] : rows
+}
+
 const Me = Schema.Struct({ id: Schema.String, name: Schema.String, host: Schema.Boolean })
 
 export type RunResult =
@@ -40,10 +51,12 @@ export type RunResult =
 /**
  * Runs a generated app in a sandboxed frame inside `node`. The frame has no network and no access to this page: rows go in
  * and writes come out as messages. A new version loads behind the old one and takes its place once it has drawn.
+ *
+ * With `trial` there is no room behind it: one person tries it, and what they do stays in this tab until they leave.
  */
 export const RunApp = Mount.makeStream(
   "RunApp",
-  { args: { slug: Schema.String, version: Schema.Number, js: Schema.String, css: Schema.String, pass: Schema.NullOr(Schema.String), me: Me } },
+  { args: { slug: Schema.String, version: Schema.Number, js: Schema.String, css: Schema.String, pass: Schema.NullOr(Schema.String), me: Me, trial: Schema.optionalKey(Schema.Boolean) } },
   (node: HTMLElement, first, changes) =>
     Stream.callback<RunResult, never, Backend>((queue) =>
       Effect.gen(function*() {
@@ -82,6 +95,11 @@ export const RunApp = Mount.makeStream(
         const hear = (pass: string | null) => {
           stopHearing()
           fresh = false
+          if (args.trial === true) {
+            shared = { people: [{ id: args.me.id, name: args.me.name }], rows: [] }
+            fresh = true
+            return
+          }
           let on = true
           let alone: ReturnType<typeof setTimeout> | undefined
           const use = (state: typeof shared) => {
@@ -137,6 +155,7 @@ export const RunApp = Mount.makeStream(
           const answer = (said: Answer) => send(frame, { type: "answer", id, answer: said })
           // A new version that still loads behind this one may only fetch the photos it shows.
           if (frame !== current && current !== undefined && what !== "photoFile") return answer({ ok: false, why: "" })
+          if (args.trial === true) return answer({ ok: false, why: COPY.templates.notHere })
           const work = quiet(what, input)
           const url = what === "link" ? addressIn(String((input as { url?: unknown } | null)?.url ?? "")) : null
           if (work !== null) {
@@ -200,6 +219,7 @@ export const RunApp = Mount.makeStream(
             if (typeof message.id === "number" && typeof message.what === "string") onAsk(frame, message.id, message.what, message.input)
           } else if (message.type === "live") {
             speaking.add(frame)
+            if (args.trial === true) return send(frame, { type: "online", list: [{ connection: "here", id: args.me.id }], self: "here" })
             if (online !== null) send(frame, online)
             line ??= openLive({
               ticket: () => Effect.runPromise(backend.mutate(api.room.liveTicket, { slug: args.slug, key: deviceKey })),
@@ -215,6 +235,10 @@ export const RunApp = Mount.makeStream(
           } else if (message.type === "cast") {
             // Only the app people see speaks. A new version that is still loading behind it listens.
             if (frame === current) line?.cast(message.data, typeof message.to === "string" ? message.to : undefined)
+          } else if (message.type === "write" && args.trial === true) {
+            if (shared !== null) shared = { ...shared, rows: saveHere(shared.rows as ReadonlyArray<SavedRow>, message.op, args.me) }
+            written.set(frame, [...(written.get(frame) ?? []), message.id])
+            sendState(frame)
           } else if (message.type === "write") {
             Effect.runFork(backend.mutate(api.room.write, { slug: args.slug, key: deviceKey, op: message.op }).pipe(
               Effect.catch(({ reason }) => Effect.sync(() => void Queue.offerUnsafe(queue, { kind: "notSaved", reason }))),

@@ -5,7 +5,7 @@ import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { api } from "../../convex/_generated/api"
 import { Icon, type IconName } from "../../runtime/icons.ts"
-import { Button, Form, Section, Sheet, Toggle } from "../../runtime/kit.ts"
+import { Button, buttonClass, Form, Section, Sheet, Toggle } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { whatsappCode } from "../../shared/whatsapp.ts"
 import { takePayment } from "../arrival.ts"
@@ -17,6 +17,7 @@ import { HoldCards } from "../gestures.ts"
 import { Logo, SmallPass, timeLeft } from "../parts.ts"
 import { AccountSheet, MyAccount } from "../parts/account.ts"
 import { HoldDelete } from "../parts/HoldDelete.ts"
+import { TemplateSheet } from "../parts/TemplateSheet.ts"
 import { PlanSheet } from "../parts/PlanSheet.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
@@ -74,6 +75,8 @@ const HomeMessage = UiSchema.TaggedEnum({
   CompletedShare: { copied: Schema.Boolean },
   ClickedChange: {},
   ClosedChange: {},
+  ClickedTemplate: {},
+  ClosedTemplate: {},
   UpdatedChange: { value: Schema.String },
   SubmittedChange: {},
   ToggledGuard: { checked: Schema.Boolean },
@@ -221,6 +224,7 @@ const cardSettings = (h: Html.H<typeof HomeMessage.Type>, app: Mine | undefined,
             popover.popup(h.div.class("card-settings w-72 rounded-box border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none").attr("aria-label", COPY.site.settingsOf(nameOf(app)))).children(
               app.status !== "failed" && line(model.copied ? "check" : "share", model.copied ? COPY.site.copied : COPY.site.share, HomeMessage.ClickedShare()),
               app.status === "ready" && line("wand", COPY.site.edit, HomeMessage.ClickedChange(), { disabled: app.changing }),
+              app.status === "ready" && line("copy", COPY.templates.share, HomeMessage.ClickedTemplate()),
               app.status === "ready" && (app.kept
                 ? line("calendar", COPY.site.letGo, HomeMessage.ClickedLetGo())
                 : line("pin", COPY.site.keep, HomeMessage.ClickedKeep())),
@@ -272,6 +276,9 @@ export const DashboardPage = Html.component({
     moves: Schema.Number,
     changing: Schema.Boolean,
     change: Schema.String,
+    /** The app that becomes a template. It stays while its sheet leaves. */
+    template: Schema.String,
+    templating: Schema.Boolean,
     notice: Schema.String,
     noticed: Schema.Boolean,
     /** What a screen reader says after a card moved or went. */
@@ -285,7 +292,7 @@ export const DashboardPage = Html.component({
   init: ($) => {
     const start = $.set({
       request: "", sending: false, error: "", plan: false, account: false, whatsapp: false, code: null, before: lastSeen(), keeping: null, card: "", held: false, how: "touch", copied: false, binning: false, leaving: [], bin: false, undo: null, order: [], moves: 0,
-      changing: false, change: "", notice: "", noticed: false, said: ""
+      changing: false, change: "", template: "", templating: false, notice: "", noticed: false, said: ""
     })
     const paid = takePayment()
     // From a payment page that was opened before the plan had its own.
@@ -329,6 +336,8 @@ export const DashboardPage = Html.component({
     CompletedShare: ($, { copied }) => copied ? $.evolve({ copied: true }) : $.evolve({ held: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     ClickedChange: ($) => $.evolve({ held: false, changing: true, change: "" }),
     ClosedChange: ($) => $.evolve({ changing: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
+    ClickedTemplate: ($) => $.evolve({ held: false, templating: true, template: $.model.card }),
+    ClosedTemplate: ($) => $.evolve({ templating: false }).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
     UpdatedChange: ($, { value }) => $.evolve({ change: value }),
     SubmittedChange: ($) =>
       isPaused($.queries.paused) || isOut($.queries.credits) || $.model.change.trim() === "" ? $.model : $.evolve({ changing: false }).run(AskChange.make({ slug: $.model.card, text: $.model.change })).run(FocusCard.make({ slug: $.model.card }).pipe(Command.asNoop)),
@@ -370,6 +379,7 @@ export const DashboardPage = Html.component({
     return h.div.class("home mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4").children(
       h.header.class("flex h-14 items-center gap-2 text-base font-semibold").children(
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": COPY.landing.home }).class("press mr-auto rounded-box").children(Logo(h)),
+        h.a.attr("href", AppRoute.Templates.href()).class(buttonClass({ variant: "ghost", size: "sm" })).children(COPY.templates.title),
         h.button.attrs({ type: "button", "aria-haspopup": "dialog", "aria-label": COPY.plan.openAccount, title: COPY.plan.openAccount }).on("click", HomeMessage.ClickedAccount()).class("press face-button").children(
           Face(h, { face: (AsyncResult.isSuccess(h.queries.account) ? h.queries.account.value?.face : null) ?? keptFace(), size: 36 })
         )
@@ -472,6 +482,7 @@ export const DashboardPage = Html.component({
       }),
       WhatsAppSheet(h, { open: model.whatsapp, request: model.request, code: model.code, onClose: HomeMessage.ClosedWhatsApp() }),
       AccountSheet(h, { key: "account", props: { open: model.account }, onEmit: { RequestedClose: () => HomeMessage.ClosedAccount() } }),
+      model.template !== "" && TemplateSheet(h, { key: `template ${model.template}`, props: { open: model.templating, slug: model.template }, onEmit: { RequestedClose: () => HomeMessage.ClosedTemplate() } }),
       model.keeping !== null && PlanSheet(h, { key: "plan", props: { open: model.plan, slug: model.keeping, title: mine?.find((app) => app.slug === model.keeping)?.title ?? "" }, onEmit: { RequestedClose: () => HomeMessage.RequestedClosePlan() } })
     )
   }
