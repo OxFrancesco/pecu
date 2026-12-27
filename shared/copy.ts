@@ -1,4 +1,5 @@
 // Every sentence people read outside a generated app, in one place.
+import type { MarkName } from "./marks"
 import { EXTRA_CREDITS, EXTRA_PRICE, FREE_CREDITS, type PlanId, planOf } from "./plan"
 
 /** Months of credits begin at the same moment for everyone, so the day is the one in UTC. */
@@ -124,14 +125,14 @@ export const COPY = {
       title: "Works with your other apps",
       text: "Ask for them when you describe your app. Nothing happens in your accounts until you press the button.",
       list: [
-        { art: "spiral calendar", name: "Google Calendar", does: "Add the date, or find an evening when everyone is free." },
-        { art: "receipt", name: "Splitwise", does: "Send the finished bill to your group." },
-        { art: "world map", name: "Google Maps", does: "Search for a place and get directions." },
-        { art: "alarm clock", name: "WhatsApp or email", does: "Get a reminder when it's time." },
-        { art: "framed picture", name: "Google Drive", does: "Save everyone's photos as an album." },
-        { art: "clipboard", name: "Google Sheets", does: "Turn it on in your app's settings to see what people add." },
-        { art: "laptop", name: "Web pages", does: "Paste a link to a recipe and get its shopping list." }
-      ]
+        { mark: "googlecalendar", name: "Google Calendar", does: "Add the date, or find an evening when everyone is free." },
+        { mark: "splitwise", name: "Splitwise", does: "Send the finished bill to your group." },
+        { mark: "googlemaps", name: "Google Maps", does: "Search for a place and get directions." },
+        { mark: "whatsapp", name: "WhatsApp or email", does: "Get a reminder when it's time." },
+        { mark: "googledrive", name: "Google Drive", does: "Save everyone's photos as an album." },
+        { mark: "googlesheets", name: "Google Sheets", does: "Turn it on in your app's settings to see what people add." },
+        { mark: null, name: "Web pages", does: "Paste a link to a recipe and get its shopping list." }
+      ] as ReadonlyArray<{ readonly mark: MarkName | null; readonly name: string; readonly does: string }>
     },
     keep: {
       title: "Keep 3 apps for free",

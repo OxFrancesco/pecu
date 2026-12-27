@@ -70,13 +70,15 @@
   .landing-words > p { margin-top: 24px; }
 }
 
-/* What apps can do outside themselves: a card of paper for each. */
+/* What apps can do outside themselves: the other app's own mark on Pecu's black paper, whose dots thin out towards it. */
 .landing-can > li { display: flex; align-items: center; gap: 16px; padding-block: 12px; border-top: 1px solid var(--border); }
 .landing-can > li:first-child { border-top: 0; }
-.landing-can > li > .pass-small { flex: none; width: 56px; }
+.can-card { position: relative; display: grid; flex: none; place-items: center; width: 56px; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--pass-line); border-radius: 10px; corner-shape: squircle; background: var(--pass); color: var(--pass-ink); }
+.can-card::before { content: ""; position: absolute; inset: 0; background: radial-gradient(currentColor 0.7px, transparent 0.9px) 1px 1px / 4px 4px; opacity: 0.55; mask-image: radial-gradient(circle, transparent 52%, #000 92%); }
+.can-card > svg { position: relative; width: 32px; height: 32px; }
 .landing-can h3 { font-size: 18px; line-height: 24px; font-weight: 450; letter-spacing: -0.02em; }
 .landing-can p { font-size: 15px; line-height: 21px; letter-spacing: -0.01em; color: var(--muted-foreground); text-wrap: pretty; }
-@media (min-width: 960px) { .landing-can > li { gap: 20px; } .landing-can > li > .pass-small { width: 64px; } .landing-can h3 { font-size: 22px; line-height: 28px; } .landing-can p { font-size: 16px; line-height: 23px; } }
+@media (min-width: 960px) { .landing-can > li { gap: 20px; } .can-card { width: 64px; } .can-card > svg { width: 36px; height: 36px; } .landing-can h3 { font-size: 22px; line-height: 28px; } .landing-can p { font-size: 16px; line-height: 23px; } }
 
 .bill { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px; border: 1px solid var(--input); border-radius: 10px; corner-shape: squircle; background: var(--card); font-size: 14px; line-height: 20px; letter-spacing: -0.01em; }
 .bill-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }

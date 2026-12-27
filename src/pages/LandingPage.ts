@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
+import { Icon } from "../../runtime/icons.ts"
 import { buttonClass } from "../../runtime/kit.ts"
 import { COPY } from "../../shared/copy.ts"
 import { MASCOT } from "../../shared/logo.ts"
@@ -10,8 +11,9 @@ import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { Backend } from "../Backend.ts"
 import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
-import { GitHub, Logo, Partners, SmallPass } from "../parts.ts"
+import { GitHub, Logo, Partners } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
+import { AppMark } from "../parts/connections.ts"
 import { hasSession, keptApps } from "../device.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
 import { isPaused, Paused, PausedLine } from "../parts/paused.ts"
@@ -141,9 +143,9 @@ export const LandingPage = Html.component({
       h.section.class("landing-row").children(
         h.div.class("landing-words").children(h.h2.children(SAY.can.title), h.p.children(SAY.can.text)),
         h.ul.attr("aria-label", SAY.can.title).class("landing-can").children(
-          SAY.can.list.map(({ art, does, name }) =>
+          SAY.can.list.map(({ does, mark, name }) =>
             h.li.key(name).children(
-              SmallPass(h, { art, phase: "ready" }),
+              h.span.class("can-card").attr("aria-hidden", "true").children(mark === null ? Icon(h, { name: "link" }) : AppMark(h, { app: mark, className: "" })),
               h.div.children(h.h3.children(name), h.p.children(does))
             ))
         )

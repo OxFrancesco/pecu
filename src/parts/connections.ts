@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api"
 import { Button, Section } from "../../runtime/kit.ts"
 import { ACCOUNT_APPS, ACCOUNT_NAMES, type AccountApp } from "../../shared/ask.ts"
 import { COPY } from "../../shared/copy.ts"
-import { MARKS } from "../../shared/marks.ts"
+import { type MarkName, MARKS } from "../../shared/marks.ts"
 import { Backend } from "../Backend.ts"
 
 const App = Schema.Literals(ACCOUNT_APPS)
@@ -20,7 +20,7 @@ export class MyConnections extends Query.StreamService<MyConnections>()("connect
 }
 
 /** The company's own mark, in its own colours. */
-export const AppMark = <M>(h: Html.H<M>, options: { readonly app: AccountApp; readonly className?: string }) => {
+export const AppMark = <M>(h: Html.H<M>, options: { readonly app: MarkName; readonly className?: string }) => {
   const mark = MARKS[options.app]
   return h.svg.attrs({ viewBox: mark.box, "aria-hidden": "true" }).class(options.className ?? "size-5", "shrink-0").children(mark.parts.map(({ colour, path }) => h.path.attrs({ d: path, fill: colour })))
 }
