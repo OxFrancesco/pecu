@@ -6,6 +6,8 @@
 //   bun scripts/compare.ts --show old new     both next to each other, and which differences mean something
 //   bun scripts/compare.ts <name> --judge-again     when the judge changed: judges the saved apps again, makes none
 //
+// On a machine without the key, PECU_MODEL_HOST is where scripts/model-proxy.ts can be reached, and any OPENROUTER_API_KEY will do.
+//
 // PECU_LOOP_START is a command that runs that loop on this machine. It starts with each batch and ends with it, and finds
 // INSTABOX_BUILDER_URL, PECU_BUILDER_SECRET, PECU_LOOP_URL, PECU_LOOP_SECRET, CONVEX_SITE and OPENROUTER_API_KEY in its environment.
 //
@@ -112,6 +114,8 @@ interface Item {
   asked?: { readonly slug: string; readonly key: string } | undefined
   seconds?: number
   cost?: number
+  /** Where it was made and with how many others at once. Seconds only compare when both are the same. */
+  on?: string
   /** What builds cost that were cut off, by a stop of this script. They count as spent and in no average. */
   lost?: number
   title?: string
@@ -136,9 +140,11 @@ const option = (name: string, otherwise: number) => args.includes(name) ? Number
 const RUNS = option("--runs", 2)
 const BUDGET = option("--budget", 6)
 /** The backend's ports and the machine are shared, so others get their turn after this many. */
-const BATCH = option("--batch", 4)
-/** As many as the builder does. */
-const AT_ONCE = 2
+const QUEUE = Bun.which("heavy") !== null
+const BATCH = option("--batch", QUEUE ? 4 : 100)
+const AT_ONCE = option("--at-once", QUEUE ? 2 : 3)
+const ON = `${QUEUE ? "laptop" : "machine"}, ${AT_ONCE} at once`
+const MODEL_HOST = process.env.PECU_MODEL_HOST ?? "https://openrouter.ai"
 /** The judge is random too, so each app is played this many times. */
 const PLAYS = 2
 /** Always this one, whatever the loop writes with. */
@@ -170,7 +176,7 @@ const isJudged = (item: Item) => item.result === "failed" || (item.judged !== un
 const began = performance.now()
 const log = (text: string) => console.log(`${((performance.now() - began) / 1000).toFixed(0).padStart(4)} s  ${text}`)
 
-/** Does the work of a list two at a time, and stops taking on more once the money is nearly gone. */
+/** Does the work of a list a few at a time, and stops taking on more once the money is nearly gone. */
 const each = async (runs: ReadonlyArray<Run>, todo: ReadonlyArray<readonly [Run, Item]>, work: (one: Run, item: Item) => Promise<void>) => {
   const left = [...todo]
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
@@ -194,8 +200,10 @@ const withBuilder = async (work: () => Promise<void>) => {
     if (child.exitCode !== null) throw new Error("The builder didn't start")
     await work()
   } finally {
+    // Playwright closes its browsers on this signal and lets the server live on, so that ends a moment later.
     child.kill()
-    await child.exited
+    await Promise.race([child.exited, Bun.sleep(3000)])
+    child.kill("SIGKILL")
   }
 }
 const askBuilder = async (path: string, body: unknown): Promise<any> => {
@@ -252,7 +260,7 @@ const make = async (runs: ReadonlyArray<Run>) => {
       if (last.picture !== null) await Bun.write(sourceOf(one, item).replace(/ts$/, "jpg"), await (await fetch(last.picture)).arrayBuffer())
       if (CHANGES.some(({ id }) => id === item.id)) item.rows = (await client().query(api.room.state, { slug, key }))?.rows ?? []
     }
-    Object.assign(item, { result, seconds: Math.round(seconds * 10) / 10, cost: last.cost, title: last.title, asked: undefined })
+    Object.assign(item, { result, seconds: Math.round(seconds * 10) / 10, cost: last.cost, on: ON, title: last.title, asked: undefined })
     save(one)
     log(`run ${one.run} ${item.id}: ${result} after ${item.seconds} s, $${last.cost.toFixed(4)}${item.why === undefined ? "" : `, ${item.why}`}`)
   }
@@ -289,7 +297,7 @@ const make = async (runs: ReadonlyArray<Run>) => {
     if (result !== "ready") item.why = whyOf(from)
     await keep(one, item, result ?? "failed", result === "ready" ? last.seconds ?? waited : waited, last)
   }
-  /** The last thing the backend reported since then. With two at once it can be the other one's. */
+  /** The last thing the backend reported since then. With several at once it can be the other one's. */
   const whyOf = (from: number) => {
     const said = existsSync("test-output/local-backend.txt") ? readFileSync("test-output/local-backend.txt", "utf8") : ""
     const lines = said.split("\n").filter((line) => /NeverWorked|ModelFailed|BuilderFailed|BuildFailed/.test(line))
@@ -301,7 +309,7 @@ const make = async (runs: ReadonlyArray<Run>) => {
     if (loop !== undefined && (process.env.PECU_LOOP_SECRET ?? "") === "") throw new Error("PECU_LOOP_SECRET is missing")
     // Through its input, so that no key is among the arguments other programs can see.
     await convex(["env", "set", "--force"], Object.entries({
-      OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY, INSTABOX_BUILDER_URL: builder.url, PECU_BUILDER_SECRET: builder.secret, PECU_LOG_PLAY: "1",
+      OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY, INSTABOX_BUILDER_URL: builder.url, PECU_BUILDER_SECRET: builder.secret, PECU_LOG_PLAY: "1", PECU_MODEL_HOST: MODEL_HOST,
       ...(loop === undefined ? {} : { PECU_LOOP_URL: loop, PECU_LOOP_SECRET: process.env.PECU_LOOP_SECRET })
     }).map(([name, value]) => `${name}=${value}\n`).join(""))
     if (loop === undefined) for (const name of ["PECU_LOOP_URL", "PECU_LOOP_SECRET"]) await convex(["env", "remove", name]).catch(() => undefined)
@@ -373,19 +381,20 @@ const isUseless = (item: Item) => item.judged !== undefined && (item.judged.chec
 
 const showRun = (one: Run) => {
   console.log(`\n${one.name}, run ${one.run}. Loop: ${one.loop}, commit ${one.commit}, ${one.model}`)
-  console.log("| | result | seconds | cost | check | problems | can't be used | not kept |\n|---|---|---|---|---|---|---|---|")
+  console.log("| | result | made on | seconds | cost | check | problems | can't be used | not kept |\n|---|---|---|---|---|---|---|---|---|")
   for (const item of one.items) {
     const { judged } = item
     console.log(`| ${[
-      item.id, item.result ?? "not made", item.seconds?.toFixed(0) ?? "", item.cost === undefined ? "" : `$${item.cost.toFixed(3)}`,
+      item.id, item.result ?? "not made", item.on ?? "", item.seconds?.toFixed(0) ?? "", item.cost === undefined ? "" : `$${item.cost.toFixed(3)}`,
       judged === undefined ? "" : judged.check === null ? "passes" : "fails", judged?.plays.map(countOf).join(", ") ?? "",
       judged === undefined ? "" : `${judged.plays.filter((play) => uselessOf(play) > 0).length} of ${judged.plays.length}`, judged?.missing.join(", ") ?? ""
     ].join(" | ")} |`)
   }
 }
 
+/** What the laptop needed says nothing about the machine, so those seconds stay out. */
 const MEASURES = [
-  { name: "seconds", of: (item: Item) => item.result === "ready" ? item.seconds ?? null : null, show: (value: number) => value.toFixed(0) },
+  { name: "seconds, on the machine", of: (item: Item) => item.result === "ready" && item.on?.startsWith("machine") === true ? item.seconds ?? null : null, show: (value: number) => value.toFixed(0) },
   { name: "cost in dollars", of: (item: Item) => item.result === null ? null : item.cost ?? null, show: (value: number) => value.toFixed(3) },
   { name: "problems per app", of: problemsOf, show: (value: number) => value.toFixed(2) }
 ] as const
@@ -415,7 +424,7 @@ const show = (names: ReadonlyArray<string>) => {
     const runs = Math.min(...all.map((one) => one.runs.length))
     // Twice the standard error of the difference between two loops over this many requests and runs.
     const least = spread === null ? null : 2.1 * spread * Math.sqrt(2 / (SET.length * runs))
-    console.log(`| ${name} | ${lists.map((list) => write(mean(list.map(mean)))).join(" | ")} | ${least === null ? "needs a second run" : `${write(least)}, with ${runs} runs each. ${write(least * Math.sqrt(runs))} with one`} |`)
+    console.log(`| ${name} | ${lists.map((list) => list.length === 0 ? "not known yet" : write(mean(list.map(mean)))).join(" | ")} | ${least === null ? "needs a second run" : `${write(least)}, with ${runs} runs each. ${write(least * Math.sqrt(runs))} with one`} |`)
   }
   const counts = (of: (item: Item) => boolean) => all.map(({ runs }) => {
     const items = runs.flatMap((one) => one.items).filter((item) => item.result !== null)
@@ -434,8 +443,8 @@ const show = (names: ReadonlyArray<string>) => {
 
 /** One batch of its own process, in the laptop's queue where there is one. */
 const batch = async (name: string, what: "--make" | "--judge") => {
-  const self = ["bun", "scripts/compare.ts", name, what, "--runs", String(RUNS), "--budget", String(BUDGET), "--batch", String(BATCH)]
-  const queue = Bun.which("heavy") === null ? [] : ["heavy", "pecu-compare"]
+  const self = ["bun", "scripts/compare.ts", name, what, "--runs", String(RUNS), "--budget", String(BUDGET), "--batch", String(BATCH), "--at-once", String(AT_ONCE)]
+  const queue = QUEUE ? ["heavy", "pecu-compare"] : []
   const command = what === "--judge" ? [...queue, ...self] : [...queue, "flock", "/tmp/pecu-local-backend.lock", "bash", "scripts/local.sh", "--", ...self]
   const code = await Bun.spawn(command, { env: { ...process.env, TAIL_LOGS: "always" }, stdout: "inherit", stderr: "inherit" }).exited
   if (code !== 0) log(`that batch ended with ${code}`)
@@ -450,7 +459,7 @@ else if (args.includes("--make")) await make(wanted())
 else if (args.includes("--judge")) await judge(wanted())
 else {
   if (args.includes("--judge-again")) for (const one of runsOf(name)) { for (const item of one.items) item.judged = undefined; save(one) }
-  const answer = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const answer = await fetch(`${MODEL_HOST}/api/v1/chat/completions`, {
     method: "POST", headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ model: process.env.PECU_MODEL ?? "~deepseek/deepseek-flash-latest:nitro", max_tokens: 1, messages: [{ role: "user", content: "Hi" }] })
   }).then((one) => one.json()) as { model?: string }

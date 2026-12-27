@@ -1,0 +1,73 @@
+{
+ "name": "old",
+ "run": 1,
+ "loop": "inside Convex",
+ "commit": "79dfce9",
+ "model": "deepseek/deepseek-v4.1-flash-1214",
+ "items": [
+  {
+   "id": "costs",
+   "result": "ready",
+   "seconds": 51.9,
+   "cost": 0.05201213999999999,
+   "title": "Ski weekend split",
+   "on": "laptop, 2 at once"
+  },
+  {
+   "id": "vote",
+   "result": "ready",
+   "seconds": 51.6,
+   "cost": 0.029216893,
+   "title": "Saturday film vote",
+   "on": "laptop, 2 at once"
+  },
+  {
+   "id": "packing",
+   "result": "ready",
+   "seconds": 29.7,
+   "cost": 0.021715953,
+   "title": "Cabin packing list",
+   "on": "laptop, 2 at once"
+  },
+  {
+   "id": "rota",
+   "result": "ready",
+   "seconds": 75.1,
+   "cost": 0.09367027499999998,
+   "title": "Flat cleaning rota",
+   "on": "laptop, 2 at once"
+  },
+  {
+   "id": "quiz",
+   "result": null
+  },
+  {
+   "id": "scores",
+   "result": null
+  },
+  {
+   "id": "hockey",
+   "result": null
+  },
+  {
+   "id": "spesa",
+   "result": null
+  },
+  {
+   "id": "bill+tip",
+   "result": null
+  },
+  {
+   "id": "vote+three",
+   "result": null
+  },
+  {
+   "id": "packing+many",
+   "result": null
+  },
+  {
+   "id": "scores+fix",
+   "result": null
+  }
+ ]
+}
