@@ -42,12 +42,13 @@ const picture = (size = 40) => Buffer.from(crypto.getRandomValues(new Uint8Array
 const seen = (size?: number) => ({ pictures: [{ of: "Ada's phone now", jpeg: picture(size) }, { of: "Grace's phone now", jpeg: picture(size) }], controls: ["1 button Add"], text: "Dinner", notes: [], errors: [] })
 
 /** What the model says, or how it goes wrong. */
-type Say = { readonly text: string; readonly cost: number; readonly slow?: boolean; readonly hold?: boolean; readonly breaks?: boolean; readonly status?: number }
+type Say = { readonly text: string; readonly cost: number; readonly slow?: boolean; readonly hold?: boolean; readonly breaks?: boolean; readonly thoughts?: boolean; readonly status?: number }
 const turn = (extra: object) => JSON.stringify({ seen: "A list", who: "Ada", actions: [], done: true, problems: [], ...extra })
 const say = (name: string, role: string, at: number, body: any): Say => {
   if (role === "namer") return { text: JSON.stringify({ title: `Name of ${name}`, picture: "pizza" }), cost: 0.0001 }
   if (role === "writer") {
     if (name === "broken" && at === 1) return { text: "TITLE: Ha", cost: 0.0007, breaks: true }
+    if (name === "only-thinks" && at === 1) return { text: "", cost: 0.004, thoughts: true }
     if (name === "refused") return { text: "", cost: 0, status: 400 }
     if (name === "kill-write" && at === 1) return { text: "TITLE: Half", cost: 0.0009, hold: true }
     if (name === "change") return { text: `<<<<<<< FIND\nconst tip = 0\n=======\nconst tip = 10\n>>>>>>> END`, cost: 0.002 }
@@ -73,7 +74,7 @@ const model = async (request: Request): Promise<Response> => {
   const start = body.messages[0].content
   const role = start === NAMING ? "namer" : start !== RULES ? "writer" : "problems" in body.response_format.json_schema.schema.properties && "done" in body.response_format.json_schema.schema.properties ? "player" : "judge"
   of(name).asked.push({ at: performance.now(), role, body, headers: Object.fromEntries(request.headers) })
-  const { breaks, cost, hold, slow, status, text: reply } = say(name, role, count(name, role), body)
+  const { breaks, cost, hold, slow, status, text: reply, thoughts } = say(name, role, count(name, role), body)
   // Its name is asked for at the same time and is paid too, so that has to be there first.
   if (status !== undefined) await pause(800)
   if (status !== undefined) return new Response(JSON.stringify({ error: { message: `No: ${text.slice(0, 200)}` } }), { status })
@@ -99,7 +100,7 @@ const model = async (request: Request): Promise<Response> => {
         return out.close()
       }
       of(name).spent += cost
-      send({ choices: [{ delta: { content: reply.slice(half) }, finish_reason: "stop" }] })
+      send({ choices: [{ delta: { content: reply.slice(half) }, finish_reason: thoughts ? "length" : "stop" }] })
       send({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 9, cost } })
       out.enqueue(new TextEncoder().encode("data: [DONE]\n\n"))
       out.close()
@@ -215,7 +216,7 @@ try {
   console.log(`     the worker runs after ${((performance.now() - began) / 1000).toFixed(1)} s`)
   const change: Partial<Job> = { changeId: "c1", title: "Dinner", source: "// [change]\nconst tip = 0\nexport default {}\n", change: "Add a tip of 10%", rows: [{ by: "marta", text: "x".repeat(2_600_000) }] }
   const jobs = [
-    ...["new", "fixed", "sent-back", "all-turns", "bad-json", "broken", "refused", "unwanted", "unwanted-early", "gone", "late-end", "kill-write", "kill-check", "kill-play", "kill-think", "lost-phase", "newer-store"].map((name) => jobOf(name)),
+    ...["new", "fixed", "sent-back", "all-turns", "bad-json", "broken", "only-thinks", "refused", "unwanted", "unwanted-early", "gone", "late-end", "kill-write", "kill-check", "kill-play", "kill-think", "lost-phase", "newer-store"].map((name) => jobOf(name)),
     jobOf("change", change),
     // Their time runs out while the worker is down or just after.
     ...["out-of-time", "in-time"].map((name) => jobOf(name, { until: Date.now() + 15_000 }))
@@ -286,6 +287,8 @@ try {
 
   check("a turn that isn't JSON is asked for again", count("bad-json", "player") === 2 && end("bad-json")?.made != null)
   check("a reply that breaks off is asked for again and both are paid", count("broken", "writer") === 2 && end("broken")?.made != null && paid("broken"), [end("broken")?.cost, of("broken").spent])
+  const efforts = of("only-thinks").asked.filter((one) => one.role === "writer").map((one) => one.body.reasoning)
+  check("a reply that was only thinking is asked for again without it", Bun.deepEquals(efforts, [{ effort: "low" }, { enabled: false }]) && end("only-thinks")?.made != null && paid("only-thinks"), efforts)
   const tries = of("broken").asked.filter((one) => one.role === "writer").map((one) => one.at)
   check("it is asked for again after a second, not at the next heartbeat", tries[1]! - tries[0]! < 5000, tries)
   check("a refused request ends it at once, with nothing", count("refused", "writer") === 1 && end("refused")?.made === null)
