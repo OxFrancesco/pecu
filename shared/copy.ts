@@ -143,6 +143,50 @@ export const COPY = {
     links: "Links",
     source: "Source on GitHub"
   },
+  brandkit: {
+    title: "Brand kit",
+    sides: "Light or dark",
+    light: "Light",
+    dark: "Dark",
+    all: "Download all",
+    copy: "Copy",
+    failed: "Failed",
+    failedLong: "That couldn't be copied. Download it instead.",
+    download: (name: string) => `Download ${name}`,
+    alt: (name: string, scheme: "light" | "dark") => `${name}, ${scheme}`,
+    logo: "Logo",
+    banners: "Banners",
+    posts: "Posts and previews",
+    words: "Words",
+    colours: "Colours",
+    font: "Font",
+    get: "Get it",
+    getFont: (name: string) => `Get ${name} from Google Fonts`,
+    colourNames: { paper: "Background", ink: "Text", quiet: "Quiet text", line: "Lines", turns: "Logo, folds", behind: "Logo, behind" },
+    rules: [
+      "Use the black logo on light backgrounds and the white logo on dark ones.",
+      "Keep empty space around the logo, at least as wide as its letter u.",
+      "Don't recolour, stretch or redraw the logo."
+    ],
+    /** To paste into a profile. The limits: 160 characters on X, 150 on Instagram, 80 on TikTok, 120 for a LinkedIn tagline. */
+    texts: [
+      { name: "Name", text: "Pecu" },
+      { name: "Address", text: "https://pecu.app" },
+      { name: "Tagline", text: "Describe an app and get a link" },
+      { name: "X, Instagram and Bluesky bio", text: "Describe an app or game for your group. Pecu writes it, tests it and gives you a link. Everyone opens it in their browser." },
+      { name: "TikTok bio", text: "Describe an app for your group. Pecu writes it, tests it and gives you a link." },
+      { name: "LinkedIn tagline", text: "Describe an app or game for your group. Pecu writes it, tests it and gives you a link to share." },
+      {
+        name: "About, for LinkedIn and YouTube",
+        text: [
+          "Pecu makes apps and games for groups. You can ask for one that splits a dinner bill, runs a padel tournament or keeps track of who brings what on a weekend trip. Describe what you need. Pecu writes it, tests it and gives you a link or QR code.",
+          "Everyone opens the app in their browser and joins with a passkey or an email link. You can also let people join with just a name. To change the app later, tell Pecu what should be different. Everyone keeps what they've already added.",
+          "Your first 3 apps are free, with no end date.",
+          "https://pecu.app"
+        ].join("\n\n")
+      }
+    ]
+  },
   dictation: {
     start: "Dictate",
     cancel: "Cancel",

@@ -175,6 +175,7 @@ export const LandingPage = Html.component({
         h.a.attrs({ href: AppRoute.Home.href(), "aria-label": SAY.home }).class("press landing-logo").children(Logo(h)),
         h.nav.attr("aria-label", SAY.links).children(
           h.a.attrs({ href: whatsappLink(""), target: "_blank", rel: "noreferrer" }).children(COPY.site.whatsapp),
+          h.a.attr("href", AppRoute.BrandKit.href()).children(COPY.brandkit.title),
           h.a.attrs({ href: SOURCE.link, target: "_blank", rel: "noreferrer" }).children(SAY.source)
         )
       ),

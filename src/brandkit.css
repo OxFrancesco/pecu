@@ -1,0 +1,63 @@
+/* The brand kit. It takes its bar, gutters and type from the landing page. */
+.kit-top { position: sticky; z-index: 5; top: 0; background: var(--background); }
+.kit-tools { display: flex; align-items: center; gap: 12px; }
+.kit-sides { width: 124px; }
+@media (max-width: 359px) { .kit-tools { gap: 6px; } .kit-tools > a { padding-inline: 9px; } .kit-tools > a, .kit-sides button { font-size: 13px; } .kit-sides { width: 112px; } .kit .landing-logo > svg { width: 48px; } }
+.kit-main { width: 100%; max-width: calc(var(--most) + var(--gutter) * 2); margin-inline: auto; padding: 24px var(--gutter) calc(var(--pad) + env(safe-area-inset-bottom, 0px)); }
+.kit-main > section { margin-top: 64px; }
+.kit-main > h1 + section { margin-top: 40px; }
+.kit-main h2 { margin-bottom: 20px; font-size: 24px; line-height: 30px; font-weight: 450; letter-spacing: -0.04em; }
+@media (min-width: 960px) { .kit-main { padding-top: 48px; } .kit-main > section { margin-top: 96px; } .kit-main > h1 + section { margin-top: 56px; } .kit-main h2 { margin-bottom: 24px; font-size: 32px; line-height: 38px; } }
+
+/* Lines under pictures of different heights stand level. */
+.kit-logos, .kit-wide, .kit-tall { display: grid; align-items: end; gap: 32px var(--gap); }
+.kit-tall + .kit-wide { margin-top: 32px; }
+@media (min-width: 360px) { .kit-logos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 600px) { .kit-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kit-whole { grid-column: 1 / -1; } .kit-tall { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .kit-logos { grid-template-columns: repeat(4, minmax(0, 1fr)); } .kit-logos, .kit-wide, .kit-tall { row-gap: 48px; } }
+
+.kit-item { min-width: 0; }
+.kit-picture { overflow: hidden; border: 1px solid var(--border); border-radius: 10px; corner-shape: squircle; }
+.kit-picture > img { display: block; width: 100%; height: auto; -webkit-touch-callout: default; }
+.kit-logos .kit-picture { display: grid; place-items: center; aspect-ratio: 1; }
+.kit-logos .kit-item[data-id="logo"] img { width: 66%; }
+.kit-logos .kit-item[data-id="mascot"] img, .kit-logos .kit-item[data-id="app-icon"] img { width: 56%; }
+/* On its own side the icon has the page's colour, so its tile takes another. */
+.kit-item[data-id="app-icon"] .kit-picture { background: var(--secondary); }
+
+.kit-line { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 12px; }
+.kit-name { min-width: 0; font-size: 14px; line-height: 20px; letter-spacing: -0.01em; }
+.kit-name > h3, .kit-name > span:first-child { font-weight: 500; }
+.kit-name > p, .kit-hex { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.kit-types { display: grid; flex: none; gap: 8px; }
+.kit-type { display: flex; align-items: center; gap: 4px; }
+.kit-type > span { flex: 1; min-width: 32px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+/* As wide as its longest word, so nothing next to it moves. */
+.kit-copy { min-width: 72px; }
+.kit-logos .kit-line { display: grid; justify-content: stretch; }
+@media (min-width: 600px) and (max-width: 959px) { .kit-tall .kit-line { display: grid; justify-content: stretch; } }
+
+.kit-rules { display: grid; gap: 6px; margin-top: 32px; font-size: 16px; line-height: 23px; letter-spacing: -0.015em; color: var(--muted-foreground); }
+
+.kit-texts > div { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center; padding-block: 16px; border-top: 1px solid var(--border); }
+.kit-texts > div:first-child { padding-top: 0; border-top: 0; }
+.kit-texts dt { font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.01em; }
+.kit-text { display: grid; grid-row: 2; grid-column: 1 / -1; gap: 12px; max-width: 640px; font-size: 16px; line-height: 24px; letter-spacing: -0.015em; color: var(--muted-foreground); }
+@media (min-width: 960px) {
+  .kit-texts > div { grid-template-columns: 220px 1fr auto; align-items: start; column-gap: var(--gap); }
+  .kit-texts dt { padding-top: 6px; }
+  .kit-text { grid-row: auto; grid-column: auto; padding-block: 4px; }
+}
+
+.kit-colours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px var(--gap); }
+@media (min-width: 600px) { .kit-colours { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .kit-colours { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.kit-colours button { display: block; width: 100%; border-radius: 10px; text-align: left; }
+.kit-swatch { display: block; height: 96px; border: 1px solid var(--border); border-radius: 10px; corner-shape: squircle; }
+.kit-colours .kit-name { display: grid; margin-top: 10px; }
+.kit-hex { font-family: var(--font-mono); font-size: 13px; }
+
+.kit-fonts > li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 16px; border-top: 1px solid var(--border); }
+.kit-fonts > li:first-child { padding-top: 0; border-top: 0; }
+.kit-fonts p { min-width: 0; font-size: 32px; line-height: 40px; letter-spacing: -0.05em; }
+@media (min-width: 960px) { .kit-fonts p { font-size: 48px; line-height: 56px; } }

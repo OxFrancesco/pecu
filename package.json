@@ -9,6 +9,7 @@
     "build": "bun run runtime && vite build",
     "check": "bun run runtime && tsc --noEmit -p tsconfig.json",
     "try": "bun scripts/try.ts",
+    "brandkit": "bun scripts/brandkit.ts",
     "e2e": "bun e2e/two-people.ts",
     "deploy": "static-hosting deploy --build-command 'bun run build'"
   },

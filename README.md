@@ -52,6 +52,10 @@ You can keep 3 apps free with no end date. Everyone gets [100 free credits a mon
 
 The limits of 6 and 10 include your 3 free apps. "Up to 6 apps" includes 500 credits a month, and "Up to 10 apps" includes 1,000. Each app above the plan limit costs $3.99 a month and adds 100 credits a month. Credits reset on the 1st of each month.
 
+## Brand kit
+
+[pecu.app/brandkit](https://pecu.app/brandkit) has the logos, profile pictures, banners, post images and profile texts, each for light and dark. [The script](scripts/brandkit.ts) draws the files from the [logo](shared/logo.ts) and the [sizes](shared/brandkit.ts). After changing either, run `bun run brandkit` and commit `public/brandkit`.
+
 ## Run locally
 
 Start in a fresh checkout with Bun, Node.js, Bash and curl. The tests also need GNU `timeout` and Chromium at `/usr/bin/chromium`. The [local script](scripts/local.sh) stops if `.env.local` points to a cloud deployment.
@@ -76,7 +80,7 @@ Stop the local server, then pass [test names](e2e/) to the same script. Omit the
 The `loop` test opens a Chromium window for its GPU check, so on a server without a display, run Xvfb and set `DISPLAY` first.
 
 ```sh
-bash scripts/local.sh landing home-extras face loop
+bash scripts/local.sh landing brandkit home-extras face loop
 bash scripts/local.sh sign-in free members deleted limits
 bash scripts/local.sh touch touch-edges:home touch-edges:room
 bash scripts/local.sh whatsapp

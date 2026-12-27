@@ -167,7 +167,7 @@ const preview = async (page, slug, origin, env) => {
 const waits = (url) =>
   /^\/(art|mail|assets)\//.test(url.pathname) ? 604800
     : url.pathname.startsWith("/runtime/") && url.searchParams.has("v") ? 86400
-    : /^\/[\w-]+\.(png|svg|ico)$/.test(url.pathname) ? 3600
+    : /^\/(brandkit\/)?[\w-]+\.(png|svg|ico|zip)$/.test(url.pathname) ? 3600
     : 0
 
 /** Such a file. Convex's address is on Cloudflare too and has nothing kept there, so it is put in the cache by hand, once in each place. */
