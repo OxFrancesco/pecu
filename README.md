@@ -30,7 +30,7 @@ On WhatsApp, send a photo of a receipt and ask Pecu to split it. [Photon](convex
 
 ### Connections
 
-Apps can [read a pasted link](convex/links.ts), search Google Maps, take [photos](runtime/photos.ts) and do things in your own accounts. The [kit](runtime/asks.ts) sends each request to the page around the app. Links, places and photos come straight back.
+Apps can [read a pasted link, search Google Maps](convex/links.ts), take [photos](runtime/photos.ts) and do things in your own accounts. The [kit](runtime/asks.ts) sends each request to the page around the app. Links, places and photos come straight back.
 
 For Google Calendar, Google Drive or Splitwise, Pecu opens [its own panel](src/parts/AskSheet.ts) and does nothing until you press the button. You connect each account once, through [Composio](convex/composio.ts), and can remove it in Settings. An app's maker can also have its data fill a [Google Sheet](convex/sheets.ts). [Reminders](convex/reminders.ts) come on WhatsApp within a day, or by email.
 
@@ -83,7 +83,7 @@ bash scripts/local.sh whatsapp
 bash scripts/local.sh connections
 ```
 
-The [sign-in test](e2e/sign-in.ts) reads the email link from the local backend. The [WhatsApp test](e2e/whatsapp.ts) uses local stand-ins for Meta, Photon and the model. The [connections test](e2e/connections.ts) does the same for Composio, Google, Splitwise and Firecrawl. Look in `test-output/` for logs and screenshots.
+The [sign-in test](e2e/sign-in.ts) reads the email link from the local backend. The [WhatsApp test](e2e/whatsapp.ts) uses local stand-ins for Meta, Photon and the model. The [connections test](e2e/connections.ts) does the same for Composio, Google, Splitwise, Firecrawl and Context.dev. Look in `test-output/` for logs and screenshots.
 
 These checks run without a backend. They cover the builder, model retries, game logic and UI controls.
 
@@ -126,7 +126,8 @@ Set these variables on Convex unless a step names another service.
 - For Photon, set `PHOTON_PROJECT_ID`, `PHOTON_API_KEY` and `PHOTON_WEBHOOK_SECRET`. Point its webhook at `/api/photon/webhook` on your Convex site.
 - For WhatsApp media and buttons, set `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`. Point Meta at `/api/whatsapp/webhook` on the same site.
 - For links, set `FIRECRAWL_API_KEY`.
-- For accounts and places, create a [Composio](https://composio.dev) project and set `COMPOSIO_API_KEY`. Run `bun scripts/composio-setup.ts` with the same key in your shell. Set `COMPOSIO_CALENDAR`, `COMPOSIO_DRIVE` and `COMPOSIO_SPLITWISE` from its output. Place search uses Composio Instant, which you turn on in the project's settings and pay from its balance. `PECU_PLACES_A_DAY` caps it, at 30 by default.
+- For places, set `CONTEXT_DEV_API_KEY` from [Context.dev](https://www.context.dev). Each search costs one credit. `PECU_PLACES_A_DAY` caps them, at 150 by default.
+- For accounts, create a [Composio](https://composio.dev) project and set `COMPOSIO_API_KEY`. Run `bun scripts/composio-setup.ts` with the same key in your shell. Set `COMPOSIO_CALENDAR`, `COMPOSIO_DRIVE` and `COMPOSIO_SPLITWISE` from its output.
 - For Sentry, set `SENTRY_DSN` on Convex and `VITE_SENTRY_DSN` in the frontend build environment.
 - For [Stripe](convex/billing.ts), set `STRIPE_SECRET_KEY` on Convex and in your shell. Run `bun scripts/stripe-setup.ts` with the full HTTPS URL of your Convex site's `/api/stripe/webhook` as its argument. Set `STRIPE_PRICE_THREE`, `STRIPE_PRICE_SEVEN`, `STRIPE_PRICE_EXTRA` and `STRIPE_PORTAL` from the output. The [script](scripts/stripe-setup.ts) prints `STRIPE_WEBHOOK_SECRET` only when it creates the webhook.
 

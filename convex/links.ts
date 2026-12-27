@@ -4,7 +4,6 @@ import { addressIn } from "../shared/ask"
 import { COPY } from "../shared/copy"
 import { internal } from "./_generated/api"
 import { action, internalMutation } from "./_generated/server"
-import { searchPlaces } from "./composio"
 import { liveApp, memberOf, sorry, whoIs } from "./lib"
 import { limits } from "./limits"
 import { ask } from "./model"
@@ -13,6 +12,7 @@ import { report } from "./report"
 // What an app may look up: a page someone pasted the address of, and places. Neither touches anyone's account.
 
 const FIRECRAWL = process.env.FIRECRAWL_HOST ?? "https://api.firecrawl.dev"
+const CONTEXT = process.env.CONTEXT_DEV_HOST ?? "https://api.context.dev"
 
 export const mayLook = internalMutation({
   args: { slug: v.string(), key: v.string(), what: v.union(v.literal("link"), v.literal("places")) },
@@ -23,7 +23,6 @@ export const mayLook = internalMutation({
     if (app === null || me === null) throw sorry("Join first.")
     if (!(await limits.limit(ctx, what === "link" ? "linkPerPerson" : "placesPerPerson", { key: me._id })).ok) throw sorry("Slow down a little.")
     if (what === "places" && !(await limits.limit(ctx, "placesPerApp", { key: app._id })).ok) throw sorry(COPY.connect.noPlaces)
-    // Places cost money each time, so there are far fewer of them.
     if (!(await limits.limit(ctx, what === "link" ? "linkEveryone" : "placesEveryone")).ok) throw sorry(what === "link" ? COPY.connect.noLink : COPY.connect.noPlaces)
     return null
   }
@@ -76,6 +75,31 @@ export const read = action({
   }
 })
 
+/** What Google Maps lists for a search, read by Context.dev for one credit. */
+const onMaps = async (text: string): Promise<ReadonlyArray<{ readonly id: string; readonly name: string; readonly address: string }>> => {
+  const answer = await fetch(`${CONTEXT}/v1/web/scrape`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${process.env.CONTEXT_DEV_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      url: `https://www.google.com/maps/search/${encodeURIComponent(text)}/`,
+      formats: { parse: true }, parseParams: { type: "prebuilt", parser: "google-maps" }
+    }),
+    signal: AbortSignal.timeout(40_000)
+  }).catch(() => null)
+  const found: any = answer?.ok === true ? await answer.json().then((said: any) => said?.parsed, () => null) : null
+  if (found?.success !== true || !Array.isArray(found.data?.results)) {
+    await report("ContextFailed", { where: "places", status: String(answer?.status ?? "no answer") })
+    throw sorry(COPY.connect.noPlaces)
+  }
+  return found.data.results.flatMap((place: any) => {
+    const name = short(place?.name, 120)
+    if (typeof place?.place_id !== "string" || name === "" || place.open_status === "PERMANENTLY_CLOSED") return []
+    // The address starts with the name of the place.
+    const address = short(place.address, 330)
+    return [{ id: place.place_id, name, address: (address.startsWith(`${name}, `) ? address.slice(name.length + 2) : address).slice(0, 200) }]
+  }).slice(0, 8)
+}
+
 export const places = action({
   args: { slug: v.string(), key: v.string(), text: v.string(), near: v.string() },
   returns: v.array(v.object({ id: v.string(), name: v.string(), address: v.string() })),
@@ -83,6 +107,6 @@ export const places = action({
     const what = [short(text, 120), short(near, 80)].filter((one) => one !== "").join(" ")
     if (what.length < 2) return []
     await ctx.runMutation(internal.links.mayLook, { slug, key, what: "places" })
-    return [...await searchPlaces(what)]
+    return [...await onMaps(what)]
   }
 })

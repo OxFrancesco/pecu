@@ -120,20 +120,3 @@ export const must = async (...args: Parameters<typeof request>): Promise<any> =>
   if (status < 200 || status >= 300) throw await failed(new URL(args[2]).hostname, status, true)
   return data
 }
-
-/** Places on Google Maps. Composio asks with a key of its own and takes it off Pecu's balance, about 3 cents each time. */
-export const searchPlaces = async (text: string): Promise<ReadonlyArray<{ readonly id: string; readonly name: string; readonly address: string }>> => {
-  const { data, status } = await ask("places", "POST", "/tools/execute/GOOGLE_MAPS_TEXT_SEARCH", {
-    connected_account_id: "instant_account", user_id: "pecu",
-    arguments: { textQuery: text, maxResultCount: 8, fieldMask: "displayName,formattedAddress,id,businessStatus" }
-  }).catch((error: unknown) => {
-    throw error instanceof Failed ? sorry(COPY.connect.noPlaces) : error
-  })
-  if (status >= 400 || data?.successful !== true) {
-    await report("ComposioFailed", { where: "places", status: String(status) })
-    throw sorry(COPY.connect.noPlaces)
-  }
-  return [data.data?.places ?? []].flat().flatMap((place: any) =>
-    typeof place?.id === "string" && typeof place.displayName?.text === "string" && place.businessStatus !== "CLOSED_PERMANENTLY"
-      ? [{ id: place.id, name: place.displayName.text.slice(0, 120), address: String(place.formattedAddress ?? "").slice(0, 200) }] : [])
-}

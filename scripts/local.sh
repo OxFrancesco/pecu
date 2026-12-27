@@ -5,6 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CONVEX_AGENT_MODE=anonymous SITE=http://localhost:3211
+# Without this, taps on an emulated phone land in the wrong place. See builder/house.ts.
+export CHROMIUM_ARGS="${CHROMIUM_ARGS---disable-features=IsolateSandboxedIframes}"
 # A key for the cloud would send all of this there after all.
 unset CONVEX_DEPLOY_KEY CONVEX_DEPLOYMENT
 if [ -s .env.local ] && ! grep -qE '^CONVEX_DEPLOYMENT=(anonymous|local)' .env.local; then

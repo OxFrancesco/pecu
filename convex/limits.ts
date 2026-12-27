@@ -28,10 +28,10 @@ export const limits = new RateLimiter(components.rateLimiter, {
   // Reading a link costs a credit at Firecrawl and a little at the model.
   linkPerPerson: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
   linkEveryone: { kind: "fixed window", rate: 400, period: RATE_DAY },
-  // Each search for a place is about 3 cents off a balance somebody has to fill up: `PECU_PLACES_A_DAY` when that is larger.
-  placesPerPerson: { kind: "token bucket", rate: 12, period: RATE_HOUR, capacity: 6 },
-  placesEveryone: { kind: "fixed window", rate: Number(process.env.PECU_PLACES_A_DAY ?? 30), period: RATE_DAY },
-  placesPerApp: { kind: "fixed window", rate: 12, period: RATE_DAY },
+  // Each search for a place costs a credit at Context.dev, whose plan has 10,000 a month.
+  placesPerPerson: { kind: "token bucket", rate: 20, period: RATE_HOUR, capacity: 10 },
+  placesEveryone: { kind: "fixed window", rate: Number(process.env.PECU_PLACES_A_DAY ?? 150), period: RATE_DAY },
+  placesPerApp: { kind: "fixed window", rate: 40, period: RATE_DAY },
   photo: { kind: "token bucket", rate: 60, period: RATE_HOUR, capacity: 30 },
   // Going there and coming back count as one each.
   connect: { kind: "token bucket", rate: 40, period: RATE_HOUR, capacity: 24 },

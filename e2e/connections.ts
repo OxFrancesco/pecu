@@ -1,6 +1,6 @@
 // What apps ask Pecu for, on two phones: accounts, a calendar, photos, links, places, a bill, reminders and a live sheet.
 //   bash scripts/local.sh connections
-// Composio, Google, Splitwise, Firecrawl and the model are stand-ins that note what they were asked. The site and the backend are real.
+// Composio, Google, Splitwise, Firecrawl, Context.dev and the model are stand-ins that note what they were asked. The site and the backend are real.
 import { mkdir } from "node:fs/promises"
 import type { Page } from "playwright-core"
 import { SAMPLE_PHOTO } from "../builder/answers.ts"
@@ -16,6 +16,8 @@ interface Asked { readonly method: string; readonly url: string; readonly body: 
 const asked: Array<Asked> = []
 const links: Array<{ id: string; user: string; back: string; setup: string }> = []
 const forgotten: Array<string> = []
+/** Pages of Google Maps that were read. */
+const searched: Array<string> = []
 const events = new Map<string, any>()
 /** The backend remembers the connections of earlier runs. */
 const RUN = crypto.randomUUID().slice(0, 8)
@@ -89,12 +91,14 @@ const server = Bun.serve({
       asked.push(one)
       return Response.json({ ...GOOGLE(one), headers: {} })
     }
-    if (path === "/tools/execute/GOOGLE_MAPS_TEXT_SEARCH") {
-      return Response.json({ successful: true, data: { places: [
-        { id: "p1", displayName: { text: "Da Enzo al 29" }, formattedAddress: "Via dei Vascellari, 29, Rome", businessStatus: "OPERATIONAL" },
-        { id: "p2", displayName: { text: "Closed long ago" }, formattedAddress: "Nowhere", businessStatus: "CLOSED_PERMANENTLY" },
-        { id: "p3", displayName: { text: "Ai Marmi" }, formattedAddress: "Viale di Trastevere, 53, Rome" }
-      ] } })
+    if (path === "/v1/web/scrape") {
+      const { parseParams, url: page } = await request.json() as any
+      searched.push(decodeURIComponent(page))
+      return Response.json({ parsed: { success: parseParams.parser === "google-maps", data: { results: [
+        { place_id: "p1", name: "Da Enzo al 29", address: "Da Enzo al 29, Via dei Vascellari, 29, 00153 Roma RM, Italy", open_status: null },
+        { place_id: "p2", name: "Closed long ago", address: "Closed long ago, Nowhere", open_status: "PERMANENTLY_CLOSED" },
+        { place_id: "p3", name: "Ai Marmi", address: "Ai Marmi, Viale di Trastevere, 53, 00153 Roma RM, Italy", open_status: null }
+      ] } } })
     }
     if (path === "/v2/scrape") {
       const { url: page } = await request.json() as any
@@ -110,7 +114,8 @@ const server = Bun.serve({
 
 const env = {
   COMPOSIO_HOST: "http://localhost:4478", COMPOSIO_API_KEY: "test", COMPOSIO_CALENDAR: "ac_calendar", COMPOSIO_DRIVE: "ac_drive", COMPOSIO_SPLITWISE: "ac_splitwise",
-  FIRECRAWL_HOST: "http://localhost:4478", FIRECRAWL_API_KEY: "test", PECU_MODEL_HOST: "http://localhost:4478", OPENROUTER_API_KEY: "test", PECU_SHEET_WAIT: "2000"
+  FIRECRAWL_HOST: "http://localhost:4478", FIRECRAWL_API_KEY: "test", CONTEXT_DEV_HOST: "http://localhost:4478", CONTEXT_DEV_API_KEY: "test",
+  PECU_MODEL_HOST: "http://localhost:4478", OPENROUTER_API_KEY: "test", PECU_SHEET_WAIT: "2000"
 }
 const convex = async (...args: ReadonlyArray<string>) => {
   const child = Bun.spawn(["node_modules/.bin/convex", ...args], { stdout: "ignore", stderr: "pipe" })
@@ -235,6 +240,8 @@ try {
   check("a recipe becomes a list, for Grace too", await appOf(grace.page).getByText("320 g spaghetti").waitFor({ timeout: 15_000 }).then(() => true, () => false))
   await press(page, "Find a place")
   await appOf(page).getByText("Da Enzo al 29").waitFor({ timeout: 10_000 })
+  check("the search is for what was typed, in the town asked for", searched.at(-1) === "https://www.google.com/maps/search/trattoria Trastevere/", searched.at(-1))
+  check("its address doesn't say the name again", await appOf(page).getByText("Via dei Vascellari, 29, 00153 Roma RM, Italy", { exact: true }).count() === 1)
   check("a place that closed for good isn't there", await appOf(page).getByText("Closed long ago").count() === 0)
   await appOf(page).getByText("Da Enzo al 29").tap()
   await panel(page).getByRole("link", { name: COPY.connect.place.way }).waitFor()
