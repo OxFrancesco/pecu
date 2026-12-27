@@ -10,3 +10,5 @@ shared/example.gen.ts
 test-output
 .local
 compare/**/*.jpg
+# What scripts/compare.ts measured
+compare/
