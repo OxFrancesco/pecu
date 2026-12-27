@@ -1,7 +1,7 @@
 import { CHANGE_FORMAT, CHANGE_RULES, FIX_RULES, NEW_APP_FORMAT } from "./guide"
 
-// How an app is made, in numbers and in what the writer is told. The worker in loop/ reads this. convex/build.ts has the same
-// numbers and words of its own for as long as it is the way back.
+// How an app is made, in numbers and in what the writer is told. The worker in loop/ reads this, and so does
+// convex/build.ts for as long as it is the way back.
 
 export const ATTEMPTS = 9
 /** How often a model plays an app and sends it back. After that the best version goes out. */
