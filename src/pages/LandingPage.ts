@@ -142,7 +142,7 @@ export const LandingPage = Html.component({
         h.div.class("landing-words").children(h.h2.children(SAY.can.title), h.p.children(SAY.can.text)),
         h.ul.attr("aria-label", SAY.can.title).class("landing-can").children(
           SAY.can.list.map(({ art, does, name }) =>
-            h.li.key(name).class("group").children(
+            h.li.key(name).children(
               SmallPass(h, { art, phase: "ready" }),
               h.div.children(h.h3.children(name), h.p.children(does))
             ))

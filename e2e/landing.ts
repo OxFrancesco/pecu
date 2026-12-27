@@ -1,5 +1,6 @@
 // The landing page, and the move of the app maker to /dashboard: SITE=... bun e2e/landing.ts
 import { mkdir } from "node:fs/promises"
+import { ART_BYTES, artFile } from "../shared/art.ts"
 import { COPY } from "../shared/copy.ts"
 import { PARTNERS } from "../shared/partners.ts"
 import { SOURCE } from "../shared/source.ts"
@@ -70,10 +71,11 @@ const reading = async () => {
   }
   check("the last change leads back to the first bill", await rows() === first && first === "Pizza*,Pasta,Water", first)
   const can = page.getByRole("list", { name: SAY.can.title })
-  check("it says what apps can do outside themselves, each with its picture", await can.getByRole("listitem").count() === SAY.can.list.length && await can.locator(".pass-small canvas").count() === SAY.can.list.length)
-  check("and not which services do it", !new RegExp(PARTNERS.map(({ name }) => name).join("|") + "|context", "i").test(await can.innerText()))
+  check("it says what apps can do outside themselves", await can.getByRole("listitem").count() === SAY.can.list.length)
+  check("and not which services do it", !new RegExp(PARTNERS.map(({ name }) => name).join("|") + "|context", "i").test(await page.locator("section").filter({ has: can }).innerText()))
   await can.evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
   await page.waitForTimeout(900)
+  check("each with a picture that is there", await can.locator(".pass-small canvas").count() === SAY.can.list.length && (await Promise.all(SAY.can.list.map(async ({ art }) => (await (await fetch(site + artFile(art))).arrayBuffer()).byteLength === ART_BYTES))).every(Boolean))
   await page.screenshot({ path: `${out}/can.png` })
   check("the source link goes to the code", await page.getByRole("link", { name: SAY.source, exact: true }).getAttribute("href") === SOURCE.link)
   await context.close()
