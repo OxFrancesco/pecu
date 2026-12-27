@@ -7,7 +7,7 @@ import { Option, Schema } from "effect"
 import { report } from "../convex/report"
 import { Job } from "../shared/loop"
 import { writtenAt } from "../shared/making"
-import { buildTask, Unwanted } from "./build"
+import { buildTask, KEEP_MS, Unwanted } from "./build"
 import { type Hearing, modelsFor } from "./models"
 import { nameTask } from "./name"
 import { tell } from "./outside"
@@ -23,6 +23,9 @@ const context = BACKGROUND_CONTEXT
 /** An object that stopped half way starts again within this time. The alarm also keeps one that works from being put away. */
 const HEARTBEAT_MS = 10_000
 
+/** The build itself stops telling Convex after `KEEP_MS`. When it can't even run any more, everything goes this much later. */
+const GONE_MS = KEEP_MS + 10 * 60_000
+
 /** The one build this object is for. */
 const Doing = defineDoc<{ task: number | null }>({ kind: "pecu.doing", version: 1, scope: "session", initial: () => ({ task: null }), checkpointWhen: () => true })
 
@@ -36,7 +39,7 @@ export class Loop extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     void ctx.blockConcurrencyWhile(async () => {
-      if (!this.#kept()) return
+      if (!this.#kept() || await this.#tooLate()) return
       await this.#arm()
       await this.#open()
     })
@@ -48,13 +51,14 @@ export class Loop extends DurableObject<Env> {
       if (this.#kept()) return
       await this.#arm()
       const shelf = await openShelf(new DurableObjectSqliteDatabase(this.ctx.storage))
+      await shelf.put("until", String(job.until))
       await shelf.put("job", JSON.stringify({ began: Date.now(), job }))
       await this.#open()
     })
   }
 
   override async alarm(): Promise<void> {
-    if (!this.#kept()) return
+    if (!this.#kept() || await this.#tooLate()) return
     const harness = await this.#open()
     // An alarm can be a moment early. Pi only names a sleep once, so this one has to be asked for again.
     await this.#arm(harness.wake())
@@ -65,6 +69,19 @@ export class Loop extends DurableObject<Env> {
   #kept(): boolean {
     const { sql } = this.ctx.storage
     return sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'shelf'").toArray().length > 0 && sql.exec("SELECT 1 FROM shelf WHERE key = 'job'").toArray().length > 0
+  }
+
+  /**
+   * Looks at the clock without Pi. After a release that Pi or the build can't read an older session with, nothing in there runs any
+   * more, and what people typed would stay for good.
+   */
+  async #tooLate(): Promise<boolean> {
+    const [row] = this.ctx.storage.sql.exec<{ text: string }>("SELECT text FROM shelf WHERE key = 'until'").toArray()
+    if (row === undefined || Date.now() < Number(row.text) + GONE_MS) return false
+    await report("BuildStuck", { where: "build" })
+    await this.ctx.storage.deleteAll()
+    await this.ctx.storage.deleteAlarm()
+    return true
   }
 
   async #arm(wake?: Wake): Promise<void> {
@@ -117,7 +134,14 @@ export class Loop extends DurableObject<Env> {
     }, context)
     // A broken storage ends Pi's session. A new object picks it up from the alarm.
     void harness.closed.then((ended) => { if (ended.kind === "failed") this.ctx.abort("The session failed") })
-    void harness.waitForTask(building, context).then(() => this.#forget(harness)).catch(() => this.ctx.abort("It could not be put away"))
+    void harness.waitForTask(building, context).then(async ({ state }) => {
+      // Pi ended it, not the build itself, so Convex hasn't heard. An object that starts again comes back here.
+      if (state.outcome.status !== "completed") {
+        const { appId, build, changeId } = job
+        if (await tell({ appId, build, changeId, type: "end", cost: await around.cost(), made: null }, 6) === null) throw new Error("Convex is away")
+      }
+      await this.#forget(harness)
+    }).catch(() => this.ctx.abort("It could not be put away"))
     harness.resume()
     return harness
   }

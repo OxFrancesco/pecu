@@ -51,6 +51,7 @@ const say = (name: string, role: string, at: number, body: any): Say => {
     if (name === "refused") return { text: "", cost: 0, status: 400 }
     if (name === "kill-write" && at === 1) return { text: "TITLE: Half", cost: 0.0009, hold: true }
     if (name === "change") return { text: `<<<<<<< FIND\nconst tip = 0\n=======\nconst tip = 10\n>>>>>>> END`, cost: 0.002 }
+    if (name === "lost-phase" || name === "newer-store") return { text: "A long story", cost: 0.0005, hold: true }
     if (name === "out-of-time") return { text: "A long story", cost: 0.0005, hold: true }
     if (name === "unwanted-early") return { text: "A long story", cost: 0.0005, hold: true }
     return { text: whole(name, at), cost: 0.003, slow: name === "new" }
@@ -184,6 +185,20 @@ const start = async () => {
   throw new Error(`The worker didn't start:\n${log.slice(-2000)}`)
 }
 
+const folder = join(state, "v3/do/pecu-loop-Loop")
+/** Changes what a build has stored while the worker is down. `table` finds one of Pi's tables by a column only that one has. */
+const spoil = async (build: string, how: (database: Database, table: (column: string) => string) => void) => {
+  for (const file of (await readdir(folder)).filter((one) => one.endsWith(".sqlite") && one !== "metadata.sqlite")) {
+    const database = new Database(join(folder, file))
+    const tables = (database.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(({ name }) => name)
+    const mine = tables.includes("shelf") && (database.query("SELECT text FROM shelf WHERE key = 'job'").get() as { text: string } | null)?.text.includes(`[${build}]`) === true
+    if (mine) how(database, (column) => tables.find((name) => database.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(name, column) !== null)!)
+    database.close()
+    if (mine) return
+  }
+  throw new Error(`Nothing is stored for ${build}`)
+}
+
 const jobOf = (name: string, extra: Partial<Job> = {}): Job => ({ appId: name, changeId: null, build: 1, request: `Split our dinner bill [${name}]`, title: "", source: null, change: null, rows: [], until: Date.now() + 600_000, ...extra })
 const post = (job: unknown, secret = SECRET) => fetch(`${site}/build`, { method: "POST", headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" }, body: JSON.stringify(job) }).then((answer) => answer.status)
 const until = async (what: string, good: () => boolean, seconds: number) => {
@@ -200,7 +215,7 @@ try {
   console.log(`     the worker runs after ${((performance.now() - began) / 1000).toFixed(1)} s`)
   const change: Partial<Job> = { changeId: "c1", title: "Dinner", source: "// [change]\nconst tip = 0\nexport default {}\n", change: "Add a tip of 10%", rows: [{ by: "marta", text: "x".repeat(2_600_000) }] }
   const jobs = [
-    ...["new", "fixed", "sent-back", "all-turns", "bad-json", "broken", "refused", "unwanted", "unwanted-early", "gone", "late-end", "kill-write", "kill-check", "kill-play", "kill-think"].map((name) => jobOf(name)),
+    ...["new", "fixed", "sent-back", "all-turns", "bad-json", "broken", "refused", "unwanted", "unwanted-early", "gone", "late-end", "kill-write", "kill-check", "kill-play", "kill-think", "lost-phase", "newer-store"].map((name) => jobOf(name)),
     jobOf("change", change),
     // Their time runs out while the worker is down or just after.
     ...["out-of-time", "in-time"].map((name) => jobOf(name, { until: Date.now() + 15_000 }))
@@ -212,16 +227,22 @@ try {
   ])).every((status) => status === 404))
 
   const killed = ["kill-write", "kill-check", "kill-play", "kill-think"]
-  const still = [...killed, "out-of-time", "in-time"]
+  // Two that a later release can't go on with: the build has no such step any more, or Pi can't read what is stored.
+  const still = [...killed, "out-of-time", "in-time", "lost-phase", "newer-store"]
   const ended = (name: string) => ends(name).length > (name === "late-end" ? 2 : 0)
   await until("the rest ends and these stand still", () => jobs.every(({ appId }) => still.includes(appId) ? held.has(appId) : ended(appId)), 30)
   // What is on the bill is written down within a second.
   await pause(1500)
   await kill()
+  await spoil("lost-phase", (database, table) => database.run(`UPDATE "${table("abort_requested")}" SET record = replace(record, '"said"', '"sang"') WHERE kind = 'pecu.build'`))
+  await spoil("newer-store", (database, table) => {
+    database.run(`UPDATE "${table("version")}" SET version = 99`)
+    database.run("UPDATE shelf SET text = ? WHERE key = 'until'", [String(Date.now() - 80 * 60_000)])
+  })
   const down = performance.now()
   await start()
   // Nobody calls it: it has to wake up by itself.
-  await until("everything ends", () => jobs.every(({ appId }) => ended(appId)), 45)
+  await until("everything ends", () => jobs.every(({ appId }) => ended(appId) || appId === "newer-store"), 45)
   console.log(`     Convex hears of them again ${killed.map((name) => ((of(name).news.find((news) => news.at > down)!.at - down) / 1000).toFixed(1)).join(", ")} s after that`)
   console.log(`     killed, and everything done ${((performance.now() - down) / 1000).toFixed(1)} s later`)
 
@@ -281,6 +302,8 @@ try {
   check("the name is asked for once, killed or not", [...all].every(([name, told]) => told.asked.filter((one) => one.role === "namer").length <= 1 || (check(`the name of ${name}`, false), false)))
   check("the time counts on while it is down: nothing works yet, so nothing comes out", end("out-of-time")?.made === null && end("out-of-time")!.cost > 0, end("out-of-time"))
   check("and what works by then comes out", end("in-time")?.made?.title === "Title 1" && of("in-time").built.length === 1, end("in-time"))
+  check("one whose step is gone ends with nothing, and is paid", end("lost-phase")?.made === null && end("lost-phase")!.cost > 0 && count("lost-phase", "writer") === 1, end("lost-phase"))
+  check("one that Pi can't read any more is thrown away in the end", ends("newer-store").length === 0 && /BuildStuck/.test(log))
   const settingsOf = (role: string) => {
     const { messages: _messages, ...rest } = of("all-turns").asked.find((one) => one.role === role)?.body ?? {}
     return rest
@@ -290,13 +313,12 @@ try {
     response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } }
   })
   check("the one who plays and the one who judges are asked as today", Bun.deepEquals(settingsOf("player"), playing(TURN)) && Bun.deepEquals(settingsOf("judge"), playing(VERDICT)), [settingsOf("player"), settingsOf("judge")])
-  check("each one is paid what the model asked", jobs.every(({ appId }) => paid(appId)), jobs.filter(({ appId }) => !paid(appId)).map(({ appId }) => [appId, end(appId)?.cost, of(appId).spent]))
+  check("each one is paid what the model asked", jobs.every(({ appId }) => paid(appId) || appId === "newer-store"), jobs.filter(({ appId }) => !paid(appId)).map(({ appId }) => [appId, end(appId)?.cost, of(appId).spent]))
 
   await pause(1000)
   check("the log has nothing anyone typed or the model said", !/dinner|Title \d|Line 2|\[[a-z]+-?[a-z]*\] version/i.test(log.replaceAll(/\[wrangler[^\]]*\]/g, "")), log.match(/.*(dinner|Title \d|Line 2).*/i)?.[0])
-  check("failures are told by their name", /ModelFailed/.test(log) && !/BuildFailed|PlaytestFailed/.test(log), log.match(/.*(BuildFailed|PlaytestFailed)[\s\S]{0,300}/)?.[0])
+  check("failures are told by their name", /ModelFailed/.test(log) && !/PlaytestFailed/.test(log) && [...log.matchAll(/BuildFailed\W[^}]*}/g)].every(([said]) => said.includes("task_faulted")), log.match(/.*(BuildFailed|PlaytestFailed)[\s\S]{0,300}/)?.[0])
   await kill()
-  const folder = join(state, "v3/do/pecu-loop-Loop")
   const files = (await readdir(folder)).filter((name) => name.endsWith(".sqlite") && name !== "metadata.sqlite")
   const left = files.flatMap((name) => {
     const database = new Database(join(folder, name))

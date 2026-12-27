@@ -128,6 +128,15 @@ try {
   const backstop = async (job: Job) => (await run("testing:planned", { name: "giveUp" }) as Array<{ at: number; args: any }>).find(({ args }) => args.appId === job.appId && args.build === job.build)
   check("the app stops waiting at that same moment", Math.abs((await backstop(first))!.at - first.until) < 2, String((await backstop(first))!.at - first.until))
 
+  // Convex never starts an action twice, so there is a second one for when the first was stopped.
+  const spare = (await run("testing:planned", { name: "send" }) as Array<{ at: number; args: any }>).find(({ args }) => args.appId === first.appId)
+  check("the job is sent again after three minutes", spare?.args.again === true && Math.abs(first.until - spare.at - 12 * MINUTE) < 2)
+  await run("loop:send", spare!.args)
+  const sent = postsFor("Split the pizza bill")
+  check("as the same job, to the same place", sent.length === 2 && JSON.stringify(sent[0]!.job) === JSON.stringify(sent[1]!.job))
+  await run("loop:send", { ...spare!.args, loop: `${HERE}/gone` })
+  check("and when that one fails, the build goes on", (await marta.room()).step === "writing" && (await marta.room()).status === "building")
+
   // Who may say something, and what.
   const word = JSON.stringify({ ...about(first), type: "step", step: "testing", title: null })
   check("nobody gets in without the secret", (await post(word, null)).status === 404 && (await post(word, "Bearer guess")).status === 404 && (await post(word, SECRET)).status === 404)
@@ -174,6 +183,8 @@ try {
   check("the app stays as it is meanwhile", during.version === 1 && during.title === "Pizza bill" && during.step === "writing" && await left(marta.key) === 90)
   await tell({ ...about(second), type: "end", cost: 0.05, made: version("Pizza and tip") })
   const changed = await marta.room()
+  await run("loop:send", { ...spare!.args, build: 2, changeId: second.changeId })
+  check("a build that is over is not sent again", postsFor("Split the pizza bill").length === 3)
   check("the change goes out under its new name", changed.version === 2 && changed.title === "Pizza and tip" && changed.changes[0]?.status === "done" && await left(marta.key) === 85, `${changed.version} ${changed.title} ${changed.changes[0]?.status}`)
   await client.mutation(api.apps.askChange, { slug: marta.slug, key: marta.key, text: "Make it fly" })
   const third = await marta.job(3)

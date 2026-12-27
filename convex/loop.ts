@@ -35,11 +35,14 @@ const handOver = (loop: string, job: Job) =>
     Effect.retry({ schedule: Schedule.exponential("1 second"), times: 5, while: (error) => error.again })
   )
 
-/** Gives a build to the worker. `loop` is where it was when the build started. */
+/**
+ * Gives a build to the worker. `loop` is where it was when the build started. The second time, `again`, is only for a job that never
+ * arrived: the worker may be busy with it, so that one ends nothing.
+ */
 export const send = internalAction({
-  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number(), until: v.number(), loop: v.string() },
+  args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number(), until: v.number(), loop: v.string(), again: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { loop, ...which }) => {
+  handler: async (ctx, { again, loop, ...which }) => {
     const { appId, build } = which
     const found = await ctx.runQuery(internal.apps.forBuild, { appId, changeId: which.changeId, build }) as
       { readonly app: Doc<"apps">; readonly source: string | null; readonly change: string | null; readonly rows: ReadonlyArray<unknown> } | null
@@ -49,7 +52,7 @@ export const send = internalAction({
         Effect.catch((error) => Effect.succeed(error.reason))
       )
     )
-    if (found !== null && failed === null) return null
+    if (again === true || (found !== null && failed === null)) return null
     // Deleted before the work began, or nobody took it: it is over, and it cost nothing.
     await ctx.runMutation(internal.loop.finish, { appId, build, cost: 0, made: null })
     if (failed !== null) await report("LoopUnreachable", { where: "loop", kind: which.changeId === null ? "new" : "change", reason: failed })

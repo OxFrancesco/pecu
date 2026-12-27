@@ -56,7 +56,7 @@ const go = (checkpoint: Step): Next => ({ status: "running", checkpoint })
 const over = (so: Progress | null, why: Why): Next => go({ phase: "stop", so, why })
 
 /** How long after nobody waits any more it still tries to hand it over. Then what people typed goes, heard or not. */
-const KEEP_MS = 60 * 60_000
+export const KEEP_MS = 60 * 60_000
 
 /** Writes an app, has it checked and played, and sends it back until it is good or the time is up. */
 export const buildTask = (around: Around, Name: ReturnType<typeof nameTask>, Play: ReturnType<typeof playTask>) => {

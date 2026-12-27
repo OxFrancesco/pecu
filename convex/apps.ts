@@ -17,6 +17,8 @@ const BUILD_LIMIT = 11 * 60 * 1000
  * the other 5 are for a restart in between and for handing over what it made.
  */
 const LOOP_LIMIT = 15 * 60 * 1000
+/** Convex starts an action once and never again, so one that is stopped before the worker has the job would lose it. */
+const SEND_AGAIN = 3 * 60 * 1000
 
 /** Deleted by its maker, who can still put it back. */
 const inTrash = (app: Doc<"apps">): app is Doc<"apps"> & { trashed: NonNullable<Doc<"apps">["trashed"]> } => app.trashed !== undefined && app.trashed.at + TRASH > Date.now()
@@ -64,6 +66,7 @@ const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"cha
   if (loop && secret) {
     const job = await ctx.db.insert("jobs", { appId, changeId, build, who: keyOf(makerOf(app)) })
     await ctx.scheduler.runAfter(0, internal.loop.send, { appId, changeId, build, until, loop })
+    await ctx.scheduler.runAfter(SEND_AGAIN, internal.loop.send, { appId, changeId, build, until, loop, again: true })
     await ctx.scheduler.runAt(until + DAY, internal.loop.forget, { job })
   } else await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
   await ctx.scheduler.runAt(until, internal.apps.giveUp, { appId, changeId, build })
