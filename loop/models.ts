@@ -117,7 +117,7 @@ const ask = (heard: Hearing, isNew: boolean): ProviderStreams["streamSimple"] =>
       const wrong = wrongWith(message, role, status, late)
       if (wrong === AGAIN + ONLY_THOUGHT) thoughtOnly.add(question)
       // The next one who plays starts with a question like this one, and may think again.
-    else if (wrong === null) thoughtOnly.delete(question)
+      else if (wrong === null) thoughtOnly.delete(question)
       if (wrong !== null) return out.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: wrong } })
       out.push({ type: "done", reason: message.stopReason === "length" ? "length" : "stop", message })
     })()
