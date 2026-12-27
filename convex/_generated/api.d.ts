@@ -22,6 +22,7 @@ import type * as http from "../http.js";
 import type * as lib from "../lib.js";
 import type * as limits from "../limits.js";
 import type * as links from "../links.js";
+import type * as loop from "../loop.js";
 import type * as mail from "../mail.js";
 import type * as model from "../model.js";
 import type * as naming from "../naming.js";
@@ -59,6 +60,7 @@ declare const fullApi: ApiFromModules<{
   lib: typeof lib;
   limits: typeof limits;
   links: typeof links;
+  loop: typeof loop;
   mail: typeof mail;
   model: typeof model;
   naming: typeof naming;

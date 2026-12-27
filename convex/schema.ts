@@ -106,7 +106,19 @@ export default defineSchema({
     js: v.string(),
     css: v.string(),
     screenshot: v.union(v.id("_storage"), v.null())
-  }).index("by_app", ["appId", "number"]),
+  }).index("by_app", ["appId", "number"]).index("by_screenshot", ["screenshot"]),
+
+  /**
+   * Builds that the worker in loop/ has and hasn't said the last word on: convex/loop.ts. That word takes the build out of here and
+   * is charged in the same go, so it counts once. It outlives its app, because what was made for a deleted one still cost something.
+   */
+  jobs: defineTable({
+    appId: v.id("apps"),
+    changeId: v.union(v.id("changes"), v.null()),
+    build: v.number(),
+    /** Who pays when the app is gone by then, as in `credits`. */
+    who: v.string()
+  }).index("by_app_build", ["appId", "build"]),
 
   /** What the maker asked for and what came of it. */
   changes: defineTable({
