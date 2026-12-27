@@ -29,7 +29,6 @@ export const Ask = Schema.Union([
   Schema.TaggedStruct("sheet", {})
 ])
 export type Ask = typeof Ask.Type
-export type AskOf<Kind extends Ask["_tag"]> = Extract<Ask, { readonly _tag: Kind }>
 
 /** The account something needs, or null when it needs none. */
 export const accountFor = (ask: Ask): AccountApp | null =>

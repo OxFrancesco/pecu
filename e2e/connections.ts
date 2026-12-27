@@ -1,4 +1,4 @@
-// What apps ask Pecu for, on two phones: accounts, a calendar, photos, links, places, a bill, reminders and a live sheet.
+// What apps ask Pecu for, on two phones: accounts, a calendar, photos, links, places, reminders and a live sheet.
 //   bash scripts/local.sh connections
 // Composio, Google, Firecrawl, Context.dev and the model are stand-ins that note what they were asked. The site and the backend are real.
 import { mkdir } from "node:fs/promises"

@@ -199,7 +199,7 @@ export const AskSheet = AskDef.make({
     const connected = app === null || has(h.queries.mine, app)
     const paper = paperOf(ask)
     const quiet = (text: string) => h.p.class("text-sm text-balance text-muted-foreground").children(text)
-    const main = (label: string, disabled = false) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy || disabled }).children(model.busy ? COPY.site.changeStatus.working : label)
+    const main = (label: string) => Button(h, { onPress: AskMessage.ClickedDo(), disabled: model.busy }).children(model.busy ? COPY.site.changeStatus.working : label)
     const out = (href: string, label: string, first: boolean) => h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class(buttonClass({ variant: first ? "default" : "secondary" })).children(label)
 
     const remind = () => {
