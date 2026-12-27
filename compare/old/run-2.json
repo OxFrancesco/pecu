@@ -7,51 +7,802 @@
  "items": [
   {
    "id": "costs",
-   "result": null
+   "result": "ready",
+   "line": 3.3,
+   "seconds": 148.5,
+   "cost": 0.08888782099999998,
+   "on": "machine, 2 at once",
+   "title": "Ski weekend split",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 1,
+      "problems": [
+       {
+        "how_bad": "wrong or annoying",
+        "what": "After tapping Add in the Add a cost sheet, the cost is saved but the sheet remains open with blank fields and a disabled Add button. It looks as though nothing happened until you close it.",
+        "fix": "Close the sheet after a cost is saved, or show a clear confirmation so people know it worked."
+       },
+       {
+        "how_bad": "small",
+        "what": "On Grace’s phone the debt line reads “You owes Ada €9.00” instead of “You owe Ada €9.00”; the same wording appears after more costs.",
+        "fix": "Use the correct verb form when the debtor is “You”."
+       }
+      ],
+      "cost": 0.022215831999999998
+     },
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.014272239999999999
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "vote",
-   "result": null
+   "result": "ready",
+   "line": 6.1,
+   "seconds": 78.4,
+   "cost": 0.041933794999999996,
+   "on": "machine, 2 at once",
+   "title": "Saturday film vote",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.01073909
+     },
+     {
+      "bad": 1,
+      "problems": [
+       {
+        "how_bad": "wrong or annoying",
+        "what": "On both phones the film list now has two rows both called “Alien,” one by Ada and one by Grace, with separate vote boxes and separate 0 scores; the header above says “Alien — is tied for first” and “Also on 0: Alien,” which makes no sense and leaves voters guessing which Alien to tick.",
+        "fix": "Reject or merge a suggestion whose title matches one already listed (e.g. say it is already suggested), and never show a film as tying with another of the same name."
+       },
+       {
+        "how_bad": "small",
+        "what": "When nobody has voted yet, the black summary panel still says “leads with 0 votes” and “has the only vote” only after a vote exists — the 0-vote leader wording is odd.",
+        "fix": "When no votes exist, show something like “No votes yet” instead of declaring a leader with 0 votes."
+       },
+       {
+        "how_bad": "small",
+        "what": "On Grace’s phone, removing Brazil (which both Ada and Grace had voted for) immediately reset both to “Not voted yet” with no indication their vote was dropped.",
+        "fix": "Either confirm removal when a film has votes, or briefly note that the votes on it were cleared."
+       }
+      ],
+      "cost": 0.0177964
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "packing",
-   "result": null
+   "result": "ready",
+   "line": 3.9,
+   "seconds": 65,
+   "cost": 0.01732928394,
+   "on": "machine, 2 at once",
+   "title": "Cabin packing list",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 11,
+      "problems": [
+       {
+        "how_bad": "cannot be used",
+        "what": "Grace ticked 'Coffee' to take it on; her phone briefly showed 'Coffee / You', but Ada's phone still listed only Sleeping bag (with 'All covered, every item has someone'), and once Ada added 'Playing cards' Coffee had disappeared from both phones. Items someone takes on get lost and the two phones don't show the same list.",
+        "fix": "Store items and who is bringing them in one shared place so a tick on one phone shows as that person's item on the other phone and is never removed; only the Remove button should delete an item."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "On Ada's phone the header said 'All covered / every item has someone' while Coffee that Grace had just taken on was missing from the list entirely, so 'covered' referred to a list that wasn't the whole list.",
+        "fix": "Once the shared list is kept in sync, count and label the header from that same list so the summary can never say everything is covered while an item is missing."
+       }
+      ],
+      "cost": 0.01471573
+     },
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.021765015
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "rota",
-   "result": null
+   "result": "ready",
+   "line": 8.6,
+   "seconds": 203.7,
+   "cost": 0.13698844200000002,
+   "on": "machine, 2 at once",
+   "title": "Flat cleaning rota",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 12,
+      "problems": [
+       {
+        "how_bad": "cannot be used",
+        "what": "There is no way to move the rota on to next week: the 'Next week' list is only a preview with its own tick boxes, and no button ends the week or rotates the jobs, so the whole point (jobs moving each week) can never happen.",
+        "fix": "Add a 'Start next week' control at the end of the current week that clears this week's ticks and promotes next week's rota to be the current one."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Ticks stick to the job slot rather than to a person. After Grace ticked floors and Ada ticked next week's kitchen, adding Sam and Kim reassigned those jobs and the screens then showed Kim as having done floors and Grace as having done next week's kitchen, though neither did.",
+        "fix": "Clear ticks (or store ticks per person and per week) when a flatmate is added or removed, so a tick only shows against whoever was actually assigned that job."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Next week's boxes can be ticked right now, even by someone else, yet the '2 still to do' count on the header ignores them, so the screen shows a ticked job while claiming jobs remain and makes it unclear what was actually done this week.",
+        "fix": "Disable the next week tick boxes until that week starts (or count them and label the header by week)."
+       }
+      ],
+      "cost": 0.028370356
+     },
+     {
+      "bad": 11,
+      "problems": [
+       {
+        "how_bad": "cannot be used",
+        "what": "There is no control to move from “This week” to “Next week,” so the rota never moves on every week. The next-week tick boxes are also tappable immediately.",
+        "fix": "Add a way to finish/advance the week that rotates the jobs and clears the ticks, and disable next-week checkboxes until that week begins."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "In the “This week” list, the Kitchen label is drawn twice and overlaps, reading like “Kitcheen,” on both Ada’s and Grace’s phones.",
+        "fix": "Render the Kitchen row label only once."
+       }
+      ],
+      "cost": 0.02109632
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "quiz",
-   "result": null
+   "result": "ready",
+   "line": 5.6,
+   "seconds": 82.2,
+   "cost": 0.05428919000000001,
+   "on": "machine, 2 at once",
+   "title": "Capital quiz",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 3,
+      "problems": [
+       {
+        "how_bad": "wrong or annoying",
+        "what": "On the results screen the line under \"3 of 8\" reads just \"You got\" and then \"Scores\" — the number of correct answers is missing, so the headline result is blank.",
+        "fix": "Show the count in that line, e.g. \"You got 3 of 8\", matching the score panel."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Tapping \"Play again\" on Ada's phone wiped Grace's progress too: Grace had already answered question 1 correctly and was on question 2, and she was thrown back to question 1 with her score cleared.",
+        "fix": "\"Play again\" should only restart the phone that tapped it (keeping the other player's running game), or it should wait until both players have finished before resetting the shared round."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Ada's results screen appeared while Grace was still on question 2, and it already displayed Grace's score as 1 from an unfinished run, which is confusing as it looks like a final score.",
+        "fix": "Either wait for both players to finish before showing the shared scores, or mark the other player's score as still in progress."
+       }
+      ],
+      "cost": 0.025264540000000002
+     },
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "On the result screen the black header reads \"4 of 8\" with a stray label \"You got\" underneath and no number after it, so the phrase looks unfinished.",
+        "fix": "Put the score in one place: e.g. \"You got 4 of 8\" as a single line, or drop the dangling \"You got\" label."
+       }
+      ],
+      "cost": 0.022691789
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "scores",
-   "result": null
+   "result": "ready",
+   "line": 1.9,
+   "seconds": 65,
+   "cost": 0.037637412999999995,
+   "on": "machine, 2 at once",
+   "title": "Darts evening",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 1,
+      "problems": [
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Removing a round happens the instant the trash icon at the right of a round row is touched, with no confirmation and no undo. A slightly-off tap on the Rounds list deleted Round 3 (Grace's win) when Round 4 was intended, and there was no way to put it back — a whole round's record is gone.",
+        "fix": "Give a short confirm or an 'Undo' after removing a round, and make the trash a clear full-height button with a little spacing so neighbours are not so easy to mix up."
+       },
+       {
+        "how_bad": "small",
+        "what": "After deleting Round 3, the remaining Round 4 (Bob) was relabelled 'Round 3' in the list, so the numbers no longer match the rounds actually played that evening.",
+        "fix": "Keep the original round numbers when an earlier round is removed (or label entries by order without implying they are the same round numbers)."
+       },
+       {
+        "how_bad": "small",
+        "what": "Players can be added (I added Bob) but never renamed or removed; a typo or a guest who leaves stays in the 'Who won this round?' buttons and on the standings forever with 0.",
+        "fix": "Allow removing or editing a player (at least when they have no wins, or reassigning their wins)."
+       }
+      ],
+      "cost": 0.029102495
+     },
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "In the Rounds list the labels keep their original numbers after a round is deleted (Ada's phone, Rounds: \"Bob Round 2\" sits above \"Grace Round 1\" with no round 1 winner left), which reads oddly.",
+        "fix": "Renumber the remaining rounds, or just show the winner without a round number."
+       }
+      ],
+      "cost": 0.01266348
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "hockey",
-   "result": null
+   "result": "ready",
+   "line": 2.8,
+   "seconds": 155.2,
+   "cost": 0.135618409,
+   "on": "machine, 2 at once",
+   "title": "Air hockey duel",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 11,
+      "problems": [
+       {
+        "how_bad": "cannot be used",
+        "what": "After the last goal the puck sits still exactly on the dashed centre line (centre of the court, y≈385) with neither mallet near it; both mallets are confined to their own halves and cannot be dragged across the line to fetch it, so the game can stall. Matches confirm this: computer in both seats never finished, 0-0 for 240 s, and an idle player only got 1-0 in 60 s.",
+        "fix": "Give the puck a gentle serve/push toward one side whenever it slows to a stop on the centre line (or let a mallet cross the line to reach it), so play always continues."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Goals felt almost random: the score jumped 0-0 to 1-0 to 2-0 within a couple of seconds while neither of my aimed drags ever touched the black puck (it is a tiny dot and the mallet is a ring with a hole, so it is hard to tell whether a hit happened), and 2-1 came from Grace's mallet being on the wrong side of the puck rather than from a stroke. First to 5 at this pace is a long, frustrating wait.",
+        "fix": "Make the puck clearly larger and/or the mallet a solid disc so contacts read clearly, and make the puck slow down less on its own and keep moving after a serve so rallies are won by hitting it rather than by waiting."
+       }
+      ],
+      "cost": 0.039357396
+     },
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "The rounded name label (\"Ada\" / \"Grace\") drawn just above each mallet is covered whenever the puck sits on it, so the label is briefly unreadable in both light and dark views.",
+        "fix": "Move each name label beside the mallet or draw the puck under the labels so the names stay readable."
+       },
+       {
+        "how_bad": "small",
+        "what": "When the match starts (and after goals) the puck appears inside the host's half close to Ada's mallet rather than at the centre dot, so Ada gets the first easy touch.",
+        "fix": "Spawn the puck on the centre line/dot with a short pause so neither side starts with the puck at its mallet."
+       }
+      ],
+      "cost": 0.035046455000000004
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "spesa",
-   "result": null
+   "result": "ready",
+   "line": 3.4,
+   "seconds": 77.4,
+   "cost": 0.035669893999999994,
+   "on": "machine, 2 at once",
+   "title": "Lista della spesa",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "The grey example in the add field is “Latte,” which is also one of the most likely things a family will really type, so at a glance the empty field can look like Latte is already written in (and the first item being called Latte too adds to it).",
+        "fix": "Use an example that is clearly not a normal shopping item (e.g. “Es. Pasta”) or show it as a hint under the field instead."
+       }
+      ],
+      "cost": 0.009122769999999999
+     },
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "On each row the only way to remove an item is a tiny unlabeled bin icon at the far right edge; it is easy to miss and looks hard to hit reliably.",
+        "fix": "Give the bin a larger tap target (or a short 'Togli' label) so removing an item by mistake is as easy to undo as ticking it."
+       }
+      ],
+      "cost": 0.015109979999999999
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "bill+tip",
-   "result": null
+   "result": "ready",
+   "line": 2.6,
+   "rows": [
+    {
+     "at": 1798363276112,
+     "by": "k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "byName": "Marta",
+     "data": {
+      "name": "Carbonara",
+      "price": 12.5
+     },
+     "id": "items:a",
+     "table": "items"
+    },
+    {
+     "at": 1798363276125,
+     "by": "k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "byName": "Marta",
+     "data": {
+      "name": "Bottle of wine",
+      "price": 18
+     },
+     "id": "items:b",
+     "table": "items"
+    },
+    {
+     "at": 1798363276137,
+     "by": "k5758djz7839j15ny6ww2b94jn8mwmgv",
+     "byName": "Luca",
+     "data": {
+      "name": "Tiramisu",
+      "price": 6
+     },
+     "id": "items:c",
+     "table": "items"
+    },
+    {
+     "at": 1798363276150,
+     "by": "k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "byName": "Marta",
+     "data": {
+      "itemId": "items:a",
+      "personId": "k57bpzqgznmeb7r9ytka449y618mwqgc"
+     },
+     "id": "shares:items:a/k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "table": "shares"
+    },
+    {
+     "at": 1798363276164,
+     "by": "k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "byName": "Marta",
+     "data": {
+      "itemId": "items:b",
+      "personId": "k57bpzqgznmeb7r9ytka449y618mwqgc"
+     },
+     "id": "shares:items:b/k57bpzqgznmeb7r9ytka449y618mwqgc",
+     "table": "shares"
+    },
+    {
+     "at": 1798363276177,
+     "by": "k5758djz7839j15ny6ww2b94jn8mwmgv",
+     "byName": "Luca",
+     "data": {
+      "itemId": "items:b",
+      "personId": "k5758djz7839j15ny6ww2b94jn8mwmgv"
+     },
+     "id": "shares:items:b/k5758djz7839j15ny6ww2b94jn8mwmgv",
+     "table": "shares"
+    },
+    {
+     "at": 1798363276191,
+     "by": "k57ajn1tqcasnj9vh51vjf3n318mwya9",
+     "byName": "Sofia",
+     "data": {
+      "itemId": "items:b",
+      "personId": "k57ajn1tqcasnj9vh51vjf3n318mwya9"
+     },
+     "id": "shares:items:b/k57ajn1tqcasnj9vh51vjf3n318mwya9",
+     "table": "shares"
+    },
+    {
+     "at": 1798363276203,
+     "by": "k5758djz7839j15ny6ww2b94jn8mwmgv",
+     "byName": "Luca",
+     "data": {
+      "itemId": "items:c",
+      "personId": "k5758djz7839j15ny6ww2b94jn8mwmgv"
+     },
+     "id": "shares:items:c/k5758djz7839j15ny6ww2b94jn8mwmgv",
+     "table": "shares"
+    }
+   ],
+   "seconds": 48.3,
+   "cost": 0.019720105,
+   "on": "machine, 2 at once",
+   "title": "Dinner bill",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.024427835000000002
+     },
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.022038915
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "vote+three",
-   "result": null
+   "result": "ready",
+   "line": 2.5,
+   "rows": [
+    {
+     "at": 1798363330388,
+     "by": "k577q5jp2662yy1gxqvb26tvfn8mxt4j",
+     "byName": "Marta",
+     "data": {
+      "address": "",
+      "name": "Da Enzo",
+      "placeId": ""
+     },
+     "id": "places:da enzo",
+     "table": "places"
+    },
+    {
+     "at": 1798363330405,
+     "by": "k5799kazhct8vqseve2gar3tjx8mwxax",
+     "byName": "Luca",
+     "data": {
+      "address": "",
+      "name": "Sushi Yama",
+      "placeId": ""
+     },
+     "id": "places:sushi yama",
+     "table": "places"
+    },
+    {
+     "at": 1798363330416,
+     "by": "k57522yzjjbkgv3qmdyjfq3nbd8mxypc",
+     "byName": "Sofia",
+     "data": {
+      "address": "",
+      "name": "Burger Corner",
+      "placeId": ""
+     },
+     "id": "places:burger corner",
+     "table": "places"
+    },
+    {
+     "at": 1798363330431,
+     "by": "k577q5jp2662yy1gxqvb26tvfn8mxt4j",
+     "byName": "Marta",
+     "data": {
+      "placeKey": "da enzo"
+     },
+     "id": "votes:k577q5jp2662yy1gxqvb26tvfn8mxt4j",
+     "table": "votes"
+    },
+    {
+     "at": 1798363330446,
+     "by": "k5799kazhct8vqseve2gar3tjx8mwxax",
+     "byName": "Luca",
+     "data": {
+      "placeKey": "sushi yama"
+     },
+     "id": "votes:k5799kazhct8vqseve2gar3tjx8mwxax",
+     "table": "votes"
+    },
+    {
+     "at": 1798363330463,
+     "by": "k57522yzjjbkgv3qmdyjfq3nbd8mxypc",
+     "byName": "Sofia",
+     "data": {
+      "placeKey": "da enzo"
+     },
+     "id": "votes:k57522yzjjbkgv3qmdyjfq3nbd8mxypc",
+     "table": "votes"
+    }
+   ],
+   "seconds": 115.8,
+   "cost": 0.05151583899999999,
+   "on": "machine, 2 at once",
+   "title": "Friday dinner vote",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.014477549999999999
+     },
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "On the suggestions list there is no mark showing which places you have already voted for, though the message tells you to 'untick one' — the rows look the same whether voted or not.",
+        "fix": "Show a tick, highlight or 'voted' label on the places the current phone has voted for."
+       }
+      ],
+      "cost": 0.013240164
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "packing+many",
-   "result": null
+   "result": "ready",
+   "line": 2.5,
+   "rows": [
+    {
+     "at": 1798363342507,
+     "by": "k572k778t2xkcwwz6y4npzzf8x8mxnn4",
+     "byName": "Marta",
+     "data": {
+      "name": "Tent"
+     },
+     "id": "items:a",
+     "table": "items"
+    },
+    {
+     "at": 1798363342517,
+     "by": "k572k778t2xkcwwz6y4npzzf8x8mxnn4",
+     "byName": "Marta",
+     "data": {
+      "name": "Camping stove"
+     },
+     "id": "items:b",
+     "table": "items"
+    },
+    {
+     "at": 1798363342527,
+     "by": "k57fwwb7rcerjzsgvbr1k4stj58mxd9x",
+     "byName": "Luca",
+     "data": {
+      "name": "Torches"
+     },
+     "id": "items:c",
+     "table": "items"
+    },
+    {
+     "at": 1798363342538,
+     "by": "k5796by3d25zeswssvjrrg60z18mwb3e",
+     "byName": "Sofia",
+     "data": {
+      "name": "First aid kit"
+     },
+     "id": "items:d",
+     "table": "items"
+    },
+    {
+     "at": 1798363342550,
+     "by": "k572k778t2xkcwwz6y4npzzf8x8mxnn4",
+     "byName": "Marta",
+     "data": {
+      "itemId": "items:a",
+      "personId": "k572k778t2xkcwwz6y4npzzf8x8mxnn4"
+     },
+     "id": "brings:items:a/k572k778t2xkcwwz6y4npzzf8x8mxnn4",
+     "table": "brings"
+    },
+    {
+     "at": 1798363342564,
+     "by": "k57fwwb7rcerjzsgvbr1k4stj58mxd9x",
+     "byName": "Luca",
+     "data": {
+      "itemId": "items:c",
+      "personId": "k57fwwb7rcerjzsgvbr1k4stj58mxd9x"
+     },
+     "id": "brings:items:c/k57fwwb7rcerjzsgvbr1k4stj58mxd9x",
+     "table": "brings"
+    },
+    {
+     "at": 1798363342576,
+     "by": "k5796by3d25zeswssvjrrg60z18mwb3e",
+     "byName": "Sofia",
+     "data": {
+      "itemId": "items:c",
+      "personId": "k5796by3d25zeswssvjrrg60z18mwb3e"
+     },
+     "id": "brings:items:c/k5796by3d25zeswssvjrrg60z18mwb3e",
+     "table": "brings"
+    }
+   ],
+   "seconds": 172.3,
+   "cost": 0.11546389299999998,
+   "on": "machine, 2 at once",
+   "title": "Camping packing list",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 3,
+      "problems": [
+       {
+        "how_bad": "wrong or annoying",
+        "what": "Once an item is added, its 'Need' amount cannot be changed anywhere: the rows only have Less/More for what you bring and Remove, so raising Tent from Need 1 to Need 2 means deleting it and re-entering it, throwing away everyone's claims.",
+        "fix": "Let the need be edited on each row (a need stepper or tap-to-edit on 'Need 1'), not only in the add-it stepper at the bottom."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "The big number in the header ('You're bringing 3' on both Ada's and Grace's phones) counts kinds of items, not amounts: Ada is bringing 1 Tent + 1 First aid kit + 2 Tent poles = 4 and Grace 1 Tent + 1 stove + 2 poles = 4, yet both show 3.",
+        "fix": "Sum the amounts you bring for the header count (and name it, e.g. '4 things you're bringing'), since the app now tracks amounts."
+       },
+       {
+        "how_bad": "wrong or annoying",
+        "what": "The list never shows the total brought for a thing: Tent reads 'Need 1 · You, Grace, Marta' with its bar just full, hiding that 3 have been promised for 1 needed, and the same for Tent poles (4 promised for 3). With amounts, the total versus the need is what matters.",
+        "fix": "Show the total on each row ("
+       }
+      ],
+      "cost": 0.04922388
+     },
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.0185124
+     }
+    ],
+    "broken": 0
+   }
   },
   {
    "id": "scores+fix",
-   "result": null
+   "result": "ready",
+   "line": 1.6,
+   "rows": [
+    {
+     "at": 1798363451335,
+     "by": "k57at4kgw9kcm6hnzsrqnahkz98mxnmy",
+     "byName": "Marta",
+     "data": {
+      "name": "Marta"
+     },
+     "id": "players:marta",
+     "table": "players"
+    },
+    {
+     "at": 1798363451346,
+     "by": "k57at4kgw9kcm6hnzsrqnahkz98mxnmy",
+     "byName": "Marta",
+     "data": {
+      "name": "Luca"
+     },
+     "id": "players:luca",
+     "table": "players"
+    },
+    {
+     "at": 1798363451356,
+     "by": "k57at4kgw9kcm6hnzsrqnahkz98mxnmy",
+     "byName": "Marta",
+     "data": {
+      "name": "Sofia"
+     },
+     "id": "players:sofia",
+     "table": "players"
+    },
+    {
+     "at": 1798363451366,
+     "by": "k57at4kgw9kcm6hnzsrqnahkz98mxnmy",
+     "byName": "Marta",
+     "data": {
+      "a": "Marta",
+      "b": "Luca",
+      "scoreA": 11,
+      "scoreB": 7
+     },
+     "id": "matches:a",
+     "table": "matches"
+    },
+    {
+     "at": 1798363451378,
+     "by": "k572ge432yeam09y96vknskaz18mx1w6",
+     "byName": "Luca",
+     "data": {
+      "a": "Luca",
+      "b": "Sofia",
+      "scoreA": 11,
+      "scoreB": 9
+     },
+     "id": "matches:b",
+     "table": "matches"
+    },
+    {
+     "at": 1798363451389,
+     "by": "k57azb960pfgdgy2srfeez9bp98mws2d",
+     "byName": "Sofia",
+     "data": {
+      "a": "Marta",
+      "b": "Sofia",
+      "scoreA": 11,
+      "scoreB": 4
+     },
+     "id": "matches:c",
+     "table": "matches"
+    }
+   ],
+   "seconds": 78.7,
+   "cost": 0.025480056,
+   "on": "machine, 2 at once",
+   "title": "Table tennis scoreboard",
+   "judged": {
+    "by": "d66e5411c3",
+    "check": null,
+    "missing": [],
+    "plays": [
+     {
+      "bad": 0,
+      "problems": [
+       {
+        "how_bad": "small",
+        "what": "In the 'Correct the result' sheet there is a 'Name' field with an 'Add' button for adding a new player, which has nothing to do with fixing a score and sits above the player pickers.",
+        "fix": "Hide the add-a-player row when the sheet is correcting an existing result; only the players and the two scores need to be there."
+       }
+      ],
+      "cost": 0.014113919999999999
+     },
+     {
+      "bad": 0,
+      "problems": [],
+      "cost": 0.0099899
+     }
+    ],
+    "broken": 0
+   }
   }
  ]
 }
