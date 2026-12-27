@@ -5,13 +5,18 @@ import { jsonBytes } from "../shared/plain"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, internalQuery, mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server"
-import { begin, bringAlong, makerOf, refusal } from "./credits"
-import { HOUR, isOwner, isPaused, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
+import { begin, bringAlong, keyOf, makerOf, refusal } from "./credits"
+import { DAY, HOUR, isOwner, isPaused, LIFE, liveApp, NEVER, newSlug, ownedApp, sorry, TRASH, userHash, type Who, whoIs } from "./lib"
 import { limits } from "./limits"
 import { buildStep } from "./schema"
 
 /** How long a build may take before the app stops waiting for it. Convex ends an action after ten minutes. */
 const BUILD_LIMIT = 11 * 60 * 1000
+/**
+ * The same for one that the worker in loop/ makes. It stops 8 minutes after it began, up to 2 can go by before it has the job, and
+ * the other 5 are for a restart in between and for handing over what it made.
+ */
+const LOOP_LIMIT = 15 * 60 * 1000
 
 /** Deleted by its maker, who can still put it back. */
 const inTrash = (app: Doc<"apps">): app is Doc<"apps"> & { trashed: NonNullable<Doc<"apps">["trashed"]> } => app.trashed !== undefined && app.trashed.at + TRASH > Date.now()
@@ -53,9 +58,16 @@ const startBuild = async (ctx: MutationCtx, appId: Id<"apps">, changeId: Id<"cha
   await ctx.db.patch(appId, { build, step: "writing" })
   const draft = await draftOf(ctx, appId)
   if (draft !== null) await ctx.db.patch(draft._id, { written: 0 })
-  await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
-  await ctx.scheduler.runAfter(BUILD_LIMIT, internal.apps.giveUp, { appId, changeId, build })
-  await begin(ctx, app, build, Date.now() + BUILD_LIMIT)
+  // Decided once, here. A build finishes the way it started, also when these are set or removed in the meantime.
+  const { PECU_LOOP_SECRET: secret, PECU_LOOP_URL: loop } = process.env
+  const until = Date.now() + (loop && secret ? LOOP_LIMIT : BUILD_LIMIT)
+  if (loop && secret) {
+    const job = await ctx.db.insert("jobs", { appId, changeId, build, who: keyOf(makerOf(app)) })
+    await ctx.scheduler.runAfter(0, internal.loop.send, { appId, changeId, build, until, loop })
+    await ctx.scheduler.runAt(until + DAY, internal.loop.forget, { job })
+  } else await ctx.scheduler.runAfter(0, internal.build.run, { appId, changeId, build })
+  await ctx.scheduler.runAt(until, internal.apps.giveUp, { appId, changeId, build })
+  await begin(ctx, app, build, until)
 }
 
 /** Moves the moment an app disappears. Each app has one such job, never a pile of them, and one that stays has none. */
@@ -496,43 +508,98 @@ export const forBuild = internalQuery({
 })
 
 /** False once the app is gone, has expired, or has moved on from this build. */
-const isCurrent = (app: Doc<"apps"> | null, build: number): app is Doc<"apps"> =>
+export const isCurrent = (app: Doc<"apps"> | null, build: number): app is Doc<"apps"> =>
   app !== null && app.build === build && app.step !== null && app.expiresAt > Date.now()
 
-/** Says whether anyone still waits for this build. */
+// What a build does to its app, for the one in convex/build.ts and the one in loop/. The first three say whether anyone still waits
+// for it.
+
+interface Build {
+  readonly appId: Id<"apps">
+  readonly build: number
+}
+
+export const stepTo = async (ctx: MutationCtx, { appId, build }: Build, step: NonNullable<Doc<"apps">["step"]>, title: string | null): Promise<boolean> => {
+  const app = await ctx.db.get(appId)
+  if (!isCurrent(app, build)) return false
+  // A working app keeps its name until the change works, and a new one keeps the name it got first.
+  await ctx.db.patch(appId, { step, ...(title === null || app.current !== null || app.title !== "" ? {} : { title }) })
+  return true
+}
+
+/** A new app gets its name and its picture within a second or two, long before it works. */
+export const nameAs = async (ctx: MutationCtx, { appId, build }: Build, named: { readonly title: string; readonly art: string }): Promise<boolean> => {
+  const app = await ctx.db.get(appId)
+  if (!isCurrent(app, build)) return false
+  // Told twice, its card is drawn once.
+  if (app.title === named.title && app.art === named.art) return true
+  await ctx.db.patch(appId, named)
+  await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
+  return true
+}
+
+export const writtenTo = async (ctx: MutationCtx, { appId, build }: Build, written: number): Promise<boolean> => {
+  const [app, draft] = [await ctx.db.get(appId), await draftOf(ctx, appId)]
+  if (!isCurrent(app, build)) return false
+  if (draft !== null && written > draft.written) await ctx.db.patch(draft._id, { written })
+  return true
+}
+
+/** A version that works. `screenshot` is deleted when nobody waits for it any more. */
+export const publishIt = async (
+  ctx: MutationCtx,
+  { appId, changeId, build, title, ...built }: Build & { readonly changeId: Id<"changes"> | null; readonly title: string | null } & Pick<Doc<"versions">, "source" | "js" | "css" | "screenshot">
+): Promise<void> => {
+  const app = await ctx.db.get(appId)
+  if (!isCurrent(app, build)) {
+    if (built.screenshot !== null) await ctx.storage.delete(built.screenshot)
+    return
+  }
+  const number = app.version + 1
+  const current = await ctx.db.insert("versions", { appId, number, ...built })
+  // Only a change may rename an app that has a name.
+  const renamed = title !== null && title !== app.title && (changeId !== null || app.title === "")
+  await ctx.db.patch(appId, {
+    current, version: number, status: "ready", step: null, art: app.art ?? "package", ...(renamed ? { title } : app.title === "" ? { title: "New app" } : {})
+  })
+  // It failed before and gave its place back.
+  if (number === 1 && app.kept !== true && await hasRoom(ctx, { user: app.ownerId ?? null, ownerHash: app.ownerHash })) await expireAt(ctx, app, NEVER)
+  if (renamed || app.preview === undefined) await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
+  if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "done" })
+  if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.announce, { appId, first: number === 1 })
+}
+
+/** False when nobody waited for it any more. */
+export const giveUpOn = async (ctx: MutationCtx, { appId, changeId, build }: Build & { readonly changeId: Id<"changes"> | null }): Promise<boolean> => {
+  const app = await ctx.db.get(appId)
+  if (!isCurrent(app, build)) return false
+  await ctx.db.patch(appId, { step: null, status: app.current === null ? "failed" : "ready" })
+  // What never worked doesn't take a place.
+  if (app.current === null && app.kept === true) {
+    await expireAt(ctx, app, Date.now() + LIFE)
+    if (app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
+  }
+  if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "failed" })
+  if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.apologize, { spaceId: app.spaceId })
+  return true
+}
+
 export const setStep = internalMutation({
   args: { appId: v.id("apps"), build: v.number(), step: buildStep, title: v.union(v.string(), v.null()) },
   returns: v.boolean(),
-  handler: async (ctx, { appId, build, step, title }) => {
-    const app = await ctx.db.get(appId)
-    if (!isCurrent(app, build)) return false
-    // A working app keeps its name until the change works, and a new one keeps the name it got first.
-    await ctx.db.patch(appId, { step, ...(title === null || app.current !== null || app.title !== "" ? {} : { title }) })
-    return true
-  }
+  handler: (ctx, { step, title, ...which }) => stepTo(ctx, which, step, title)
 })
 
-/** A new app gets its name and its picture within a second or two, long before it works. */
 export const setName = internalMutation({
   args: { appId: v.id("apps"), build: v.number(), title: v.string(), art: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { appId, build, title, art }) => {
-    const app = await ctx.db.get(appId)
-    if (!isCurrent(app, build)) return null
-    await ctx.db.patch(appId, { title, art })
-    await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
-    return null
-  }
+  returns: v.boolean(),
+  handler: (ctx, { title, art, ...which }) => nameAs(ctx, which, { title, art })
 })
 
 export const setWritten = internalMutation({
   args: { appId: v.id("apps"), build: v.number(), written: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { appId, build, written }) => {
-    const [app, draft] = [await ctx.db.get(appId), await draftOf(ctx, appId)]
-    if (isCurrent(app, build) && draft !== null && written > draft.written) await ctx.db.patch(draft._id, { written })
-    return null
-  }
+  returns: v.boolean(),
+  handler: (ctx, { written, ...which }) => writtenTo(ctx, which, written)
 })
 
 export const publish = internalMutation({
@@ -547,24 +614,8 @@ export const publish = internalMutation({
     screenshot: v.union(v.id("_storage"), v.null())
   },
   returns: v.null(),
-  handler: async (ctx, { appId, changeId, build, title, ...built }) => {
-    const app = await ctx.db.get(appId)
-    if (!isCurrent(app, build)) {
-      if (built.screenshot !== null) await ctx.storage.delete(built.screenshot)
-      return null
-    }
-    const number = app.version + 1
-    const current = await ctx.db.insert("versions", { appId, number, ...built })
-    // Only a change may rename an app that has a name.
-    const renamed = title !== null && title !== app.title && (changeId !== null || app.title === "")
-    await ctx.db.patch(appId, {
-      current, version: number, status: "ready", step: null, art: app.art ?? "package", ...(renamed ? { title } : app.title === "" ? { title: "New app" } : {})
-    })
-    // It failed before and gave its place back.
-    if (number === 1 && app.kept !== true && await hasRoom(ctx, { user: app.ownerId ?? null, ownerHash: app.ownerHash })) await expireAt(ctx, app, NEVER)
-    if (renamed || app.preview === undefined) await ctx.scheduler.runAfter(0, internal.preview.draw, { appId })
-    if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "done" })
-    if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.announce, { appId, first: number === 1 })
+  handler: async (ctx, made) => {
+    await publishIt(ctx, made)
     return null
   }
 })
@@ -572,17 +623,8 @@ export const publish = internalMutation({
 export const giveUp = internalMutation({
   args: { appId: v.id("apps"), changeId: changeOrNone, build: v.number() },
   returns: v.null(),
-  handler: async (ctx, { appId, changeId, build }) => {
-    const app = await ctx.db.get(appId)
-    if (!isCurrent(app, build)) return null
-    await ctx.db.patch(appId, { step: null, status: app.current === null ? "failed" : "ready" })
-    // What never worked doesn't take a place.
-    if (app.current === null && app.kept === true) {
-      await expireAt(ctx, app, Date.now() + LIFE)
-      if (app.ownerId !== undefined) await ctx.scheduler.runAfter(0, internal.billing.settle, { user: app.ownerId })
-    }
-    if (changeId !== null && await ctx.db.get(changeId) !== null) await ctx.db.patch(changeId, { status: "failed" })
-    if (app.spaceId !== undefined) await ctx.scheduler.runAfter(0, internal.texting.apologize, { spaceId: app.spaceId })
+  handler: async (ctx, which) => {
+    await giveUpOn(ctx, which)
     return null
   }
 })

@@ -286,7 +286,7 @@ export const sayWithCard = async (handle: string, card: { readonly text: string;
 const isMeta = (url: URL) => (url.protocol === "https:" && /(^|\.)(fbcdn\.net|fbsbx\.com|facebook\.com)$/.test(url.hostname)) || (process.env.WHATSAPP_GRAPH !== undefined && url.origin === new URL(GRAPH).origin)
 
 /** Reads a file, but never more than `most` of it. Null when there is more. */
-const readUpTo = async (answer: Request | Response, most: number): Promise<Uint8Array | null> => {
+export const readUpTo = async (answer: Request | Response, most: number): Promise<Uint8Array | null> => {
   if (Number(answer.headers.get("content-length") ?? 0) > most || answer.body === null) return null
   const reader = answer.body.getReader()
   const parts: Array<Uint8Array> = []

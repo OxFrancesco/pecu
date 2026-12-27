@@ -75,18 +75,25 @@ export const begin = async (ctx: MutationCtx, app: Doc<"apps">, build: number, u
   await write(ctx, who, { ...month, running: [...month.running, { appId: app._id, build, until }] })
 }
 
-/** What one build came to, in dollars, also when nothing came out of it. `who` is for an app that ran out in the meantime. */
+/**
+ * What one build came to, in dollars, also when nothing came out of it. `who` is for an app that ran out in the meantime. It adds the
+ * cost each time, so whoever may hear of the same build twice has to know that itself.
+ */
+export const chargeFor = async (ctx: MutationCtx, { appId, build, cost, ...given }: { readonly appId: Id<"apps">; readonly build: number; readonly cost: number; readonly who?: string }) => {
+  const app = await ctx.db.get(appId)
+  const who = app === null ? given.who : keyOf(makerOf(app))
+  if (who === undefined) return
+  const month = await read(ctx, who)
+  const running = month.running.filter((one) => one.appId !== appId || one.build !== build)
+  const spent = Number.isFinite(cost) && cost > 0 ? cost * 100 : 0
+  if (spent > 0 || running.length < month.running.length) await write(ctx, who, { ...month, used: month.used + spent, running })
+}
+
 export const charge = internalMutation({
   args: { appId: v.id("apps"), build: v.number(), cost: v.number(), who: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { appId, build, cost, ...args }) => {
-    const app = await ctx.db.get(appId)
-    const who = app === null ? args.who : keyOf(makerOf(app))
-    if (who === undefined) return null
-    const month = await read(ctx, who)
-    const running = month.running.filter((one) => one.appId !== appId || one.build !== build)
-    const spent = Number.isFinite(cost) && cost > 0 ? cost * 100 : 0
-    if (spent > 0 || running.length < month.running.length) await write(ctx, who, { ...month, used: month.used + spent, running })
+  handler: async (ctx, spent) => {
+    await chargeFor(ctx, spent)
     return null
   }
 })

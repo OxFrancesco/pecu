@@ -2,7 +2,8 @@ import { v } from "convex/values"
 import { Data, Effect, Schedule } from "effect"
 import { applyReply } from "../shared/edits"
 import { EXAMPLE, GAME_EXAMPLE } from "../shared/example.gen"
-import { CHANGE_FORMAT, CHANGE_RULES, FIX_RULES, GUIDE, NEW_APP_FORMAT } from "../shared/guide"
+import { GUIDE } from "../shared/guide"
+import { ATTEMPTS, CHANGE_PLAYS, firstMessage, fixMessage, LIMIT_MS, PLAYS, POLISH_MS, WRITE_TOKENS, writtenAt } from "../shared/making"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalAction } from "./_generated/server"
@@ -47,16 +48,6 @@ const tryOut = (source: string, rows: ReadonlyArray<unknown>) =>
     Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 3 })
   )
 
-const ATTEMPTS = 9
-/** How often a model plays an app and sends it back. After that the best version goes out. */
-const PLAYS = 4
-/** A change to an app people are using: it was good before, and they are waiting. */
-const CHANGE_PLAYS = 2
-const POLISH_MS = 5 * 60_000
-
-/** Thinking and code together come to about this many characters. */
-const USUAL_LENGTH = 42_000
-
 export const run = internalAction({
   args: { appId: v.id("apps"), changeId: v.union(v.id("changes"), v.null()), build: v.number() },
   returns: v.null(),
@@ -78,7 +69,7 @@ export const run = internalAction({
     const tell = (characters: number) => {
       if (Date.now() - told < 500) return
       told = Date.now()
-      const written = 1 - Math.exp(-2.3 * characters / USUAL_LENGTH)
+      const written = writtenAt(characters)
       telling = telling.then(() => ctx.runMutation(internal.apps.setWritten, { appId, build, written })).catch(() => undefined)
     }
     /** What all of this comes to at the model, in dollars. */
@@ -95,12 +86,7 @@ export const run = internalAction({
     const program = Effect.gen(function*() {
       const messages: Array<ChatMessage> = [
         { role: "system", content: GUIDE(EXAMPLE, GAME_EXAMPLE) },
-        {
-          role: "user",
-          content: job.source === null || job.change === null
-            ? `${job.app.request}\n\n${NEW_APP_FORMAT}`
-            : `This app is in use. It was made for: ${job.app.request}\n\nThe current file:\n\n\`\`\`ts\n${job.source}\`\`\`\n\nChange this: ${job.change}\n\n${CHANGE_RULES}\n\n${CHANGE_FORMAT}`
-        }
+        { role: "user", content: firstMessage({ request: job.app.request, source: job.source, change: job.change }) }
       ]
       let source = job.source
       let title: string | null = null
@@ -113,7 +99,7 @@ export const run = internalAction({
       const began = Date.now()
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         if (best !== null && Date.now() - began > POLISH_MS) break
-        const written = ask(messages, { maxTokens: 30000, onUsage, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
+        const written = ask(messages, { maxTokens: WRITE_TOKENS, onUsage, ...(isNew && attempt === 0 ? { onProgress: tell } : {}) })
         const reply: string | null = yield* best === null ? written : written.pipe(Effect.catch(() => Effect.succeed(null)))
         yield* Effect.promise(() => telling)
         if (reply === null) break
@@ -153,13 +139,12 @@ export const run = internalAction({
           stage = "reply"
         }
         yield* step("fixing", title)
-        const rewrite = stage === "play" && plays === PLAYS - 1 && bad >= 10
-        messages.push({ role: "user", content: `${stage === "play" ? (rewrite ? "Two people tried it and could not use it. Write the whole file again from the start, simpler, without these problems" : "It works, but two people tried it and this has to be better") : "That did not work"}:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n\n${rewrite ? "" : `${FIX_RULES}\n\n`}${CHANGE_FORMAT}` })
+        messages.push({ role: "user", content: fixMessage({ stage, problems, plays, bad }) })
       }
       return best ?? (yield* new NeverWorked({ problems: problems.length, stage }))
     }).pipe(
       // Convex ends an action at ten minutes without a word, so stop before that and say so.
-      Effect.timeoutOrElse({ duration: "8 minutes", orElse: () => best === null ? Effect.fail(new NeverWorked({ problems: 0, stage: "time" })) : Effect.succeed(best) })
+      Effect.timeoutOrElse({ duration: LIMIT_MS, orElse: () => best === null ? Effect.fail(new NeverWorked({ problems: 0, stage: "time" })) : Effect.succeed(best) })
     )
 
     let stored: Id<"_storage"> | null = null

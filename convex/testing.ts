@@ -1,9 +1,10 @@
 // Only the e2e tests call these, with the deployment's own key. Nothing here is public.
 import { v } from "convex/values"
 import { internal } from "./_generated/api"
-import { internalMutation, internalQuery } from "./_generated/server"
+import { internalAction, internalMutation, internalQuery } from "./_generated/server"
 import { hash, LIFE, NEVER, newSlug, TRASH } from "./lib"
 import { limits } from "./limits"
+import { markOf } from "./loop"
 
 export const plant = internalMutation({
   args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()) },
@@ -255,4 +256,40 @@ export const sweepNow = internalMutation({
     for (const { _id } of await photos()) await ctx.runMutation(internal.photos.sweep, { id: _id })
     return (await photos()).length
   }
+})
+
+/** The worker's last word came in, and everything stopped right after its picture was stored. */
+export const halfway = internalAction({
+  args: { appId: v.string(), build: v.number(), picture: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { appId, build, picture }) => {
+    const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+    await ctx.runMutation(internal.loop.arriving, { appId, build, picture: await markOf(bytes) })
+    await ctx.storage.store(new Blob([bytes], { type: "image/jpeg" }))
+    return null
+  }
+})
+
+/** How many screenshots are stored that no version uses. */
+export const loosePictures = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const photos = new Set((await ctx.db.query("photos").take(500)).map(({ file }) => file))
+    let loose = 0
+    for (const { _id, contentType } of await ctx.db.system.query("_storage").order("desc").take(500)) {
+      if (contentType !== "image/jpeg" || photos.has(_id)) continue
+      if (await ctx.db.query("versions").withIndex("by_screenshot", (q) => q.eq("screenshot", _id)).first() === null) loose++
+    }
+    return loose
+  }
+})
+
+/** The last few jobs of one kind that still wait for their moment, the newest first. */
+export const planned = internalQuery({
+  args: { name: v.string() },
+  returns: v.array(v.object({ at: v.number(), args: v.any() })),
+  handler: async (ctx, { name }) =>
+    (await ctx.db.system.query("_scheduled_functions").order("desc").take(400)).filter((job) => job.state.kind === "pending" && job.name.endsWith(name)).slice(0, 40)
+      .map((job) => ({ at: job.scheduledTime, args: job.args[0] }))
 })
