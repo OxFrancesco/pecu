@@ -6,16 +6,20 @@ import { hash, LIFE, NEVER, newSlug, TRASH } from "./lib"
 import { limits } from "./limits"
 
 export const plant = internalMutation({
-  args: { title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()) },
+  args: {
+    title: v.string(), js: v.string(), css: v.string(), art: v.optional(v.string()), key: v.optional(v.string()),
+    // For one that will be changed: what it was made for, and its code.
+    request: v.optional(v.string()), source: v.optional(v.string())
+  },
   returns: v.object({ slug: v.string() }),
-  handler: async (ctx, { title, js, css, art, key }) => {
+  handler: async (ctx, { title, js, css, art, key, request = title, source = "" }) => {
     const slug = newSlug()
     // With a device's key it is that device's app, guarded as every new one is.
     const appId = await ctx.db.insert("apps", {
-      slug, title, request: title, ownerHash: key === undefined ? "e2e" : await hash(key), status: "ready", step: null, current: null, version: 1,
+      slug, title, request, ownerHash: key === undefined ? "e2e" : await hash(key), status: "ready", step: null, current: null, version: 1,
       expiresAt: Date.now() + LIFE, ...(key === undefined ? {} : { guarded: true }), ...(art === undefined ? {} : { art })
     })
-    const current = await ctx.db.insert("versions", { appId, number: 1, source: "", js, css, screenshot: null })
+    const current = await ctx.db.insert("versions", { appId, number: 1, source, js, css, screenshot: null })
     await ctx.db.patch(appId, { current })
     await ctx.db.insert("counts", { appId, rows: 0, members: 0 })
     return { slug }
@@ -254,5 +258,32 @@ export const sweepNow = internalMutation({
     const photos = () => ctx.db.query("photos").withIndex("by_app", (q) => q.eq("appId", app._id)).take(200)
     for (const { _id } of await photos()) await ctx.runMutation(internal.photos.sweep, { id: _id })
     return (await photos()).length
+  }
+})
+
+/** What came of the last thing a device asked of an app, for scripts/compare.ts. It reads the same whatever made the app. */
+export const measured = internalQuery({
+  args: { slug: v.string(), key: v.string() },
+  returns: v.union(v.null(), v.object({
+    /** From asking to the new version, or null while there is none. */
+    seconds: v.union(v.number(), v.null()),
+    /** In dollars, everything this device has used. */
+    cost: v.number(),
+    /** The cost of the last build is in. */
+    charged: v.boolean(),
+    title: v.string(), source: v.string(), picture: v.union(v.string(), v.null())
+  })),
+  handler: async (ctx, { slug, key }) => {
+    const app = await ctx.db.query("apps").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()
+    if (app === null) return null
+    const who = await hash(key)
+    const used = await ctx.db.query("credits").withIndex("by_who", (q) => q.eq("who", who)).unique()
+    const change = await ctx.db.query("changes").withIndex("by_app", (q) => q.eq("appId", app._id)).order("desc").first()
+    const version = app.current === null ? null : await ctx.db.get(app.current)
+    const took = version === null ? -1 : version._creationTime - (change ?? app)._creationTime
+    return {
+      seconds: took > 0 ? took / 1000 : null, cost: (used?.used ?? 0) / 100, charged: used !== null && used.running.length === 0,
+      title: app.title, source: version?.source ?? "", picture: version === null || version.screenshot === null ? null : await ctx.storage.getUrl(version.screenshot)
+    }
   }
 })

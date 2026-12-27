@@ -2,6 +2,7 @@
 # The whole site on this machine, on Convex's own local backend: bash scripts/local.sh [test ...]
 # It needs no account and uses none of the plan's limits, so this is where the browser tests belong. Without names it stays up at
 # http://localhost:3211. Games between phones, writing apps, emails and paying need the services behind them, which aren't here.
+# With `-- <command>` only the backend runs, for as long as that command does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CONVEX_AGENT_MODE=anonymous SITE=http://localhost:3211
@@ -17,7 +18,7 @@ mkdir -p test-output
 node_modules/.bin/convex dev --once --typecheck disable 2>&1 | tail -1
 # In a group of its own: Convex's tool leaves the database it started running, and that would be in the way of the next time.
 set -m
-node_modules/.bin/convex dev --typecheck disable --tail-logs disable > test-output/local-backend.txt 2>&1 &
+node_modules/.bin/convex dev --typecheck disable --tail-logs "${TAIL_LOGS:-disable}" > test-output/local-backend.txt 2>&1 &
 backend=$!
 set +m
 stop() {
@@ -33,6 +34,9 @@ node_modules/.bin/convex env set PASSKEY_DOMAIN localhost > /dev/null
 node_modules/.bin/convex env set PECU_EDGE_SECRET "local-$RANDOM$RANDOM$RANDOM" > /dev/null
 node_modules/.bin/convex env set PECU_EDGE_URL http://localhost:9 > /dev/null
 set -a; . ./.env.local; set +a
+if [ "${1:-}" = -- ]; then
+  shift; code=0; "$@" || code=$?; exit $code
+fi
 node_modules/.bin/vite build 2>&1 | grep -E "built|rror" || true
 node_modules/.bin/static-hosting upload 2>&1 | grep -E "complete|rror" || true
 [ -s test-output/bill.json ] || bun scripts/pack-sample.ts

@@ -8,3 +8,4 @@ public/runtime
 shared/example.gen.ts
 test-output
 .local
+compare/**/*.jpg
