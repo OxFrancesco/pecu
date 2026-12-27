@@ -4,9 +4,9 @@ import { Option, Schema } from "effect"
 // nothing they ask is taken as it comes: whatever doesn't fit here is never done.
 
 /** Someone's own account at another company, which they connect themselves. */
-export const ACCOUNT_APPS = ["googlecalendar", "googledrive", "splitwise"] as const
+export const ACCOUNT_APPS = ["googlecalendar", "googledrive"] as const
 export type AccountApp = typeof ACCOUNT_APPS[number]
-export const ACCOUNT_NAMES: Record<AccountApp, string> = { googlecalendar: "Google Calendar", googledrive: "Google Drive", splitwise: "Splitwise" }
+export const ACCOUNT_NAMES: Record<AccountApp, string> = { googlecalendar: "Google Calendar", googledrive: "Google Drive" }
 
 export const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 export const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -17,15 +17,11 @@ const day = Schema.String.check(Schema.isPattern(DAY))
 const time = Schema.String.check(Schema.isPattern(TIME))
 const orNone = Schema.Union([Schema.Literal(""), time])
 
-/** Everyone who had a part in a bill, in cents. */
-const Share = Schema.Struct({ person: text(80), name: said(60), cents: Schema.Number })
-
 /** What someone has to agree to first, on a panel of Pecu's own. */
 export const Ask = Schema.Union([
   /** `time` is "" for a whole day. */
   Schema.TaggedStruct("calendar", { title: said(120), day, time: orNone, minutes: Schema.Number, place: text(200), notes: text(500) }),
   Schema.TaggedStruct("busy", { from: day, to: day }),
-  Schema.TaggedStruct("splitwise", { title: said(120), currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)), paidBy: text(80), shares: Schema.Array(Share) }),
   Schema.TaggedStruct("album", { title: said(120), photos: Schema.Array(text(80)) }),
   Schema.TaggedStruct("remind", { text: said(140), day, time }),
   Schema.TaggedStruct("place", { id: text(200), name: said(120), address: text(200) }),
@@ -37,7 +33,7 @@ export type AskOf<Kind extends Ask["_tag"]> = Extract<Ask, { readonly _tag: Kind
 
 /** The account something needs, or null when it needs none. */
 export const accountFor = (ask: Ask): AccountApp | null =>
-  ask._tag === "calendar" || ask._tag === "busy" ? "googlecalendar" : ask._tag === "album" || ask._tag === "sheet" ? "googledrive" : ask._tag === "splitwise" ? "splitwise" : null
+  ask._tag === "calendar" || ask._tag === "busy" ? "googlecalendar" : ask._tag === "album" || ask._tag === "sheet" ? "googledrive" : null
 
 export const MOST_PHOTOS = 40
 export const MOST_MINUTES = 14 * 24 * 60
@@ -60,10 +56,6 @@ export const readAsk = (what: unknown, input: unknown): Ask | null => {
     case "busy": return isReal(ask.from) && isReal(ask.to) && ask.to >= ask.from && daysBetween(ask.from, ask.to) < MOST_DAYS ? ask : null
     case "remind": return isReal(ask.day) ? ask : null
     case "album": return ask.photos.length > 0 ? { ...ask, photos: [...new Set(ask.photos)].slice(0, MOST_PHOTOS) } : null
-    case "splitwise": {
-      const shares = ask.shares.filter((share) => share.cents > 0)
-      return shares.length > 0 && shares.length <= 50 && shares.every((share) => Number.isSafeInteger(share.cents) && share.cents < 1e9) ? { ...ask, shares } : null
-    }
     default: return ask
   }
 }

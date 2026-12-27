@@ -4,7 +4,7 @@ import type { AccountApp } from "../shared/ask"
 import { sorry } from "./lib"
 import { report } from "./report"
 
-// Composio holds the keys to people's Google and Splitwise accounts and passes our requests on with them. Pecu never sees a key: it
+// Composio holds the keys to people's Google accounts and passes our requests on with them. Pecu never sees a key: it
 // knows only Composio's name for a connection. Each connection may do as little as possible: events in a calendar, and only the
 // files Pecu itself made in a Drive.
 
@@ -20,13 +20,12 @@ const headers = () => {
 /** Composio's name for how people sign in to each, made once with `scripts/composio-setup.ts`. */
 const setups = (): Record<AccountApp, string | undefined> => ({
   googlecalendar: process.env.COMPOSIO_CALENDAR,
-  googledrive: process.env.COMPOSIO_DRIVE,
-  splitwise: process.env.COMPOSIO_SPLITWISE
+  googledrive: process.env.COMPOSIO_DRIVE
 })
 
 /**
- * It didn't work. `status` is what was answered, or 0 when nothing was: then it may still have been done. `theirs`: Google or
- * Splitwise said it, and not Composio.
+ * It didn't work. `status` is what was answered, or 0 when nothing was: then it may still have been done. `theirs`: Google
+ * said it, and not Composio.
  */
 export class Failed extends Error {
   constructor(readonly status: number, readonly theirs = false) {
@@ -90,7 +89,7 @@ export interface Holder {
   readonly user: string
 }
 
-/** The connection no longer opens anything: they took it back at Google or Splitwise. */
+/** The connection no longer opens anything: they took it back at Google. */
 export class Lost extends Error {}
 
 /** One request to someone's own account. */

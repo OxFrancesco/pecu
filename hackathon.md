@@ -18,7 +18,7 @@
 ## Partner evidence
 
 - **Convex:** schema, live rooms, signed tickets and saved results for live games, model-driven playtesting, auth, billing, build jobs, scheduled deletion, file storage and hosting (`convex/schema.ts`, `convex/room.ts`, `convex/playtest.ts`, `convex/auth.ts`, `convex/billing.ts`, `convex/apps.ts`, `convex/build.ts`, `convex/convex.config.ts`)
-- **Composio:** people connect Google Calendar, Google Drive and Splitwise once and use them from any app, after they say yes on Pecu's own panel. Apps add events, read busy times, save photo albums, fill a live Google Sheet and send a bill to a Splitwise group (`convex/composio.ts`, `convex/connections.ts`, `convex/doing.ts`, `convex/sheets.ts`, `src/parts/AskSheet.ts`)
+- **Composio:** people connect Google Calendar and Google Drive once and use them from any app, after they say yes on Pecu's own panel. Apps add events, read busy times, save photo albums and fill a live Google Sheet (`convex/composio.ts`, `convex/connections.ts`, `convex/doing.ts`, `convex/sheets.ts`, `src/parts/AskSheet.ts`)
 - **Firecrawl:** reads a page someone pasted the link of, and DeepSeek Flash picks out what the app asked for, such as the ingredients of a recipe (`convex/links.ts`, `runtime/asks.ts`)
 - **Photon:** text a request and get the link back, and reminders on WhatsApp, through the Photon component and its signed webhook (`convex/photon.ts`, `convex/texting.ts`, `convex/http.ts`)
 - **Sentry:** crashes from the site, the generated apps and the build jobs (`src/main.ts`, `src/RunApp.ts`, `convex/report.ts`)
@@ -134,7 +134,7 @@ Apps can now ask Pecu for things they can't do inside their sandbox
 (`runtime/asks.ts`, `src/RunApp.ts`). They read a pasted link through Firecrawl,
 search Google Maps through Context.dev, and take photos, which the phone shrinks before Convex
 stores them (`convex/links.ts`, `runtime/photos.ts`, `convex/photos.ts`). People
-connect Google Calendar, Google Drive and Splitwise through Composio
+connect Google Calendar and Google Drive through Composio
 (`convex/connections.ts`). Pecu shows what will happen on its own panel, and
 nothing happens until the person presses the button (`src/parts/AskSheet.ts`,
 `convex/doing.ts`). An app's maker can have its data fill a Google Sheet

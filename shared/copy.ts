@@ -126,7 +126,6 @@ export const COPY = {
       text: "Ask for them when you describe your app. Nothing happens in your accounts until you press the button.",
       list: [
         { mark: "googlecalendar", name: "Google Calendar", does: "Add the date, or find an evening when everyone is free." },
-        { mark: "splitwise", name: "Splitwise", does: "Send the finished bill to your group." },
         { mark: "googlemaps", name: "Google Maps", does: "Search for a place and get directions." },
         { mark: "whatsapp", name: "WhatsApp or email", does: "Get a reminder when it's time." },
         { mark: "googledrive", name: "Google Drive", does: "Save everyone's photos as an album." },
@@ -245,7 +244,6 @@ export const COPY = {
     title: "Connections",
     /** Google's own page says this name, so nobody should wonder whose it is. */
     through: "Google will ask about Composio, the service Pecu signs you in with.",
-    throughOther: "You sign in through a service called Composio.",
     connect: (name: string) => `Connect ${name}`,
     opening: (name: string) => `Opening ${name}`,
     remove: "Remove",
@@ -253,8 +251,7 @@ export const COPY = {
     connected: "Connected",
     may: {
       googlecalendar: "This lets Pecu see and edit your events. It adds only what you agree to.",
-      googledrive: "Pecu sees only the files it makes there.",
-      splitwise: "This lets Pecu see your groups and add expenses. It adds only what you agree to."
+      googledrive: "Pecu sees only the files it makes there."
     },
     isOn: (name: string) => `${name} is connected`,
     closeTab: "You can close this tab.",
@@ -278,7 +275,6 @@ export const COPY = {
     calendar: { title: "Add to your calendar", button: "Add to Google Calendar", done: "Added to your calendar", allDay: "All day" },
     busy: { title: "Share when you're busy", button: "Share my busy times", note: "The app gets the times but not what they're for. Everyone in it may see them.", done: "Shared your busy times" },
     album: { title: "Save the album", button: "Save to Google Drive", photos: (count: number) => count === 1 ? "1 photo" : `${count} photos`, done: (saved: number, missed: number) => missed === 0 ? "Saved to Google Drive" : `Saved ${saved} photos. ${missed} didn't go through.`, open: "Open the folder" },
-    splitwise: { title: "Send to Splitwise", button: "Send it", group: "Group", pick: "Pick someone", who: "Who's who", paid: "Who paid", unsure: "Splitwise didn't answer. Look there before you send it again.", noGroups: "You have no groups on Splitwise. Make one there first.", loading: "Looking up your groups", done: "Sent to Splitwise" },
     place: { title: "How to get there", way: "Directions", map: "Open in Google Maps" },
     sheet: { title: "Fill a Google Sheet", row: "Google Sheet", button: "Make the sheet", note: "What people add shows up in it within a minute.", done: "The sheet is ready", open: "Open", openLong: "Open the sheet", stop: "Stop", start: "Set up", stopped: "Stopped", again: "Start again" }
   },

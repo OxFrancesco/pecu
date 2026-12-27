@@ -8,7 +8,7 @@ export const buildStep = v.union(v.literal("writing"), v.literal("testing"), v.l
 export const side = v.union(v.literal("mine"), v.literal("theirs"))
 
 /** Accounts elsewhere that people connect: shared/ask.ts. */
-export const accountApp = v.union(v.literal("googlecalendar"), v.literal("googledrive"), v.literal("splitwise"))
+export const accountApp = v.union(v.literal("googlecalendar"), v.literal("googledrive"))
 
 export default defineSchema({
   /** Someone who signed in, with a passkey or a link by email. Convex Auth keeps those; this keeps their plan. */

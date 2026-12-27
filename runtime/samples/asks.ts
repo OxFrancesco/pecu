@@ -1,5 +1,5 @@
 // Everything an app can ask Pecu for, on one page: bun scripts/try.ts runtime/samples/asks.ts, and planted by e2e/connections.ts
-import { addToCalendar, Button, Busy, findPlaces, Html, Icon, LinkPage, List, Me, openPlace, Page, PhotoButton, PhotoGrid, Place, readLink, remindMe, Row, savePhotos, Schema, Section, sendToSplitwise, table, TextField, Top, UiSchema, whenBusy } from "pecu"
+import { addToCalendar, Button, Busy, findPlaces, Html, Icon, LinkPage, List, Me, openPlace, Page, PhotoButton, PhotoGrid, Place, readLink, remindMe, Row, savePhotos, Schema, Section, table, TextField, Top, UiSchema, whenBusy } from "pecu"
 
 const Photos = table("photos", { photo: Schema.String })
 const Shopping = table("shopping", { name: Schema.String })
@@ -21,7 +21,6 @@ const Msg = UiSchema.TaggedEnum({
   ClosedBusy: {},
   ClickedRemind: {},
   ClickedRemindLater: {},
-  ClickedSplitwise: {},
   ClickedAlbum: {}
 })
 
@@ -58,22 +57,18 @@ export default Html.component({
     FoundBusy: ($, { busy }) => $.evolve({ asking: false }).run(Busies.put(Me.of($.queries.me).id, { personId: Me.of($.queries.me).id, blocks: busy.length })),
     ClickedRemind: ($) => $.evolve({}).run(remindMe({ text: "Padel tonight, bring balls", ...soon() })),
     ClickedRemindLater: ($) => $.evolve({}).run(remindMe({ text: "Pay Ada back for dinner", day: day(5), time: "18:00" })),
-    ClickedSplitwise: ($) => {
-      const me = Me.of($.queries.me)
-      return $.evolve({}).run(sendToSplitwise({ title: "Dinner at Enzo", paidBy: me.id, shares: [{ person: me.id, name: me.name, amount: 21.5 }, { person: "grace", name: "Grace", amount: 18.25 }] }))
-    },
     ClickedAlbum: ($) => $.evolve({}).run(savePhotos({ title: "Padel night", photos: Photos.rows($.queries.photos).map((row) => row.photo) }))
   },
   view: (h, model) => {
     const photos = Photos.rows(h.queries.photos)
     const shopping = Shopping.rows(h.queries.shopping)
-    const act = (label: string, icon: "calendar" | "bell" | "money" | "clock" | "save" | "pin" | "link", message: typeof Msg.Type) => Button(h, { variant: "secondary", onPress: message }).children(Icon(h, { name: icon, className: "size-4.5" }), label)
+    const act = (label: string, icon: "calendar" | "bell" | "clock" | "save" | "pin" | "link", message: typeof Msg.Type) => Button(h, { variant: "secondary", onPress: message }).children(Icon(h, { name: icon, className: "size-4.5" }), label)
     return Page(h, {
       children: [
         Top(h, { art: "tennis", value: "Fri 19:30", label: model.added ? "is in your calendar" : "is the next match" }),
         h.div.class("grid grid-cols-2 gap-2").children(
           act("Add to calendar", "calendar", Msg.ClickedCalendar()), act(model.asking ? "Asking you" : "Share busy times", "clock", Msg.ClickedBusy()), act("Remind me", "bell", Msg.ClickedRemind()),
-          act("Remind me later", "bell", Msg.ClickedRemindLater()), act("Send to Splitwise", "money", Msg.ClickedSplitwise()), act("Find a place", "pin", Msg.ClickedFind())
+          act("Remind me later", "bell", Msg.ClickedRemindLater()), act("Find a place", "pin", Msg.ClickedFind())
         ),
         model.why !== "" && h.p.attr("role", "alert").class("text-sm text-destructive-text").children(model.why),
         model.places.length > 0 && List(h, { label: "Places", children: model.places.map((place) => Row(h, { key: place.id, title: place.name, detail: place.address, onPress: Msg.ClickedPlace({ place }) })) }),

@@ -1,6 +1,6 @@
 // What apps ask Pecu for, on two phones: accounts, a calendar, photos, links, places, a bill, reminders and a live sheet.
 //   bash scripts/local.sh connections
-// Composio, Google, Splitwise, Firecrawl, Context.dev and the model are stand-ins that note what they were asked. The site and the backend are real.
+// Composio, Google, Firecrawl, Context.dev and the model are stand-ins that note what they were asked. The site and the backend are real.
 import { mkdir } from "node:fs/promises"
 import type { Page } from "playwright-core"
 import { SAMPLE_PHOTO } from "../builder/answers.ts"
@@ -53,12 +53,6 @@ const GOOGLE = (one: Asked): { status: number; data: unknown } => {
   }
   if (pathname.endsWith("/drive/v3/files")) return { status: 200, data: { id: `file-${asked.length}`, webViewLink: "https://drive.google.com/drive/folders/folder-1" } }
   if (pathname.startsWith("/upload/")) return { status: 200, data: { id: "x" } }
-  if (pathname.endsWith("/get_current_user")) return { status: 200, data: { user: { id: 11, first_name: "Ada", last_name: "Lovelace" } } }
-  if (pathname.endsWith("/get_groups")) {
-    const people = [{ id: 11, first_name: "Ada", last_name: "Lovelace" }, { id: 12, first_name: "Grace", last_name: "Hopper" }, { id: 13, first_name: "Lin", last_name: null }]
-    return { status: 200, data: { groups: [{ id: 0, name: "Non-group", members: people }, { id: 7, name: "Padel people", members: people }, { id: 8, name: "Flat", members: people.slice(0, 1).concat(people.slice(2)) }] } }
-  }
-  if (pathname.endsWith("/create_expense")) return { status: 200, data: { expenses: [{ id: 1 }], errors: {} } }
   return { status: 404, data: null }
 }
 const server = Bun.serve({
@@ -114,7 +108,7 @@ const server = Bun.serve({
 })
 
 const env = {
-  COMPOSIO_HOST: "http://localhost:4478", COMPOSIO_API_KEY: "test", COMPOSIO_CALENDAR: "ac_calendar", COMPOSIO_DRIVE: "ac_drive", COMPOSIO_SPLITWISE: "ac_splitwise",
+  COMPOSIO_HOST: "http://localhost:4478", COMPOSIO_API_KEY: "test", COMPOSIO_CALENDAR: "ac_calendar", COMPOSIO_DRIVE: "ac_drive",
   FIRECRAWL_HOST: "http://localhost:4478", FIRECRAWL_API_KEY: "test", CONTEXT_DEV_HOST: "http://localhost:4478", CONTEXT_DEV_API_KEY: "test",
   PECU_MODEL_HOST: "http://localhost:4478", OPENROUTER_API_KEY: "test", PECU_SHEET_WAIT: "2000"
 }
@@ -181,7 +175,7 @@ try {
   if (process.argv[2] === "again") {
     await page.goto(`${site}/settings`)
     for (let time = 0; time < 8; time++) {
-      const name = ["Google Calendar", "Google Drive", "Splitwise"][time % 3]!
+      const name = ["Google Calendar", "Google Drive"][time % 2]!
       const on = page.getByRole("button", { name: COPY.connect.connect(name) })
       if (!await on.waitFor({ timeout: 3000 }).then(() => true, () => false)) await page.getByRole("button", { name: COPY.connect.removeOf(name) }).tap()
       await on.waitFor()
@@ -268,22 +262,6 @@ try {
   check("with both photos in one folder", uploads.length === 2 && uploads.every((one) => one.file.startsWith("http")) && asked.filter((one) => one.body?.parents !== undefined).length === 2)
   await panel(page).getByRole("button", { name: "Close" }).tap()
   await page.waitForTimeout(700)
-
-  // A bill.
-  await press(page, "Send to Splitwise")
-  await connect(page, "Splitwise")
-  const send = panel(page).getByRole("button", { name: COPY.connect.splitwise.button })
-  await send.waitFor({ timeout: 10_000 })
-  await dark(page, "8-splitwise")
-  check("it knows who is who", await panel(page).getByLabel(/^Grace/).inputValue() === "12" && await panel(page).getByLabel(/^Ada/).inputValue() === "11")
-  await panel(page).getByLabel(COPY.connect.splitwise.group).selectOption("8")
-  check("someone who isn't in a group has to be picked first", await send.isDisabled())
-  await panel(page).getByLabel(COPY.connect.splitwise.group).selectOption("7")
-  await send.tap()
-  await sees("the bill is sent", page, COPY.connect.splitwise.done)
-  const bill = asked.find((one) => one.url.endsWith("/create_expense"))?.body
-  check("and adds up", bill?.cost === "39.75" && bill.group_id === 7 && bill.users__0__paid_share === "39.75" && bill.users__0__owed_share === "21.50" && bill.users__1__owed_share === "18.25" && bill.users__1__paid_share === "0.00", JSON.stringify(bill))
-  await page.waitForTimeout(600)
 
   // A reminder by email.
   await press(page, "Remind me later")

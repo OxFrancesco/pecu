@@ -12,7 +12,6 @@ import { sorry } from "./lib"
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 const DRIVE = "https://www.googleapis.com/drive/v3/files"
-const SPLITWISE = "https://secure.splitwise.com/api/v3.0"
 
 interface Seat extends Holder {
   readonly appId: Id<"apps">
@@ -146,58 +145,5 @@ export const album = action({
       if (saved === 0) throw sorry(COPY.connect.failed)
       return { url: String(folder.webViewLink ?? `https://drive.google.com/drive/folders/${folder.id}`), saved, missed: files.length - saved }
     })
-  }
-})
-
-const nameIn = (person: any) => [person?.first_name, person?.last_name].filter((part) => typeof part === "string" && part !== "").join(" ").slice(0, 80)
-
-/** Someone's groups at Splitwise with who is in them. */
-export const groups = action({
-  args: { slug: v.string(), key: v.string() },
-  returns: v.object({ me: v.string(), groups: v.array(v.object({ id: v.string(), name: v.string(), people: v.array(v.object({ id: v.string(), name: v.string() })) })) }),
-  handler: async (ctx, who) => {
-    const holder = await seat(ctx, who, "splitwise", 2)
-    const [me, found] = await using(ctx, "splitwise", holder, () => Promise.all([must(holder, "GET", `${SPLITWISE}/get_current_user`), must(holder, "GET", `${SPLITWISE}/get_groups`)]))
-    return {
-      me: String(me?.user?.id ?? ""),
-      // Group 0 is what isn't in any group.
-      groups: [found?.groups ?? []].flat().filter((group: any) => Number(group?.id) > 0 && [group.members ?? []].flat().length > 1).slice(0, 50).map((group: any) => ({
-        id: String(group.id), name: String(group.name ?? "").slice(0, 80),
-        people: [group.members].flat().slice(0, 60).map((person: any) => ({ id: String(person.id), name: nameIn(person) }))
-      }))
-    }
-  }
-})
-
-const money = (cents: number) => (cents / 100).toFixed(2)
-
-export const splitwise = action({
-  args: {
-    slug: v.string(), key: v.string(), group: v.string(), title: v.string(), currency: v.string(), paidBy: v.string(),
-    /** By their ids at Splitwise. */
-    shares: v.array(v.object({ person: v.string(), cents: v.number() }))
-  },
-  returns: v.null(),
-  handler: async (ctx, { slug, key, group, title, currency, paidBy, shares }): Promise<null> => {
-    const ask = readAsk("splitwise", { title, currency, paidBy, shares: shares.map((share) => ({ ...share, name: "x" })) })
-    if (ask?._tag !== "splitwise" || ![group, paidBy, ...shares.map(({ person }) => person)].every((id) => /^\d{1,20}$/.test(id))) throw sorry(COPY.connect.failed)
-    const holder = await seat(ctx, { slug, key }, "splitwise", 1)
-    // Two people here can be one there.
-    const owed = new Map<string, number>([[paidBy, 0]])
-    for (const { person, cents } of ask.shares) owed.set(person, (owed.get(person) ?? 0) + cents)
-    const cost = [...owed.values()].reduce((sum, cents) => sum + cents, 0)
-    const body: Record<string, unknown> = { cost: money(cost), description: ask.title, currency_code: ask.currency, group_id: Number(group), split_equally: false }
-    ;[...owed].forEach(([person, cents], at) => {
-      body[`users__${at}__user_id`] = Number(person)
-      body[`users__${at}__paid_share`] = money(person === paidBy ? cost : 0)
-      body[`users__${at}__owed_share`] = money(cents)
-    })
-    const answer = await using(ctx, "splitwise", holder, () => must(holder, "POST", `${SPLITWISE}/create_expense`, { json: body }).catch((error: unknown) => {
-      // It may be there all the same, and a second try would make a second bill.
-      throw error instanceof Failed && (error.status === 0 || error.status >= 500) ? sorry(COPY.connect.splitwise.unsure) : error
-    }))
-    // Splitwise says 200 and then what was wrong.
-    if (Object.keys(answer?.errors ?? {}).length > 0) throw sorry(COPY.connect.failed)
-    return null
   }
 })

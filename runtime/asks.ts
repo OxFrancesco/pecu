@@ -45,18 +45,6 @@ export const addToCalendar = <M = never>(event: {
 export const whenBusy = <D, C>(days: { readonly from: string; readonly to: string }, to: { readonly done: (busy: ReadonlyArray<Busy>) => D; readonly closed: C }) =>
   Command.map(Ask.make({ what: "busy", input: { from: days.from, to: days.to } }), (answer: Bridge.Answer): D | C => answer.ok ? to.done(answer.value as ReadonlyArray<Busy>) : to.closed)
 
-/** Puts a bill in a Splitwise group of whoever pressed. `paidBy` and each `person` are people's ids here. */
-export const sendToSplitwise = <M = never>(bill: {
-  readonly title: string
-  readonly currency?: string | undefined
-  readonly paidBy: string
-  readonly shares: ReadonlyArray<{ readonly person: string; readonly name: string; readonly amount: number }>
-}, done?: M) =>
-  agree("splitwise", {
-    title: tidy(bill.title, 120), currency: (bill.currency ?? "EUR").toUpperCase(), paidBy: bill.paidBy,
-    shares: bill.shares.map((share) => ({ person: share.person, name: tidy(share.name, 60), cents: Math.round((Number.isFinite(share.amount) ? share.amount : 0) * 100) }))
-  }, done)
-
 /** Saves photos from the app as an album in the Google Drive of whoever pressed. */
 export const savePhotos = <M = never>(album: { readonly title: string; readonly photos: ReadonlyArray<string> }, done?: M) =>
   agree("album", { title: tidy(album.title, 120), photos: album.photos }, done)

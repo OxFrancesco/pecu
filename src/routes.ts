@@ -9,7 +9,7 @@ export const AppRoute = Route.union({
   Plan: Route.make("/plan"),
   Settings: Route.make("/settings"),
   Room: Route.make("/a/:slug", { params: { slug: Schema.String } }),
-  /** Where people come back to from Google or Splitwise, and from the email about a reminder. */
+  /** Where people come back to from Google, and from the email about a reminder. */
   Connected: Route.make("/connected"),
   /** Where the link in a sign-in email goes. */
   Link: Route.make("/in"),

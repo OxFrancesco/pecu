@@ -54,7 +54,7 @@ export const start = action({
 })
 
 /**
- * Someone is back from Google or Splitwise. It counts only in the browser of the person who began it: a link like that can be sent to
+ * Someone is back from Google. It counts only in the browser of the person who began it: a link like that can be sent to
  * somebody else, whose account would then be connected for whoever sent it.
  */
 export const finish = action({
