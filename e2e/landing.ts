@@ -69,6 +69,12 @@ const reading = async () => {
     check("nothing on the page moves for it", await long() === whole, `${whole}, then ${await long()}`)
   }
   check("the last change leads back to the first bill", await rows() === first && first === "Pizza*,Pasta,Water", first)
+  const can = page.getByRole("list", { name: SAY.can.title })
+  check("it says what apps can do outside themselves, each with its picture", await can.getByRole("listitem").count() === SAY.can.list.length && await can.locator(".pass-small canvas").count() === SAY.can.list.length)
+  check("and not which services do it", !new RegExp(PARTNERS.map(({ name }) => name).join("|") + "|context", "i").test(await can.innerText()))
+  await can.evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }))
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: `${out}/can.png` })
   check("the source link goes to the code", await page.getByRole("link", { name: SAY.source, exact: true }).getAttribute("href") === SOURCE.link)
   await context.close()
 }
@@ -230,7 +236,7 @@ const calmly = async () => {
     await page.setViewportSize({ width, height: 800 })
     await page.waitForTimeout(200)
     // What is cut off at the edge doesn't make the page wider, so each part is measured too.
-    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .price, .bill, .landing-words, .landing-price, .landing-form, .landing-nav > a")].filter((one) => one.getBoundingClientRect().right > innerWidth - (one.matches(".landing-source") ? 0 : 8)).map((one) => one.className))
+    const out = await page.evaluate(() => [...document.querySelectorAll(".kept-row > span, .price, .bill, .landing-can > li, .landing-can p, .landing-words, .landing-price, .landing-form, .landing-nav > a")].filter((one) => one.getBoundingClientRect().right > innerWidth - (one.matches(".landing-source") ? 0 : 8)).map((one) => one.className))
     check(`nothing is wider than ${width}`, !await page.evaluate("document.documentElement.scrollWidth > innerWidth") && out.length === 0, out.join())
   }
   await context.close()

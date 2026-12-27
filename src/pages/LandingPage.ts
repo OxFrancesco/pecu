@@ -10,7 +10,7 @@ import { whatsappCode, whatsappLink } from "../../shared/whatsapp.ts"
 import { Backend } from "../Backend.ts"
 import { warmUp } from "../flight.ts"
 import { Seen, ShowHero, Walks } from "../hero.ts"
-import { GitHub, Logo, Partners } from "../parts.ts"
+import { GitHub, Logo, Partners, SmallPass } from "../parts.ts"
 import { ChangingBill } from "../parts/ChangingBill.ts"
 import { hasSession, keptApps } from "../device.ts"
 import { isOut, MyCredits, OutLine } from "../parts/credits.ts"
@@ -136,6 +136,16 @@ export const LandingPage = Html.component({
         h.div.class("landing-words").children(h.h2.children(SAY.change.title), h.p.children(SAY.change.text)),
         h.div.class("landing-picture").children(
           ChangingBill(h, { key: "one" })
+        )
+      ),
+      h.section.class("landing-row").children(
+        h.div.class("landing-words").children(h.h2.children(SAY.can.title), h.p.children(SAY.can.text)),
+        h.ul.attr("aria-label", SAY.can.title).class("landing-can").children(
+          SAY.can.list.map(({ art, does, name }) =>
+            h.li.key(name).class("group").children(
+              SmallPass(h, { art, phase: "ready" }),
+              h.div.children(h.h3.children(name), h.p.children(does))
+            ))
         )
       ),
       h.section.attrs({ id: "pricing", "aria-label": SAY.keep.label }).class("landing-keep").children(

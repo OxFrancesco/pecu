@@ -119,6 +119,20 @@ export const COPY = {
       shows: "In a loop, Pecu adds a 10% tip to the dinner bill, adds shared tiramisu, then removes both after Alex pays for them. Pizza stays ticked the whole time."
     },
     bill: { title: "Dinner bill", items: ["Pizza", "Pasta", "Water"] },
+    /** What apps can do outside themselves. Only that, and never which services Pecu does it with. */
+    can: {
+      title: "Works with your other apps",
+      text: "Say what you want when you describe your app. Nothing happens in your accounts until you press the button.",
+      list: [
+        { art: "spiral calendar", name: "Google Calendar", does: "Add the date, or find an evening when everyone is free." },
+        { art: "receipt", name: "Splitwise", does: "Send the finished bill to your group." },
+        { art: "world map", name: "Google Maps", does: "Search for a place and get directions." },
+        { art: "alarm clock", name: "WhatsApp and email", does: "Get a reminder when it's time." },
+        { art: "framed picture", name: "Google Drive", does: "Save everyone's photos as an album." },
+        { art: "clipboard", name: "Google Sheets", does: "See what people add in a live sheet." },
+        { art: "laptop", name: "Web pages", does: "Paste a recipe and get its shopping list." }
+      ]
+    },
     keep: {
       title: "Keep 3 apps for free",
       text: "Your first 3 apps have no end date, with no plan.",
