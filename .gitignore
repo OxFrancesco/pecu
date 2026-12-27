@@ -1,5 +1,6 @@
 .builds
 .convex
+.wrangler
 dist
 .env*
 !.env.example
