@@ -13,7 +13,7 @@ To make your own, choose "Split a bill" and press "Make it". After everyone pick
 
 ## How Pecu builds an app
 
-1. [Convex](convex/build.ts) starts a build. By default, DeepSeek Flash writes one TypeScript file using Effect UI and [Pecu's kit](runtime/pecu.ts). The [prompt](shared/guide.ts) includes the code for a [dinner bill](runtime/samples/bill.ts) and Pong.
+1. [Convex](convex/loop.ts) hands the build to a [Cloudflare Worker](loop/worker.ts). It runs on [Pi Durable](https://earendil.com/posts/pi-durable/), which saves each step, so a build that is interrupted continues from the last one. By default, DeepSeek Flash writes one TypeScript file using Effect UI and [Pecu's kit](runtime/pecu.ts). The [prompt](shared/guide.ts) includes the code for a [dinner bill](runtime/samples/bill.ts) and Pong.
 2. The [builder on InstaBox](builder/tryout.ts) checks imports and types. It uses Chromium to check phone and foldable layouts. It tries the app as two people, then checks what a late arrival sees. For games, it plays whole matches.
 3. A [model tests the app](convex/playtest.ts) by tapping, typing and dragging on both screens. Pecu asks the coding model to fix any problems and keeps the best working version it finds.
 4. The app runs in a [sandboxed frame](shared/frame.ts) with no direct network access. The [parent page](src/RunApp.ts) saves shared data in [Convex](convex/room.ts). A change replaces the code and leaves the data in place.
@@ -52,6 +52,10 @@ You can keep 3 apps free with no end date. Everyone gets [100 free credits a mon
 
 The limits of 6 and 10 include your 3 free apps. "Up to 6 apps" includes 500 credits a month, and "Up to 10 apps" includes 1,000. Each app above the plan limit costs $3.99 a month and adds 100 credits a month. Credits reset on the 1st of each month.
 
+## Brand kit
+
+[pecu.app/brandkit](https://pecu.app/brandkit) has the logos, profile pictures, banners, post images and profile texts, each for light and dark. [The script](scripts/brandkit.ts) draws the files from the [logo](shared/logo.ts) and the [sizes](shared/brandkit.ts). After changing either, run `bun run brandkit` and commit `public/brandkit`.
+
 ## Run locally
 
 Start in a fresh checkout with Bun, Node.js, Bash and curl. The tests also need GNU `timeout` and Chromium at `/usr/bin/chromium`. The [local script](scripts/local.sh) stops if `.env.local` points to a cloud deployment.
@@ -76,16 +80,17 @@ Stop the local server, then pass [test names](e2e/) to the same script. Omit the
 The `loop` test opens a Chromium window for its GPU check, so on a server without a display, run Xvfb and set `DISPLAY` first.
 
 ```sh
-bash scripts/local.sh landing home-extras face loop
+bash scripts/local.sh landing brandkit home-extras face loop
 bash scripts/local.sh sign-in free members deleted limits
 bash scripts/local.sh touch touch-edges:home touch-edges:room
 bash scripts/local.sh whatsapp
 bash scripts/local.sh connections
+bash scripts/local.sh loop-convex
 ```
 
 The [sign-in test](e2e/sign-in.ts) reads the email link from the local backend. The [WhatsApp test](e2e/whatsapp.ts) uses local stand-ins for Meta, Photon and the model. The [connections test](e2e/connections.ts) does the same for Composio, Google, Firecrawl and Context.dev. Look in `test-output/` for logs and screenshots.
 
-These checks run without a backend. They cover the builder, model retries, game logic and UI controls.
+These checks run without a backend. They cover the builder, model retries, game logic, UI controls and builds that are interrupted.
 
 ```sh
 bun run runtime
@@ -95,6 +100,7 @@ bun e2e/bad-reply.ts
 bun e2e/game.ts
 bun e2e/hostile-game.ts
 bun e2e/parts.ts
+bun e2e/loop-durable.ts
 ```
 
 ## Connect external services
@@ -117,6 +123,8 @@ In a second terminal, check that `VITE_CONVEX_URL` in `.env.local` points to the
 2. Prepare an InstaBox machine with Bun, Chromium and systemd. Put `PECU_BUILDER_SECRET` in the machine's `/data/home/.pecu-builder.env` and set the same value on Convex. The [builder](builder/server.ts) requires at least 32 characters.
 3. Copy [builder/setup.sh](builder/setup.sh) to the machine. Run `bash scripts/pack-builder.sh` in your checkout and pipe its output to `bash builder/setup.sh` on the machine. It unpacks the project, tries the sample bill and starts the service.
 4. Publish port `8787` on InstaBox. Set `INSTABOX_BUILDER_URL` on Convex to the published URL.
+5. Set `CONVEX_SITE` in [loop/wrangler.jsonc](loop/wrangler.jsonc) to your Convex site. Add the secrets listed there with `bunx wrangler secret put --config loop/wrangler.jsonc`, then deploy with `bunx wrangler deploy --config loop/wrangler.jsonc`.
+6. On Convex, set `PECU_LOOP_SECRET` to the Worker's value and `PECU_LOOP_URL` to the Worker's URL. Without `PECU_LOOP_URL`, new builds run [inside Convex](convex/build.ts) and don't survive an interruption.
 
 ### Optional integrations
 

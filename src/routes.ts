@@ -9,6 +9,8 @@ export const AppRoute = Route.union({
   Plan: Route.make("/plan"),
   Settings: Route.make("/settings"),
   Room: Route.make("/a/:slug", { params: { slug: Schema.String } }),
+  /** Logos, banners and words for whoever writes about Pecu. */
+  BrandKit: Route.make("/brandkit"),
   /** Where people come back to from Google, and from the email about a reminder. */
   Connected: Route.make("/connected"),
   /** Where the link in a sign-in email goes. */
