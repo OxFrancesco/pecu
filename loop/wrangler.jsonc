@@ -1,0 +1,19 @@
+{
+  // Makes the apps: one Durable Object for each version of an app. Its own worker, so the site's front never depends on Pi, whose
+  // releases still break things. Deploy: bun run runtime && CLOUDFLARE_ACCOUNT_ID=... bunx wrangler deploy --config loop/wrangler.jsonc
+  "name": "pecu-loop",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Convex calls it on its workers.dev address. Without the secret everything but /health is a 404.
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "LOOP", "class_name": "Loop" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Loop"] }],
+  // Secrets: PECU_LOOP_SECRET, PECU_BUILDER_SECRET, INSTABOX_BUILDER_URL, OPENROUTER_API_KEY and SENTRY_DSN, the last four as Convex has
+  // them. PECU_MODEL and PECU_THINKING pick another model.
+  "vars": {
+    "CONVEX_SITE": "https://decisive-stoat-889.convex.site",
+    "PECU_ENV": "production"
+  }
+}
