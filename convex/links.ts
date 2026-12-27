@@ -34,7 +34,8 @@ const FOUND = {
   required: ["list"]
 }
 
-const short = (value: unknown, most: number) => (typeof value === "string" ? value : "").replaceAll(/\s+/g, " ").trim().slice(0, most)
+// The cut may go through the middle of an emoji, and half of one has no place in an address.
+const short = (value: unknown, most: number) => (typeof value === "string" ? value : "").replaceAll(/\s+/g, " ").trim().slice(0, most).replaceAll(/\p{Cs}/gu, "")
 
 export const read = action({
   args: { slug: v.string(), key: v.string(), url: v.string(), find: v.string() },
@@ -82,21 +83,23 @@ const onMaps = async (text: string): Promise<ReadonlyArray<{ readonly id: string
     headers: { authorization: `Bearer ${process.env.CONTEXT_DEV_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
       url: `https://www.google.com/maps/search/${encodeURIComponent(text)}/`,
-      formats: { parse: true }, parseParams: { type: "prebuilt", parser: "google-maps" }
+      formats: { parse: true }, parseParams: { type: "prebuilt", parser: "google-maps" }, timeoutOpts: { milliseconds: 30_000 }
     }),
     signal: AbortSignal.timeout(40_000)
   }).catch(() => null)
   const found: any = answer?.ok === true ? await answer.json().then((said: any) => said?.parsed, () => null) : null
   if (found?.success !== true || !Array.isArray(found.data?.results)) {
-    await report("ContextFailed", { where: "places", status: String(answer?.status ?? "no answer") })
+    await report("ContextFailed", { where: "places", status: String(answer?.status ?? "no answer"), code: String(found?.error_code ?? "") })
     throw sorry(COPY.connect.noPlaces)
   }
   return found.data.results.flatMap((place: any) => {
     const name = short(place?.name, 120)
     if (typeof place?.place_id !== "string" || name === "" || place.open_status === "PERMANENTLY_CLOSED") return []
-    // The address starts with the name of the place.
+    // The address starts with the name, which is on the row already. For a square or a house the name is the street, and that stays.
     const address = short(place.address, 330)
-    return [{ id: place.place_id, name, address: (address.startsWith(`${name}, `) ? address.slice(name.length + 2) : address).slice(0, 200) }]
+    const street = short(place.street_addr, 200)
+    const twice = street !== "" && street !== name && address.startsWith(`${name}, `)
+    return [{ id: place.place_id, name, address: short(twice ? address.slice(name.length + 2) : address, 200) }]
   }).slice(0, 8)
 }
 

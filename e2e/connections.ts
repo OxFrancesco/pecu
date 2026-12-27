@@ -95,9 +95,10 @@ const server = Bun.serve({
       const { parseParams, url: page } = await request.json() as any
       searched.push(decodeURIComponent(page))
       return Response.json({ parsed: { success: parseParams.parser === "google-maps", data: { results: [
-        { place_id: "p1", name: "Da Enzo al 29", address: "Da Enzo al 29, Via dei Vascellari, 29, 00153 Roma RM, Italy", open_status: null },
+        { place_id: "p1", name: "Da Enzo al 29", street_addr: "Via dei Vascellari, 29", address: "Da Enzo al 29, Via dei Vascellari, 29, 00153 Roma RM, Italy", open_status: null },
         { place_id: "p2", name: "Closed long ago", address: "Closed long ago, Nowhere", open_status: "PERMANENTLY_CLOSED" },
-        { place_id: "p3", name: "Ai Marmi", address: "Ai Marmi, Viale di Trastevere, 53, 00153 Roma RM, Italy", open_status: null }
+        { place_id: "p3", name: "Ai Marmi", street_addr: "Viale di Trastevere, 53", address: "Ai Marmi, Viale di Trastevere, 53, 00153 Roma RM, Italy", open_status: null },
+        { place_id: "p4", name: "Piazza Navona", street_addr: "Piazza Navona", address: "Piazza Navona, 00186 Roma RM, Italy", open_status: null }
       ] } } })
     }
     if (path === "/v2/scrape") {
@@ -242,6 +243,7 @@ try {
   await appOf(page).getByText("Da Enzo al 29").waitFor({ timeout: 10_000 })
   check("the search is for what was typed, in the town asked for", searched.at(-1) === "https://www.google.com/maps/search/trattoria Trastevere/", searched.at(-1))
   check("its address doesn't say the name again", await appOf(page).getByText("Via dei Vascellari, 29, 00153 Roma RM, Italy", { exact: true }).count() === 1)
+  check("a square keeps its own name in the address", await appOf(page).getByText("Piazza Navona, 00186 Roma RM, Italy", { exact: true }).count() === 1)
   check("a place that closed for good isn't there", await appOf(page).getByText("Closed long ago").count() === 0)
   await appOf(page).getByText("Da Enzo al 29").tap()
   await panel(page).getByRole("link", { name: COPY.connect.place.way }).waitFor()
