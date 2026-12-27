@@ -3,6 +3,7 @@
 //
 //   OPENROUTER_API_KEY=... bun scripts/compare.ts <name> [--runs 2] [--budget 6]     makes, judges and shows what is missing for <name>
 //   PECU_LOOP_URL=... PECU_LOOP_SECRET=... OPENROUTER_API_KEY=... bun scripts/compare.ts new     the same for the loop behind that address
+//   ... --only-make     leaves the judging to another checkout. A branch with a new loop may have another judge too, and only one judge compares.
 //   bun scripts/compare.ts --show old new     both next to each other, and which differences mean something
 //   bun scripts/compare.ts <name> --judge-again     when the judge changed: judges the saved apps again, makes none
 //
@@ -10,6 +11,7 @@
 //
 // PECU_LOOP_START is a command that runs that loop on this machine. It starts with each batch and ends with it, and finds
 // INSTABOX_BUILDER_URL, PECU_BUILDER_SECRET, PECU_LOOP_URL, PECU_LOOP_SECRET, CONVEX_SITE and OPENROUTER_API_KEY in its environment.
+// scripts/compare-loop.sh is that for the worker in loop/.
 //
 // Everything is in compare/<name>/: a file with the numbers for each run, and each app's code and picture. What is in there is never
 // made or judged again, so a run that stopped goes on where it was.
@@ -478,7 +480,7 @@ else {
     body: JSON.stringify({ model: process.env.PECU_MODEL ?? "~deepseek/deepseek-flash-latest:nitro", max_tokens: 1, messages: [{ role: "user", content: "Hi" }] })
   }).then((one) => one.json()) as { model?: string }
   for (const one of wanted()) if (one.model === "") save({ ...one, model: answer.model ?? "unknown model" })
-  for (const what of ["--make", "--judge"] as const) {
+  for (const what of args.includes("--only-make") ? ["--make"] as const : ["--make", "--judge"] as const) {
     const left = () => wanted().flatMap((one) => one.items).filter((item) => what === "--make" ? item.result === null : item.result !== null && !isJudged(item)).length
     for (let before = left(), still = 0; before > 0 && still < 2;) {
       await batch(name, what)
